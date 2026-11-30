@@ -1,5 +1,15 @@
-﻿# Raw data (large, rebuilt from source files)
+﻿# Raw data (large, client data, rebuilt from source files)
 data/
 *.csv
 *.xlsx
+
+# Summary files built from the raw data (client data, rebuilt by the pipeline)
+site/summaries/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Leftover empty nested repo from the folder move
 .git-unused-nested/
