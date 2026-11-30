@@ -89,12 +89,48 @@
               <th>Cities where sold</th>
               <th>Share of units</th>
               <th>Contribution to category</th>
+              <th>Weighted OSA</th>
+              <th>Dark store listing</th>
             </tr>
           </thead>
           <tbody></tbody>
           <tfoot></tfoot>
         </table>
       </div>
+    </section>
+
+    <section aria-labelledby="availability-title">
+      <h2 id="availability-title">Availability</h2>
+      <div class="cards cards-2" id="availability-cards"></div>
+      <p class="footnote">Weighted OSA is Gobble Cube's on-shelf availability, weighted by units sold. Dark store listing is the average share of dark stores where HUFT products are listed, across every city with a value.</p>
+    </section>
+
+    <section aria-labelledby="supply-title">
+      <div class="section-head">
+        <h2 id="supply-title">Supply flow, PO to GRN</h2>
+        <span class="count" id="supply-range"></span>
+      </div>
+      <p class="notice" id="supply-notice"></p>
+      <div class="cards" id="supply-cards"></div>
+      <div class="funnel" id="supply-funnel" aria-label="Units ordered, dispatched and received"></div>
+      <div class="table-wrap">
+        <table id="supply-table">
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>POs raised</th>
+              <th>Units ordered</th>
+              <th>Units dispatched by HUFT</th>
+              <th>Units received (GRN)</th>
+              <th>GRN fill rate, closed POs</th>
+              <th>Units lost, closed POs</th>
+              <th>Avg days, dispatch to GRN</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="footnote">Supply follows the PO date and the platform warehouse city. A PO is closed when it's received, cancelled by the platform or expired. Instamart dispatch comes from HUFT's indent file, which doesn't cover every Instamart PO, so dispatched units there can be lower than received units.</p>
     </section>
 
     <section aria-labelledby="city-title">

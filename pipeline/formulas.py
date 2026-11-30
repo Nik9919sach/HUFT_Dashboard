@@ -76,6 +76,15 @@ def weighted_osa(df):
     return float((selling["wt_osa_pct"] * selling["units"]).sum() / weight)
 
 
+def dark_store_listing(df):
+    """Plain average of Gobble Cube DS listing over every row with a value,
+    including cities where nothing sold (as in the Excel)."""
+    values = df["ds_listing_pct"].dropna()
+    if values.empty:
+        return None
+    return float(values.mean())
+
+
 def apply_filters(df, platforms=None, cities=None, date_from=None, date_to=None):
     """Apply the page filters. None means no filter (all)."""
     mask = None

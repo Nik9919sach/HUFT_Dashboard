@@ -6,6 +6,10 @@
 
   const state = {
     records: [],
+    supply: [],
+    supplyPlatforms: [],
+    salesDates: [],
+    supplyDates: [],
     dates: [],
     platforms: [],
     cities: [],
@@ -164,7 +168,72 @@
       "<td>" + whole(m.cities_where_sold) + "</td>" +
       "<td>" + pct(m.share_of_units_pct) + "</td>" +
       "<td>" + pct(m.contribution_pct) + "</td>" +
+      "<td>" + pct(m.weighted_osa_pct) + "</td>" +
+      "<td>" + pct(m.ds_listing_pct) + "</td>" +
     "</tr>";
+  }
+
+  function card(label, value, hint, tag) {
+    return '<article class="card">' +
+      '<p class="card-label">' + label + (tag ? ' <span class="tag">' + tag + "</span>" : "") + "</p>" +
+      '<p class="card-value">' + value + "</p>" +
+      (hint ? '<p class="card-hint">' + hint + "</p>" : "") +
+    "</article>";
+  }
+
+  function renderAvailability(top) {
+    document.getElementById("availability-cards").innerHTML =
+      card("Weighted OSA", pct(top.weighted_osa_pct), "Shelf availability, weighted by units sold") +
+      card("Dark store listing", pct(top.ds_listing_pct), "Average share of dark stores listing HUFT");
+  }
+
+  function renderSupply(filters) {
+    const picked = filters.platforms;
+    const covered = picked.filter((p) => state.supplyPlatforms.includes(p));
+    const left = picked.filter((p) => !state.supplyPlatforms.includes(p));
+    const notice = document.getElementById("supply-notice");
+    const parts = [];
+    if (left.length) parts.push(left.join(", ") + " supply isn't in this view yet. It needs the fill rate scorecards and comes next.");
+    if (!covered.length && picked.length) parts.push("Pick Zepto or Instamart to see supply numbers.");
+    notice.textContent = parts.join(" ");
+    notice.hidden = parts.length === 0;
+
+    const sf = Object.assign({}, filters, { platforms: covered });
+    const m = M.supplyTopLine(state.supply, sf);
+    document.getElementById("supply-cards").innerHTML =
+      card("POs raised", whole(m.pos_raised), whole(m.po_lines) + " PO lines") +
+      card("Units ordered", whole(m.units_ordered), "By the platform") +
+      card("Units dispatched by HUFT", whole(m.units_dispatched), "From HUFT's indent file") +
+      card("Units received (GRN)", whole(m.units_received), "By the platform warehouse") +
+      card("GRN fill rate", pct(m.grn_fill_rate_pct), "Received over ordered, closed POs") +
+      card("Units lost", whole(m.units_lost), "Ordered but not received, closed POs") +
+      card("Avg days, dispatch to GRN", one(m.avg_days_dispatch_to_grn), "HUFT invoice date to GRN date") +
+      card("Platforms covered", covered.length ? covered.join(", ") : dash, "Blinkit comes next");
+
+    const max = Math.max(m.units_ordered, m.units_dispatched, m.units_received, 1);
+    const steps = [
+      ["Ordered", m.units_ordered],
+      ["Dispatched by HUFT", m.units_dispatched],
+      ["Received (GRN)", m.units_received],
+    ];
+    document.getElementById("supply-funnel").innerHTML = steps.map(([label, v]) =>
+      '<div class="funnel-row"><span class="funnel-label">' + label + '</span>' +
+      '<span class="funnel-bar"><span style="width:' + (100 * v / max).toFixed(1) + '%"></span></span>' +
+      '<span class="funnel-num">' + whole(v) + "</span></div>"
+    ).join("");
+
+    const rows = M.supplyPlatformTable(state.supply, sf);
+    document.querySelector("#supply-table tbody").innerHTML = rows.map((r) =>
+      "<tr><td>" + r.platform + "</td><td>" + whole(r.pos_raised) + "</td><td>" + whole(r.units_ordered) +
+      "</td><td>" + whole(r.units_dispatched) + "</td><td>" + whole(r.units_received) + "</td><td>" +
+      pct(r.grn_fill_rate_pct) + "</td><td>" + whole(r.units_lost) + "</td><td>" + one(r.avg_days_dispatch_to_grn) +
+      "</td></tr>"
+    ).join("");
+
+    const inRange = state.supplyDates.filter((d) => (!filters.from || d >= filters.from) && (!filters.to || d <= filters.to));
+    document.getElementById("supply-range").textContent = inRange.length
+      ? "POs dated " + niceDate(inRange[0]) + " to " + niceDate(inRange[inRange.length - 1])
+      : "No POs in the picked dates";
   }
 
   function renderPlatformTable(filters, top) {
@@ -211,24 +280,34 @@
     renderCards(top);
     renderPlatformTable(filters, top);
     renderCityTable(filters);
+    renderAvailability(top);
+    renderSupply(filters);
   }
 
   // ---------- start ----------
   async function start() {
-    let data;
+    let data, supplyData;
     try {
-      const res = await fetch("summaries/sales.json", { cache: "no-store" });
-      if (!res.ok) throw new Error(res.status + " " + res.statusText);
-      data = await res.json();
+      const [a, b] = await Promise.all([
+        fetch("summaries/sales.json", { cache: "no-store" }),
+        fetch("summaries/supply.json", { cache: "no-store" }),
+      ]);
+      if (!a.ok || !b.ok) throw new Error("missing file");
+      data = await a.json();
+      supplyData = await b.json();
     } catch (err) {
       document.querySelector("main").innerHTML =
-        '<p class="empty">Couldn\'t load the data file summaries/sales.json. Run <code>python -m pipeline.build</code> from the project root, then reload.</p>';
+        '<p class="empty">Couldn\'t load the data files in summaries/. Run <code>python -m pipeline.build</code> from the project root, then reload.</p>';
       return;
     }
     state.records = M.toRecords(data);
-    state.dates = data.dates;
+    state.supply = M.toRecords(supplyData, "po_date");
+    state.supplyPlatforms = supplyData.platforms;
+    state.salesDates = data.dates;
+    state.supplyDates = supplyData.dates;
+    state.dates = Array.from(new Set(data.dates.concat(supplyData.dates))).sort();
     state.platforms = data.platforms;
-    state.cities = data.cities;
+    state.cities = Array.from(new Set(data.cities.concat(supplyData.cities))).sort();
 
     const plat = new Set(state.platforms);
     const cities = new Set(state.cities);
@@ -243,10 +322,11 @@
     const platformMulti = buildMulti("platform-filter", platformOptions, plat, "All platforms", "platforms");
     const cityMulti = buildMulti("city-filter", state.cities, cities, "All cities", "cities");
 
+    const sd = state.salesDates;
     document.getElementById("data-note").textContent =
-      state.dates.length === 1
-        ? "Sales data available for " + niceDate(state.dates[0]) + " only"
-        : "Sales data from " + niceDate(state.dates[0]) + " to " + niceDate(state.dates[state.dates.length - 1]);
+      sd.length === 1
+        ? "Sales data available for " + niceDate(sd[0]) + " only"
+        : "Sales data from " + niceDate(sd[0]) + " to " + niceDate(sd[sd.length - 1]);
 
     document.getElementById("reset").addEventListener("click", () => {
       state.platforms.forEach((p) => plat.add(p));

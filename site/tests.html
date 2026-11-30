@@ -85,6 +85,44 @@
     check("City table has 270 cities", ct.length === 270, "got " + ct.length);
     check("City table sorted by net sales", ct.every((r, k) => k === 0 || ct[k - 1].net_sales >= r.net_sales));
 
+    // 7. Availability: browser maths must equal the Python pipeline (formulas.py),
+    //    whose rules are tested against the Excel in tests/test_availability.py.
+    const near = (a, b, tol) => a != null && Math.abs(a - b) <= (tol || 1e-5);
+    const PY_AVAIL = {
+      "Blinkit": [81.767556, 67.577681],
+      "Zepto": [81.65875, 32.381946],
+      "Instamart": [75.148231, 27.630431],
+      "Blinkit,Zepto,Instamart": [81.365801, 61.238918],
+    };
+    Object.keys(PY_AVAIL).forEach((key) => {
+      const m = M.topLine(rec, { platforms: key.split(",") });
+      check(key + " weighted OSA = Python", near(m.weighted_osa_pct, PY_AVAIL[key][0]), "got " + m.weighted_osa_pct);
+      check(key + " dark store listing = Python", near(m.ds_listing_pct, PY_AVAIL[key][1]), "got " + m.ds_listing_pct);
+    });
+
+    // 8. Supply: browser maths must equal pipeline/supply.py, whose rules are
+    //    tested against the five SKU flow sheets in tests/test_supply.py.
+    const supplyData = await (await fetch("summaries/supply.json", { cache: "no-store" })).json();
+    const sup = M.toRecords(supplyData, "po_date");
+    const PY_SUPPLY = {
+      "Zepto": { pos_raised: 106, po_lines: 982, units_ordered: 104347, units_dispatched: 36915, units_received: 15938, grn_fill_rate_pct: 79.163562, units_lost: 4195, avg_days_dispatch_to_grn: 7.294118 },
+      "Instamart": { pos_raised: 170, po_lines: 1051, units_ordered: 52075, units_dispatched: 18929, units_received: 20212, grn_fill_rate_pct: 74.315766, units_lost: 6813, avg_days_dispatch_to_grn: 11.785075 },
+      "Zepto,Instamart": { pos_raised: 276, po_lines: 2033, units_ordered: 156422, units_dispatched: 55844, units_received: 36150, grn_fill_rate_pct: 76.407553, units_lost: 11008, avg_days_dispatch_to_grn: 10.377049 },
+    };
+    Object.keys(PY_SUPPLY).forEach((key) => {
+      const m = M.supplyTopLine(sup, { platforms: key.split(",") });
+      Object.keys(PY_SUPPLY[key]).forEach((k) =>
+        check("Supply " + key + " " + k + " = Python", near(m[k], PY_SUPPLY[key][k]), "got " + m[k] + ", want " + PY_SUPPLY[key][k]));
+    });
+    const blrSup = M.supplyTopLine(sup, { platforms: ["Instamart"], cities: ["Bengaluru"] });
+    check("Supply Instamart Bengaluru POs = 49", blrSup.pos_raised === 49, "got " + blrSup.pos_raised);
+    check("Supply Instamart Bengaluru fill rate = Python", near(blrSup.grn_fill_rate_pct, 91.515753), "got " + blrSup.grn_fill_rate_pct);
+    const supNone = M.supplyTopLine(sup, { platforms: ["Blinkit"] });
+    check("Supply with only Blinkit gives zero, not an error", supNone.pos_raised === 0 && supNone.grn_fill_rate_pct === null);
+    const supDate = M.supplyTopLine(sup, { platforms: ["Zepto", "Instamart"], from: "2026-10-01", to: "2026-10-01" });
+    const supAll = M.supplyTopLine(sup, { platforms: ["Zepto", "Instamart"] });
+    check("Supply date filter narrows POs", supDate.pos_raised < supAll.pos_raised, "got " + supDate.pos_raised);
+
     const failed = results.filter((r) => !r.ok);
     document.getElementById("results").innerHTML = results.map((r) =>
       '<li class="' + (r.ok ? "pass" : "fail") + '">' + (r.ok ? "PASS " : "FAIL ") + r.name +

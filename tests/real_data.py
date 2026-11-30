@@ -19,7 +19,15 @@ OFFTAKE_FILES = [
 ]
 PRODUCT_MASTER = "QC_Product_Master.csv"
 
-HAS_DATA = all((DATA_DIR / name).exists() for name in OFFTAKE_FILES + [PRODUCT_MASTER])
+EXCEL_FILE = DATA_DIR / "HUFT_SKUJurney_Dashboard_Final.xlsx"
+SUPPLY_FILES = [
+    "Zepto PO Dump.csv", "Zepto GRN Dump.csv", "Instamart PO Dump.csv", "Instamart GRN Dump.csv",
+    "B2B Indent Fill Rate - All Platforms.xlsx",
+]
+
+HAS_DATA = all((DATA_DIR / name).exists() for name in OFFTAKE_FILES + [PRODUCT_MASTER]) and EXCEL_FILE.exists()
+HAS_SUPPLY_DATA = HAS_DATA and all((DATA_DIR / name).exists() for name in SUPPLY_FILES) \
+    and any(DATA_DIR.glob("HUFT_Warehouse_City_Map*.xlsx"))
 NO_DATA_REASON = "raw files not found in data/ (they are kept out of Git)"
 
 

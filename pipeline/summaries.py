@@ -18,6 +18,26 @@ SALES_COLUMNS = GRAIN + [
     "units",
     "units_without_discount",
     "category_size_sp",
+    # Availability, stored as sums and counts so any filter can combine them:
+    # weighted OSA = osa_x_units / osa_units, listing = listing_sum / listing_count.
+    "osa_x_units",
+    "osa_units",
+    "listing_sum",
+    "listing_count",
+]
+
+SUPPLY_GRAIN = ["po_date", "platform", "city"]
+SUPPLY_COLUMNS = SUPPLY_GRAIN + [
+    "pos_raised",
+    "po_lines",
+    "units_ordered",
+    "units_dispatched",
+    "units_received",
+    "closed_ordered",
+    "closed_received",
+    "units_lost",
+    "days_sum",
+    "days_lines",
 ]
 
 
@@ -25,10 +45,19 @@ def build_sales_summary(huft, categories):
     """huft: output of load.load_huft_offtake. categories: QC_Category_Size.csv as read."""
     rows = huft.copy()
     rows["units_without_discount"] = formulas.row_units_without_discount(rows)
+    osa = pd.to_numeric(rows["wt_osa_pct"], errors="coerce")
+    has_osa = (rows["units"] > 0) & osa.notna()
+    rows["osa_x_units"] = (osa * rows["units"]).where(has_osa, 0.0)
+    rows["osa_units"] = rows["units"].where(has_osa, 0.0)
+    listing = pd.to_numeric(rows["ds_listing_pct"], errors="coerce")
+    rows["listing_sum"] = listing.fillna(0.0)
+    rows["listing_count"] = listing.notna().astype(int)
 
     sales = (
-        rows.groupby(GRAIN, as_index=False)[["gmv", "net_sales", "units", "units_without_discount"]]
-        .sum()
+        rows.groupby(GRAIN, as_index=False)[
+            ["gmv", "net_sales", "units", "units_without_discount",
+             "osa_x_units", "osa_units", "listing_sum", "listing_count"]
+        ].sum()
     )
 
     # Category size: only the categories in which HUFT sold at least 1 unit,
@@ -52,21 +81,49 @@ def build_sales_summary(huft, categories):
     return summary[SALES_COLUMNS].sort_values(GRAIN).reset_index(drop=True)
 
 
-def write_summary_json(summary, path):
+def build_supply_summary(lines):
+    """lines: output of supply.supply_lines. One row per PO date x platform x city.
+
+    A PO belongs to one warehouse and one date, so PO counts add up across rows.
+    """
+    rows = lines.copy()
+    rows["closed_ordered"] = rows["ordered"].where(rows["closed"], 0.0)
+    rows["closed_received"] = rows["received"].where(rows["closed"], 0.0)
+    days = pd.to_numeric(rows["days_to_grn"], errors="coerce")
+    rows["days_sum"] = days.fillna(0.0)
+    rows["days_lines"] = (days > 0).astype(int)
+    rows["dispatched"] = pd.to_numeric(rows["dispatched"], errors="coerce").fillna(0.0)
+    rows["lost"] = pd.to_numeric(rows["lost"], errors="coerce").fillna(0.0)
+    out = rows.groupby(SUPPLY_GRAIN, as_index=False).agg(
+        pos_raised=("po_number", "nunique"),
+        po_lines=("po_number", "size"),
+        units_ordered=("ordered", "sum"),
+        units_dispatched=("dispatched", "sum"),
+        units_received=("received", "sum"),
+        closed_ordered=("closed_ordered", "sum"),
+        closed_received=("closed_received", "sum"),
+        units_lost=("lost", "sum"),
+        days_sum=("days_sum", "sum"),
+        days_lines=("days_lines", "sum"),
+    )
+    return out[SUPPLY_COLUMNS].sort_values(SUPPLY_GRAIN).reset_index(drop=True)
+
+
+def write_summary_json(summary, path, date_column="date"):
     """Compact file: column names once, then rows as lists, plus the filter lists."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    numeric = [c for c in summary.columns if c not in GRAIN]
+    text_columns = {date_column, "platform", "city"}
     rows = []
     for record in summary.itertuples(index=False):
         row = []
         for column, value in zip(summary.columns, record):
-            row.append(round(float(value), 4) if column in numeric else str(value))
+            row.append(str(value) if column in text_columns else round(float(value), 4))
         rows.append(row)
     data = {
         "columns": list(summary.columns),
         "rows": rows,
-        "dates": sorted(summary["date"].astype(str).unique().tolist()),
+        "dates": sorted(summary[date_column].astype(str).unique().tolist()),
         "platforms": sorted(summary["platform"].unique().tolist()),
         "cities": sorted(summary["city"].unique().tolist()),
     }

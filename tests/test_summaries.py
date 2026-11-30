@@ -74,6 +74,51 @@ class TestSalesSummaryOnSmallTables(unittest.TestCase):
     def test_no_product_level_columns(self):
         self.assertNotIn("product_id", self.summary.columns)
 
+    def test_availability_is_stored_as_sums_and_counts(self):
+        huft = huft_rows(
+            ("Zepto", "Delhi", "Dog Treats", 10.0, 10.0, 3, 0.0),
+            ("Zepto", "Delhi", "Dog Treats", 10.0, 10.0, 1, 0.0),
+            ("Zepto", "Delhi", "Cat Litter", 0.0, 0.0, 0, None),
+        )
+        huft["wt_osa_pct"] = [100.0, 60.0, 20.0]
+        huft["ds_listing_pct"] = [100.0, 50.0, None]
+        delhi = s.build_sales_summary(huft, self.categories).set_index("city").loc["Delhi"]
+        # OSA weighted by units: only selling rows with a value.
+        self.assertAlmostEqual(delhi["osa_x_units"], 3 * 100 + 1 * 60)
+        self.assertAlmostEqual(delhi["osa_units"], 4)
+        # Listing: plain sum and count of rows with a value.
+        self.assertAlmostEqual(delhi["listing_sum"], 150.0)
+        self.assertEqual(delhi["listing_count"], 2)
+
+
+class TestSupplySummary(unittest.TestCase):
+    def test_one_row_per_po_date_platform_city_with_additive_columns(self):
+        lines = pd.DataFrame({
+            "platform": ["Zepto", "Zepto", "Zepto"],
+            "po_number": ["P1", "P1", "P2"],
+            "po_date": ["2026-10-01", "2026-10-01", "2026-10-01"],
+            "city": ["Delhi", "Delhi", "Delhi"],
+            "stage": ["Received", "Received", "Open"],
+            "closed": [True, True, False],
+            "ordered": [10.0, 5.0, 8.0],
+            "dispatched": [10.0, 5.0, None],
+            "received": [9.0, 5.0, 0.0],
+            "lost": [1.0, 0.0, None],
+            "days_to_grn": [3, 0, None],
+        })
+        out = s.build_supply_summary(lines)
+        self.assertEqual(len(out), 1)
+        row = out.iloc[0]
+        self.assertEqual(row["pos_raised"], 2)
+        self.assertEqual(row["units_ordered"], 23)
+        self.assertEqual(row["units_dispatched"], 15)
+        self.assertEqual(row["units_received"], 14)
+        self.assertEqual(row["closed_ordered"], 15)
+        self.assertEqual(row["closed_received"], 14)
+        self.assertEqual(row["units_lost"], 1)
+        self.assertEqual(row["days_sum"], 3)
+        self.assertEqual(row["days_lines"], 1)
+
 
 class TestJsonFile(unittest.TestCase):
     def test_written_file_has_columns_rows_and_filter_lists(self):

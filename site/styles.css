@@ -82,6 +82,15 @@ tfoot .total td { font-weight: 500; background: var(--panel); border-top: 2px so
 .bar-num { min-width: 48px; text-align: right; }
 .more { margin-top: 10px; }
 
+.cards-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 640px; }
+.notice { font-size: 13px; padding: 8px 12px; background: var(--orange-tint); border-left: 4px solid var(--orange); margin-bottom: 12px; }
+.notice[hidden] { display: none; }
+.funnel { margin: 16px 0; display: grid; gap: 8px; max-width: 760px; }
+.funnel-row { display: grid; grid-template-columns: 160px 1fr 90px; align-items: center; gap: 12px; font-size: 13px; }
+.funnel-bar { height: 14px; background: var(--panel); }
+.funnel-bar > span { display: block; height: 100%; background: var(--orange); }
+.funnel-num { text-align: right; font-variant-numeric: tabular-nums; }
+
 .foot { max-width: 1280px; margin: 0 auto; padding: 16px 24px 32px; font-size: 12px; color: var(--muted); }
 
 @media (max-width: 900px) {

@@ -10,11 +10,14 @@
   }
 
   // Turn the compact JSON (columns + rows as lists) into objects.
-  function toRecords(data) {
+  // dateColumn: the column the date filter uses ("date" for sales, "po_date" for supply).
+  function toRecords(data, dateColumn) {
     const cols = data.columns;
+    const dc = dateColumn || "date";
     return data.rows.map(function (r) {
       const o = {};
       for (let i = 0; i < cols.length; i++) o[cols[i]] = r[i];
+      o.date = o[dc];
       return o;
     });
   }
@@ -35,7 +38,10 @@
   }
 
   function totals(records) {
-    const t = { gmv: 0, net_sales: 0, units: 0, units_without_discount: 0, category_size_sp: 0 };
+    const t = {
+      gmv: 0, net_sales: 0, units: 0, units_without_discount: 0, category_size_sp: 0,
+      osa_x_units: 0, osa_units: 0, listing_sum: 0, listing_count: 0,
+    };
     const cities = new Set();
     records.forEach(function (r) {
       t.gmv += r.gmv;
@@ -43,6 +49,10 @@
       t.units += r.units;
       t.units_without_discount += r.units_without_discount;
       t.category_size_sp += r.category_size_sp;
+      t.osa_x_units += r.osa_x_units || 0;
+      t.osa_units += r.osa_units || 0;
+      t.listing_sum += r.listing_sum || 0;
+      t.listing_count += r.listing_count || 0;
       if (r.units > 0) cities.add(r.city);
     });
     t.cities_where_sold = cities.size;
@@ -61,7 +71,49 @@
       atq: ratio(t.units, t.cities_where_sold),
       aov: ratio(t.net_sales, t.cities_where_sold),
       contribution_pct: ratio(t.net_sales, t.category_size_sp, 100),
+      weighted_osa_pct: ratio(t.osa_x_units, t.osa_units),
+      ds_listing_pct: ratio(t.listing_sum, t.listing_count),
     };
+  }
+
+  // ---------- supply flow (rows from summaries/supply.json) ----------
+  function supplyTotals(records) {
+    const t = {
+      pos_raised: 0, po_lines: 0, units_ordered: 0, units_dispatched: 0, units_received: 0,
+      closed_ordered: 0, closed_received: 0, units_lost: 0, days_sum: 0, days_lines: 0,
+    };
+    records.forEach(function (r) {
+      Object.keys(t).forEach(function (k) { t[k] += r[k]; });
+    });
+    return t;
+  }
+
+  function supplyMetricsFromTotals(t) {
+    return {
+      pos_raised: t.pos_raised,
+      po_lines: t.po_lines,
+      units_ordered: t.units_ordered,
+      units_dispatched: t.units_dispatched,
+      units_received: t.units_received,
+      grn_fill_rate_pct: ratio(t.closed_received, t.closed_ordered, 100),
+      units_lost: t.units_lost,
+      avg_days_dispatch_to_grn: ratio(t.days_sum, t.days_lines),
+    };
+  }
+
+  function supplyTopLine(records, filters) {
+    return supplyMetricsFromTotals(supplyTotals(applyFilters(records, filters)));
+  }
+
+  function supplyPlatformTable(records, filters) {
+    const out = [];
+    groupBy(applyFilters(records, filters), "platform").forEach(function (rows, platform) {
+      const m = supplyMetricsFromTotals(supplyTotals(rows));
+      m.platform = platform;
+      out.push(m);
+    });
+    out.sort(function (a, b) { return b.units_ordered - a.units_ordered; });
+    return out;
   }
 
   // Top line for the filters. Share of HUFT units = units in the filter over all
@@ -124,5 +176,8 @@
     topLine: topLine,
     platformTable: platformTable,
     cityTable: cityTable,
+    supplyTotals: supplyTotals,
+    supplyTopLine: supplyTopLine,
+    supplyPlatformTable: supplyPlatformTable,
   };
 })(typeof window !== "undefined" ? window : globalThis);
