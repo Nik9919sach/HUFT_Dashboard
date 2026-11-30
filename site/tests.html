@@ -123,6 +123,41 @@
     const supAll = M.supplyTopLine(sup, { platforms: ["Zepto", "Instamart"] });
     check("Supply date filter narrows POs", supDate.pos_raised < supAll.pos_raised, "got " + supDate.pos_raised);
 
+    // 9. Region and state filters. Python values from pipeline/geo.py, whose region and
+    //    state totals are tested against the Excel HUFT totals sheet in tests/test_geo.py.
+    const geoData = await (await fetch("summaries/geo.json", { cache: "no-store" })).json();
+    const citiesWhere = (idx, v) => Object.keys(geoData.cities).filter((c) => geoData.cities[c][idx] === v);
+    const allP = ["Blinkit", "Zepto", "Instamart"];
+    const PY_GEO = {
+      "region North": [1, "North", allP, 1553302.37, 7982, 119],
+      "region South": [1, "South", allP, 1344145.46, 6747, 61],
+      "region East": [1, "East", allP, 317878.17, 1818, 36],
+      "region West": [1, "West", allP, 1050808.77, 5763, 53],
+      "state Gujarat": [0, "Gujarat", allP, 150839.92, 822, 17],
+      "state Karnataka": [0, "Karnataka", allP, 770512.08, 3673, 22],
+      "Zepto West": [1, "West", ["Zepto"], 138798.04, 830, 8],
+    };
+    Object.keys(PY_GEO).forEach((k) => {
+      const [idx, v, plats, net, units, cities] = PY_GEO[k];
+      const m = M.topLine(rec, { platforms: plats, cities: citiesWhere(idx, v) });
+      check(k + " net sales = Python", roundTo(m.net_sales, 2) === net, "got " + m.net_sales);
+      check(k + " units = Python", m.units_sold === units, "got " + m.units_sold);
+      check(k + " cities = Python", m.cities_where_sold === cities, "got " + m.cities_where_sold);
+    });
+    const southSup = M.supplyTopLine(sup, { platforms: ["Zepto", "Instamart"], cities: citiesWhere(1, "South") });
+    check("Supply South POs = 143", southSup.pos_raised === 143, "got " + southSup.pos_raised);
+    check("Supply South fill rate = Python", near(southSup.grn_fill_rate_pct, 82.977867), "got " + southSup.grn_fill_rate_pct);
+    const regionSum = ["North", "South", "East", "West", "Other"].reduce((s, r) =>
+      s + M.topLine(rec, { platforms: allP, cities: citiesWhere(1, r) }).units_sold, 0);
+    check("Regions add up to all units (22,586)", regionSum === 22586, "got " + regionSum);
+
+    // 10. Comparison view: each platform's numbers equal the frozen check numbers.
+    allP.forEach((p) => {
+      const m = M.topLine(rec, { platforms: [p] });
+      check("Compare column " + p + " net sales = golden", roundTo(m.net_sales, 0) === golden.platforms[p].net_sales);
+      check("Compare column " + p + " discount = golden", roundTo(m.discount_pct, 1) === golden.platforms[p].discount_pct);
+    });
+
     const failed = results.filter((r) => !r.ok);
     document.getElementById("results").innerHTML = results.map((r) =>
       '<li class="' + (r.ok ? "pass" : "fail") + '">' + (r.ok ? "PASS " : "FAIL ") + r.name +

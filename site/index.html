@@ -9,142 +9,196 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
+  <header class="hero">
+    <div class="hero-inner">
       <div class="brand">
         <img class="brand-logo" src="https://cdn.shopify.com/s/files/1/0086/0795/7054/files/HuftBlacklogo.svg" alt="HUFT"
              onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'brand-mark', textContent: 'HUFT'}))">
-        <span class="brand-divider" aria-hidden="true"></span>
         <div>
+          <p class="eyebrow">Heads Up For Tails</p>
           <h1>Quick commerce dashboard</h1>
-          <p class="sub">Heads Up For Tails on Blinkit, Zepto and Instamart</p>
+          <p class="hero-sub">HUFT sales, availability and supply on Blinkit, Zepto and Instamart</p>
         </div>
       </div>
-      <p class="data-note" id="data-note"></p>
+      <div class="hero-meta">
+        <span class="meta-chip"><span class="dot dot-sales"></span><span id="meta-sales">Sales</span></span>
+        <span class="meta-chip"><span class="dot dot-po"></span><span id="meta-po">POs</span></span>
+      </div>
     </div>
+  </header>
+
+  <div class="mini-bar" id="mini-bar" aria-hidden="true">
+    <div class="mini-inner">
+      <span class="mini-brand">HUFT</span>
+      <span class="mini-summary" id="mini-summary"></span>
+      <button type="button" class="mini-btn" id="mini-btn" tabindex="-1">Change filters</button>
+    </div>
+  </div>
+
+  <main>
+    <!-- ---------- filters ---------- -->
+    <section class="filter-card" aria-label="Filters">
+      <div class="filter-grid">
+        <div class="field field-date">
+          <span class="field-label">Date range</span>
+          <div class="date-pair">
+            <select id="date-from" aria-label="From date"></select>
+            <span class="date-sep">to</span>
+            <select id="date-to" aria-label="To date"></select>
+          </div>
+        </div>
+
+        <div class="field field-chips">
+          <span class="field-label">Platform</span>
+          <div class="chips" id="platform-chips" role="group" aria-label="Platform"></div>
+        </div>
+
+        <div class="field field-chips">
+          <span class="field-label">Region</span>
+          <div class="chips" id="region-chips" role="group" aria-label="Region"></div>
+        </div>
+
+        <div class="field field-multi">
+          <span class="field-label">State</span>
+          <details class="multi" id="state-filter">
+            <summary><span class="multi-label">All states</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search state" aria-label="Search state">
+              <div class="multi-actions">
+                <button type="button" data-action="all">Select all</button>
+                <button type="button" data-action="none">Clear</button>
+              </div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+
+        <div class="field field-multi">
+          <span class="field-label">City</span>
+          <details class="multi" id="city-filter">
+            <summary><span class="multi-label">All cities</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search city" aria-label="Search city">
+              <div class="multi-actions">
+                <button type="button" data-action="all">Select all</button>
+                <button type="button" data-action="none">Clear</button>
+              </div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+
+        <button type="button" class="reset" id="reset">Reset</button>
+      </div>
+      <div class="filter-summary" id="filter-summary" aria-live="polite"></div>
+    </section>
+
+    <p class="empty" id="empty" hidden>Pick at least one platform and one location to see numbers.</p>
+
     <nav class="section-nav" aria-label="Sections">
       <a href="#top-line-title">Top line</a>
+      <a href="#compare-title">Platform view</a>
       <a href="#charts-title">Charts</a>
-      <a href="#platform-title">By platform</a>
       <a href="#city-title">By city</a>
       <a href="#availability-title">Availability</a>
       <a href="#supply-title">Supply flow</a>
     </nav>
-  </header>
 
-  <main>
-    <section class="filters" aria-label="Filters">
-      <label class="field">
-        <span>From date</span>
-        <select id="date-from"></select>
-      </label>
-      <label class="field">
-        <span>To date</span>
-        <select id="date-to"></select>
-      </label>
-
-      <div class="field">
-        <span>Platform</span>
-        <details class="multi" id="platform-filter">
-          <summary><span class="multi-label">All platforms</span></summary>
-          <div class="multi-panel">
-            <div class="multi-actions">
-              <button type="button" data-action="all">Select all</button>
-              <button type="button" data-action="none">Clear</button>
-            </div>
-            <div class="multi-options"></div>
-          </div>
-        </details>
-      </div>
-
-      <div class="field field-wide">
-        <span>City</span>
-        <details class="multi" id="city-filter">
-          <summary><span class="multi-label">All cities</span></summary>
-          <div class="multi-panel">
-            <input type="search" class="multi-search" placeholder="Search city" aria-label="Search city">
-            <div class="multi-actions">
-              <button type="button" data-action="all">Select all</button>
-              <button type="button" data-action="none">Clear</button>
-            </div>
-            <div class="multi-options"></div>
-          </div>
-        </details>
-      </div>
-
-      <button type="button" class="reset" id="reset">Reset filters</button>
-    </section>
-
-    <p class="empty" id="empty" hidden>Pick at least one platform and one city to see numbers.</p>
-
+    <!-- ---------- top line ---------- -->
     <section aria-labelledby="top-line-title">
-      <h2 id="top-line-title">Top line</h2>
+      <div class="section-head">
+        <h2 id="top-line-title">Top line</h2>
+        <span class="mode-pill" id="mode-pill"></span>
+      </div>
       <div class="cards" id="cards"></div>
-      <p class="footnote">AOV and ATQ are estimates. The data has no order counts, so both are per selling city.</p>
+      <p class="footnote">AOV and ATQ are estimates: the data has no order counts, so both are per selling city. Share of HUFT units compares the picked locations with all cities on the same platforms.</p>
     </section>
 
+    <!-- ---------- platform comparison / single platform view ---------- -->
+    <section aria-labelledby="compare-title">
+      <div class="section-head">
+        <h2 id="compare-title">Platform comparison</h2>
+        <span class="count" id="compare-sub"></span>
+      </div>
+      <div class="panel table-wrap">
+        <table id="compare-table" class="compare"></table>
+      </div>
+    </section>
+
+    <!-- ---------- charts ---------- -->
     <section aria-labelledby="charts-title">
-      <h2 id="charts-title" class="sr-only">Charts</h2>
+      <h2 id="charts-title">Charts</h2>
       <div class="chart-grid">
-        <figure class="chart-card">
-          <figcaption>
-            <span class="chart-title">Net sales by platform</span>
-            <span class="chart-sub">Share of net sales in the filter</span>
-          </figcaption>
+        <figure class="panel chart-card">
+          <figcaption><span class="chart-title">Net sales by platform</span><span class="chart-sub">Share of net sales in the filter</span></figcaption>
           <div class="hbars" id="chart-platform" role="img" aria-label="Net sales by platform"></div>
         </figure>
-        <figure class="chart-card">
-          <figcaption>
-            <span class="chart-title">Top 10 cities by net sales</span>
-            <span class="chart-sub">The rest are in the city table below</span>
-          </figcaption>
+        <figure class="panel chart-card">
+          <figcaption><span class="chart-title">Net sales by region</span><span class="chart-sub">North, South, East and West</span></figcaption>
+          <div class="hbars" id="chart-region" role="img" aria-label="Net sales by region"></div>
+        </figure>
+        <figure class="panel chart-card chart-wide">
+          <figcaption><span class="chart-title">Top 10 cities by net sales</span><span class="chart-sub">The rest are in the city table below</span></figcaption>
           <div class="hbars" id="chart-cities" role="img" aria-label="Top 10 cities by net sales"></div>
         </figure>
       </div>
       <div class="tooltip" id="tooltip" role="status" hidden></div>
     </section>
 
-    <section aria-labelledby="platform-title">
-      <h2 id="platform-title">By platform</h2>
-      <div class="table-wrap">
-        <table id="platform-table">
+    <!-- ---------- cities ---------- -->
+    <section aria-labelledby="city-title">
+      <div class="section-head">
+        <h2 id="city-title">By city, sorted by net sales</h2>
+        <span class="count" id="city-count"></span>
+      </div>
+      <div class="panel table-wrap">
+        <table id="city-table">
           <thead>
             <tr>
-              <th>Platform</th>
-              <th>GMV at MRP</th>
+              <th>#</th>
+              <th>City</th>
+              <th>State</th>
+              <th>Region</th>
+              <th>Platforms</th>
               <th>Net sales</th>
-              <th>Discount</th>
               <th>Units sold</th>
+              <th>Discount</th>
               <th>Units without discount <em>(est.)</em></th>
               <th>ASP</th>
-              <th>Cities where sold</th>
-              <th>Share of units</th>
-              <th>Contribution to category</th>
-              <th>Weighted OSA</th>
-              <th>Dark store listing</th>
+              <th class="bar-col">Share of net sales</th>
             </tr>
           </thead>
           <tbody></tbody>
-          <tfoot></tfoot>
         </table>
       </div>
+      <button type="button" class="more" id="city-more" hidden>Show all cities</button>
     </section>
 
+    <!-- ---------- availability ---------- -->
     <section aria-labelledby="availability-title">
       <h2 id="availability-title">Availability</h2>
       <div class="cards cards-2" id="availability-cards"></div>
       <p class="footnote">Weighted OSA is Gobble Cube's on-shelf availability, weighted by units sold. Dark store listing is the average share of dark stores where HUFT products are listed, across every city with a value.</p>
     </section>
 
+    <!-- ---------- supply ---------- -->
     <section aria-labelledby="supply-title">
       <div class="section-head">
         <h2 id="supply-title">Supply flow, PO to GRN</h2>
         <span class="count" id="supply-range"></span>
       </div>
-      <p class="notice" id="supply-notice"></p>
+      <div class="coming" id="supply-coming" hidden>
+        <div class="coming-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
+        </div>
+        <div>
+          <p class="coming-title">Blinkit supply flow is coming in the next update</p>
+          <p class="coming-text">Blinkit sales, availability and city numbers are ready above. The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file, which is being built now. Zepto and Instamart supply are shown below.</p>
+        </div>
+      </div>
       <div class="cards" id="supply-cards"></div>
-      <div class="funnel" id="supply-funnel" aria-label="Units ordered, dispatched and received"></div>
-      <div class="table-wrap">
+      <div class="panel funnel" id="supply-funnel" aria-label="Units ordered, dispatched and received"></div>
+      <div class="panel table-wrap">
         <table id="supply-table">
           <thead>
             <tr>
@@ -161,37 +215,25 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="footnote">Supply follows the PO date and the platform warehouse city. A PO is closed when it's received, cancelled by the platform or expired. Instamart dispatch comes from HUFT's indent file, which doesn't cover every Instamart PO, so dispatched units there can be lower than received units.</p>
-    </section>
-
-    <section aria-labelledby="city-title">
-      <div class="section-head">
-        <h2 id="city-title">By city, sorted by net sales</h2>
-        <span class="count" id="city-count"></span>
-      </div>
-      <div class="table-wrap">
-        <table id="city-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>City</th>
-              <th>Platforms</th>
-              <th>Net sales</th>
-              <th>Units sold</th>
-              <th>Discount</th>
-              <th>Units without discount <em>(est.)</em></th>
-              <th>ASP</th>
-              <th class="bar-col">Share of net sales</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <button type="button" class="more" id="city-more" hidden>Show all cities</button>
+      <p class="footnote">Supply follows the PO date (9 Sep to 25 Oct 2026) and the platform warehouse city. A PO is closed when it's received, cancelled by the platform or expired. Instamart dispatch comes from HUFT's indent file, which doesn't cover every Instamart PO, so dispatched units there can be lower than received units.</p>
     </section>
   </main>
 
-  <footer class="foot">Source: Gobble Cube offtake files, HUFT products only. Numbers in INR.</footer>
+  <footer class="foot">
+    <span>Source: Gobble Cube offtake files (HUFT products only), platform PO and GRN files, HUFT indent file. Numbers in INR.</span>
+    <span>Rules follow the approved HUFT Excel.</span>
+  </footer>
+
+  <!-- ---------- Blinkit supply pop-up ---------- -->
+  <div class="modal-backdrop" id="blinkit-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-badge" aria-hidden="true">Coming next</div>
+      <h3 id="modal-title">Blinkit supply flow isn't built yet</h3>
+      <p>Everything else for Blinkit is live on this page: sales, discount, cities, availability and the platform comparison.</p>
+      <p>The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file. It's being built now and will be added in the next update. Until then the supply section shows Zepto and Instamart only.</p>
+      <button type="button" class="modal-ok" id="modal-ok">Got it</button>
+    </div>
+  </div>
 
   <script src="metrics.js"></script>
   <script src="app.js"></script>
