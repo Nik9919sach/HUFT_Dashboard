@@ -1,0 +1,4 @@
+﻿# Raw data (large, rebuilt from source files)
+data/
+*.csv
+*.xlsx
