@@ -44,17 +44,22 @@ def contribution_pct(net_sales, category_size):
     return _ratio(net_sales, category_size, 100.0)
 
 
-def units_without_discount(df):
-    """Estimate: each row's units times (1 minus that row's weighted discount).
+def row_units_without_discount(df):
+    """Per row: units times (1 minus that row's weighted discount).
 
     Where Gobble Cube leaves the weighted discount blank, the row's own discount
     (1 minus SP over MRP) is used instead. A row with neither counts at full price.
     """
-    weighted = df["wt_discount_pct"] / 100.0
+    weighted = df["wt_discount_pct"].astype(float) / 100.0
     gmv = df["gmv"].where(df["gmv"] != 0)
     own = 1.0 - df["net_sales"] / gmv
     discount = weighted.fillna(own).fillna(0.0)
-    return float((df["units"] * (1.0 - discount)).sum())
+    return df["units"] * (1.0 - discount)
+
+
+def units_without_discount(df):
+    """Estimate: sum of row_units_without_discount."""
+    return float(row_units_without_discount(df).sum())
 
 
 def cities_where_sold(df):

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Page 1 browser tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; font-size: 14px; }
+    .pass { color: #1d7a3a; } .fail { color: #b3261e; font-weight: 600; }
+    #summary { font-size: 18px; margin-bottom: 12px; }
+    li { margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <!-- Checks the browser maths (metrics.js) against the frozen 1 Oct numbers.
+       Serve the project root (python -m http.server) and open /site/tests.html. -->
+  <p id="summary">Running…</p>
+  <ul id="results"></ul>
+  <script src="metrics.js"></script>
+  <script>
+  (async function () {
+    const M = window.HUFTMetrics;
+    const results = [];
+    const check = (name, ok, detail) => results.push({ name, ok: !!ok, detail: detail || "" });
+    const roundTo = (v, places) => {
+      if (v == null) return null;
+      const f = Math.pow(10, places);
+      return Math.sign(v) * Math.round(Math.abs(v) * f + 1e-9) / f;
+    };
+
+    const data = await (await fetch("summaries/sales.json", { cache: "no-store" })).json();
+    const golden = await (await fetch("../tests/golden/check_numbers_1oct2026.json", { cache: "no-store" })).json();
+    const rec = M.toRecords(data);
+
+    function compare(label, actual, expected) {
+      Object.keys(expected).forEach((k) => {
+        const got = roundTo(actual[k], golden.rounding[k]);
+        check(label + " " + k, got === expected[k], "got " + got + ", want " + expected[k]);
+      });
+    }
+
+    // 1. Check numbers per platform and all platforms
+    Object.keys(golden.platforms).forEach((p) =>
+      compare(p, M.topLine(rec, { platforms: [p] }), golden.platforms[p]));
+    compare("All platforms", M.topLine(rec, { platforms: ["Blinkit", "Zepto", "Instamart"] }), golden.all_platforms);
+
+    // 2. City filter, against the Excel HUFT totals sheet
+    const blr = M.topLine(rec, { platforms: ["Instamart"], cities: ["Bengaluru"] });
+    check("Instamart Bengaluru units = 536", blr.units_sold === 536, "got " + blr.units_sold);
+    check("Instamart Bengaluru net sales = 133358.29", roundTo(blr.net_sales, 2) === 133358.29, "got " + blr.net_sales);
+    const three = M.topLine(rec, { platforms: ["Instamart"], cities: ["Bengaluru", "Hyderabad", "Mumbai"] });
+    check("Instamart 3 cities units = 817", three.units_sold === 817, "got " + three.units_sold);
+    check("Instamart 3 cities net sales = 206537.72", roundTo(three.net_sales, 2) === 206537.72, "got " + three.net_sales);
+    check("Instamart 3 cities counted = 3", three.cities_where_sold === 3);
+
+    // 3. Combining platforms
+    const z = M.topLine(rec, { platforms: ["Zepto"] });
+    const i = M.topLine(rec, { platforms: ["Instamart"] });
+    const zi = M.topLine(rec, { platforms: ["Zepto", "Instamart"] });
+    check("Zepto + Instamart units add up", zi.units_sold === z.units_sold + i.units_sold);
+    check("Zepto + Instamart discount from totals",
+      Math.abs(zi.discount_pct - 100 * (1 - zi.net_sales / zi.gmv_mrp)) < 1e-9);
+    check("Zepto + Instamart shared cities counted once",
+      zi.cities_where_sold <= 39 + 48 && zi.cities_where_sold >= 48, "got " + zi.cities_where_sold);
+
+    // 4. Edge cases
+    const none = M.topLine(rec, { platforms: ["Zepto"], cities: ["Nowhere"] });
+    check("Unknown city gives zero, not an error", none.units_sold === 0 && none.discount_pct === null && none.asp === null);
+    const noPlat = M.topLine(rec, { platforms: [] });
+    check("No platform picked gives zero", noPlat.units_sold === 0 && noPlat.cities_where_sold === 0);
+    const late = M.topLine(rec, { platforms: ["Zepto"], from: "2026-10-02", to: "2026-10-05" });
+    check("Date range without data gives zero", late.units_sold === 0);
+
+    // 5. Share of HUFT units
+    const allShare = M.topLine(rec, { platforms: ["Zepto"] });
+    check("Share of units is 100% with all cities", roundTo(allShare.share_of_units_pct, 6) === 100);
+    const blrShare = M.topLine(rec, { platforms: ["Instamart"], cities: ["Bengaluru"] });
+    check("Share of units: Instamart Bengaluru = 536 / 1293",
+      Math.abs(blrShare.share_of_units_pct - 100 * 536 / 1293) < 1e-9, "got " + blrShare.share_of_units_pct);
+
+    // 6. Tables
+    const pt = M.platformTable(rec, { platforms: ["Blinkit", "Zepto", "Instamart"] });
+    const shareSum = pt.reduce((s, r) => s + r.share_of_units_pct, 0);
+    check("Platform table shares add to 100%", Math.abs(shareSum - 100) < 1e-9, "got " + shareSum);
+    const ct = M.cityTable(rec, { platforms: ["Blinkit", "Zepto", "Instamart"] });
+    check("City table has 270 cities", ct.length === 270, "got " + ct.length);
+    check("City table sorted by net sales", ct.every((r, k) => k === 0 || ct[k - 1].net_sales >= r.net_sales));
+
+    const failed = results.filter((r) => !r.ok);
+    document.getElementById("results").innerHTML = results.map((r) =>
+      '<li class="' + (r.ok ? "pass" : "fail") + '">' + (r.ok ? "PASS " : "FAIL ") + r.name +
+      (r.ok ? "" : " (" + r.detail + ")") + "</li>").join("");
+    const line = (failed.length ? "FAIL " : "PASS ") + (results.length - failed.length) + "/" + results.length;
+    document.getElementById("summary").textContent = line;
+    document.getElementById("summary").className = failed.length ? "fail" : "pass";
+    document.title = line;
+    window.TEST_RESULT = { passed: results.length - failed.length, total: results.length, failed: failed };
+  })().catch((e) => {
+    document.getElementById("summary").textContent = "ERROR " + e;
+    document.title = "ERROR";
+    window.TEST_RESULT = { error: String(e) };
+  });
+  </script>
+</body>
+</html>

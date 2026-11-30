@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HUFT quick commerce dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">HUFT</span>
+        <div>
+          <h1>Quick commerce dashboard</h1>
+          <p class="sub">Heads Up For Tails sales on Blinkit, Zepto and Instamart</p>
+        </div>
+      </div>
+      <p class="data-note" id="data-note"></p>
+    </div>
+  </header>
+
+  <main>
+    <section class="filters" aria-label="Filters">
+      <label class="field">
+        <span>From date</span>
+        <select id="date-from"></select>
+      </label>
+      <label class="field">
+        <span>To date</span>
+        <select id="date-to"></select>
+      </label>
+
+      <div class="field">
+        <span>Platform</span>
+        <details class="multi" id="platform-filter">
+          <summary><span class="multi-label">All platforms</span></summary>
+          <div class="multi-panel">
+            <div class="multi-actions">
+              <button type="button" data-action="all">Select all</button>
+              <button type="button" data-action="none">Clear</button>
+            </div>
+            <div class="multi-options"></div>
+          </div>
+        </details>
+      </div>
+
+      <div class="field field-wide">
+        <span>City</span>
+        <details class="multi" id="city-filter">
+          <summary><span class="multi-label">All cities</span></summary>
+          <div class="multi-panel">
+            <input type="search" class="multi-search" placeholder="Search city" aria-label="Search city">
+            <div class="multi-actions">
+              <button type="button" data-action="all">Select all</button>
+              <button type="button" data-action="none">Clear</button>
+            </div>
+            <div class="multi-options"></div>
+          </div>
+        </details>
+      </div>
+
+      <button type="button" class="reset" id="reset">Reset filters</button>
+    </section>
+
+    <p class="empty" id="empty" hidden>Pick at least one platform and one city to see numbers.</p>
+
+    <section aria-labelledby="top-line-title">
+      <h2 id="top-line-title">Top line</h2>
+      <div class="cards" id="cards"></div>
+      <p class="footnote">AOV and ATQ are estimates. The data has no order counts, so both are per selling city.</p>
+    </section>
+
+    <section aria-labelledby="platform-title">
+      <h2 id="platform-title">By platform</h2>
+      <div class="table-wrap">
+        <table id="platform-table">
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>GMV at MRP</th>
+              <th>Net sales</th>
+              <th>Discount</th>
+              <th>Units sold</th>
+              <th>Units without discount <em>(est.)</em></th>
+              <th>ASP</th>
+              <th>Cities where sold</th>
+              <th>Share of units</th>
+              <th>Contribution to category</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+          <tfoot></tfoot>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="city-title">
+      <div class="section-head">
+        <h2 id="city-title">By city, sorted by net sales</h2>
+        <span class="count" id="city-count"></span>
+      </div>
+      <div class="table-wrap">
+        <table id="city-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>City</th>
+              <th>Platforms</th>
+              <th>Net sales</th>
+              <th>Units sold</th>
+              <th>Discount</th>
+              <th>Units without discount <em>(est.)</em></th>
+              <th>ASP</th>
+              <th class="bar-col">Share of net sales</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <button type="button" class="more" id="city-more" hidden>Show all cities</button>
+    </section>
+  </main>
+
+  <footer class="foot">Source: Gobble Cube offtake files, HUFT products only. Numbers in INR.</footer>
+
+  <script src="metrics.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
