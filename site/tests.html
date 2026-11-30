@@ -16,6 +16,7 @@
   <p id="summary">Running…</p>
   <ul id="results"></ul>
   <script src="metrics.js"></script>
+  <script src="insights.js"></script>
   <script>
   (async function () {
     const M = window.HUFTMetrics;
@@ -157,6 +158,36 @@
       check("Compare column " + p + " net sales = golden", roundTo(m.net_sales, 0) === golden.platforms[p].net_sales);
       check("Compare column " + p + " discount = golden", roundTo(m.discount_pct, 1) === golden.platforms[p].discount_pct);
     });
+
+    // 11. "What stands out" suggestions, on fixed inputs.
+    const I = window.HUFTInsights;
+    const fmt = { money: (v) => "Rs" + Math.round(v), pct: (v) => v.toFixed(1) + "%", whole: (v) => String(Math.round(v)), one: (v) => v.toFixed(1) };
+    const P = (platform, m) => ({ platform, m: Object.assign({ units_sold: 10 }, m) });
+    const ins = I.build({
+      fmt,
+      platforms: [
+        P("Blinkit", { net_sales: 800, discount_pct: 20, weighted_osa_pct: 85, ds_listing_pct: 70, contribution_pct: 10 }),
+        P("Zepto", { net_sales: 150, discount_pct: 22, weighted_osa_pct: 82, ds_listing_pct: 30, contribution_pct: 5 }),
+        P("Instamart", { net_sales: 50, discount_pct: 10, weighted_osa_pct: 75, ds_listing_pct: 28, contribution_pct: 31 }),
+      ],
+      cities: [{ city: "Bengaluru", share_of_net_sales_pct: 16 }, { city: "Mumbai", share_of_net_sales_pct: 11 }],
+      regions: [{ region: "North", net: 600 }, { region: "South", net: 400 }],
+      supply: [{ platform: "Zepto", m: { units_ordered: 100, grn_fill_rate_pct: 79, units_lost: 21 } },
+               { platform: "Instamart", m: { units_ordered: 100, grn_fill_rate_pct: 90, units_lost: 5 } }],
+    });
+    const titles = ins.map((x) => x.title);
+    check("Insights: at most 6", ins.length <= 6, "got " + ins.length);
+    check("Insights: watch items come first", ins.findIndex((x) => x.tone !== "watch") > ins.map((x) => x.tone).lastIndexOf("watch") || ins.every((x) => x.tone === "watch"));
+    check("Insights: flags low OSA on Instamart (75% < 80%)", titles.some((t) => t === "Shelf availability is low on Instamart"), titles.join(" / "));
+    check("Insights: flags thin listing on the lowest platform (Instamart 28%)", titles.some((t) => t === "Thin listing on Instamart"));
+    check("Insights: flags Instamart category size (31% > 25%)", titles.some((t) => t === "Check Instamart category size"));
+    check("Insights: flags Zepto fill rate 79%", titles.some((t) => t.startsWith("Zepto fill rate")));
+    check("Insights: discount gap 22% vs 10% is flagged", titles.includes("Discounts differ a lot"));
+    const leadText = (ins.find((x) => x.title === "Blinkit leads net sales") || {}).text || "";
+    check("Insights: leader share 800/1000 = 80.0% (when shown)", !leadText || leadText.includes("80.0%"), leadText);
+    const calm = I.build({ fmt, platforms: [P("Zepto", { net_sales: 100, discount_pct: 20, weighted_osa_pct: 90, ds_listing_pct: 80, contribution_pct: 5 })],
+      allTop: { net_sales: 400 }, cities: [], regions: [], supply: [] });
+    check("Insights: single platform shows its share (25.0%)", calm.length === 1 && calm[0].text.includes("25.0%"), JSON.stringify(calm));
 
     const failed = results.filter((r) => !r.ok);
     document.getElementById("results").innerHTML = results.map((r) =>

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HUFT quick commerce dashboard</title>
+  <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
@@ -12,8 +13,7 @@
   <header class="hero">
     <div class="hero-inner">
       <div class="brand">
-        <img class="brand-logo" src="https://cdn.shopify.com/s/files/1/0086/0795/7054/files/HuftBlacklogo.svg" alt="HUFT"
-             onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'brand-mark', textContent: 'HUFT'}))">
+        <img class="brand-logo" src="img/huft.svg" alt="HUFT">
         <div>
           <p class="eyebrow">Heads Up For Tails</p>
           <h1>Quick commerce dashboard</h1>
@@ -29,7 +29,7 @@
 
   <div class="mini-bar" id="mini-bar" aria-hidden="true">
     <div class="mini-inner">
-      <span class="mini-brand">HUFT</span>
+      <img class="mini-logo" src="img/huft.svg" alt="">
       <span class="mini-summary" id="mini-summary"></span>
       <button type="button" class="mini-btn" id="mini-btn" tabindex="-1">Change filters</button>
     </div>
@@ -41,11 +41,7 @@
       <div class="filter-grid">
         <div class="field field-date">
           <span class="field-label">Date range</span>
-          <div class="date-pair">
-            <select id="date-from" aria-label="From date"></select>
-            <span class="date-sep">to</span>
-            <select id="date-to" aria-label="To date"></select>
-          </div>
+          <div id="date-range"></div>
         </div>
 
         <div class="field field-chips">
@@ -97,7 +93,7 @@
 
     <nav class="section-nav" aria-label="Sections">
       <a href="#top-line-title">Top line</a>
-      <a href="#compare-title">Platform view</a>
+      <a href="#insights-title">What stands out</a>
       <a href="#charts-title">Charts</a>
       <a href="#city-title">By city</a>
       <a href="#availability-title">Availability</a>
@@ -111,23 +107,24 @@
         <span class="mode-pill" id="mode-pill"></span>
       </div>
       <div class="cards" id="cards"></div>
-      <p class="footnote">AOV and ATQ are estimates: the data has no order counts, so both are per selling city. Share of HUFT units compares the picked locations with all cities on the same platforms.</p>
+      <p class="footnote">Click any card for the detail behind it. AOV and ATQ are estimates: the data has no order counts, so both are per selling city.</p>
     </section>
 
-    <!-- ---------- platform comparison / single platform view ---------- -->
-    <section aria-labelledby="compare-title">
+    <!-- ---------- insights ---------- -->
+    <section aria-labelledby="insights-title">
       <div class="section-head">
-        <h2 id="compare-title">Platform comparison</h2>
-        <span class="count" id="compare-sub"></span>
+        <h2 id="insights-title">What stands out</h2>
+        <span class="count">Worked out from the numbers on this page. Click one to drill in.</span>
       </div>
-      <div class="panel table-wrap">
-        <table id="compare-table" class="compare"></table>
-      </div>
+      <div class="insights" id="insights"></div>
     </section>
 
     <!-- ---------- charts ---------- -->
     <section aria-labelledby="charts-title">
-      <h2 id="charts-title">Charts</h2>
+      <div class="section-head">
+        <h2 id="charts-title">Charts</h2>
+        <span class="count">Click a platform or region bar to filter by it. Click a city for its detail.</span>
+      </div>
       <div class="chart-grid">
         <figure class="panel chart-card">
           <figcaption><span class="chart-title">Net sales by platform</span><span class="chart-sub">Share of net sales in the filter</span></figcaption>
@@ -138,7 +135,7 @@
           <div class="hbars" id="chart-region" role="img" aria-label="Net sales by region"></div>
         </figure>
         <figure class="panel chart-card chart-wide">
-          <figcaption><span class="chart-title">Top 10 cities by net sales</span><span class="chart-sub">The rest are in the city table below</span></figcaption>
+          <figcaption><span class="chart-title">Top 10 cities by net sales</span><span class="chart-sub">Coloured by region. The rest are in the city table below</span></figcaption>
           <div class="hbars" id="chart-cities" role="img" aria-label="Top 10 cities by net sales"></div>
         </figure>
       </div>
@@ -188,9 +185,7 @@
         <span class="count" id="supply-range"></span>
       </div>
       <div class="coming" id="supply-coming" hidden>
-        <div class="coming-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/></svg>
-        </div>
+        <img class="coming-logo" src="img/blinkit.png" alt="">
         <div>
           <p class="coming-title">Blinkit supply flow is coming in the next update</p>
           <p class="coming-text">Blinkit sales, availability and city numbers are ready above. The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file, which is being built now. Zepto and Instamart supply are shown below.</p>
@@ -215,19 +210,26 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="footnote">Supply follows the PO date (9 Sep to 25 Oct 2026) and the platform warehouse city. A PO is closed when it's received, cancelled by the platform or expired. Instamart dispatch comes from HUFT's indent file, which doesn't cover every Instamart PO, so dispatched units there can be lower than received units.</p>
+      <p class="footnote">Supply follows the PO date (9 Sep to 25 Oct 2026) and the platform warehouse city. A PO is closed when it's received, cancelled by the platform or expired. Units dispatched come from HUFT's indent file, which covers POs dated 13 to 26 Oct 2026 only. Earlier POs show "–" for dispatch, and dispatched units can be lower than received units.</p>
     </section>
   </main>
 
   <footer class="foot">
     <span>Source: Gobble Cube offtake files (HUFT products only), platform PO and GRN files, HUFT indent file. Numbers in INR.</span>
-    <span>Rules follow the approved HUFT Excel.</span>
   </footer>
+
+  <!-- ---------- detail pop-up (cards, cities, insights) ---------- -->
+  <div class="modal-backdrop" id="detail-modal" hidden>
+    <div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+      <button type="button" class="modal-x" id="detail-close" aria-label="Close">×</button>
+      <div id="detail-body"></div>
+    </div>
+  </div>
 
   <!-- ---------- Blinkit supply pop-up ---------- -->
   <div class="modal-backdrop" id="blinkit-modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div class="modal-badge" aria-hidden="true">Coming next</div>
+      <div class="modal-head"><img class="modal-logo" src="img/blinkit.png" alt=""><span class="modal-badge">Coming next</span></div>
       <h3 id="modal-title">Blinkit supply flow isn't built yet</h3>
       <p>Everything else for Blinkit is live on this page: sales, discount, cities, availability and the platform comparison.</p>
       <p>The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file. It's being built now and will be added in the next update. Until then the supply section shows Zepto and Instamart only.</p>
@@ -235,7 +237,11 @@
     </div>
   </div>
 
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+
   <script src="metrics.js"></script>
+  <script src="insights.js"></script>
+  <script src="calendar.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
