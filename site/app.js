@@ -405,6 +405,9 @@
     });
 
     render();
+    // For the speed test: time from page start to the first full render.
+    window.HUFT_FIRST_RENDER_MS = performance.now();
+    window.HUFT_RENDER = render;
   }
 
   start();

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Page 1 speed test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; font-size: 14px; }
+    table { border-collapse: collapse; margin-top: 12px; }
+    th, td { border: 1px solid #ddd; padding: 6px 10px; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+  </style>
+</head>
+<body>
+  <!-- Times the page maths (metrics.js) on the real summary file and on the stress
+       copies made by `python -m scripts.speed_test`. Median of 20 runs per step. -->
+  <p id="status">Running…</p>
+  <table id="out"><thead><tr><th>Data</th><th>File KB</th><th>Rows</th><th>Download + parse ms</th>
+    <th>All filters ms</th><th>One city ms</th><th>Two platforms ms</th><th>Date range ms</th><th>Full redraw maths ms</th></tr></thead><tbody></tbody></table>
+  <script src="metrics.js"></script>
+  <script>
+  (async function () {
+    const M = window.HUFTMetrics;
+    const RUNS = 20;
+    const median = (a) => { const s = a.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
+    const time = (fn) => { const t = []; for (let i = 0; i < RUNS; i++) { const a = performance.now(); fn(); t.push(performance.now() - a); } return median(t); };
+    const files = [["Real day (1 Oct)", "summaries/sales.json"]];
+    for (const d of [7, 30, 90, 365]) files.push([d + " days (copies)", "summaries/stress/sales_" + d + ".json"]);
+    const results = [];
+    for (const [label, url] of files) {
+      const t0 = performance.now();
+      const res = await fetch(url, { cache: "no-store" });
+      if (!res.ok) { results.push({ label, missing: true }); continue; }
+      const text = await res.text();
+      const data = JSON.parse(text);
+      const recs = M.toRecords(data);
+      const loadMs = performance.now() - t0;
+      const all = { platforms: ["Blinkit", "Zepto", "Instamart"] };
+      const dates = data.dates;
+      const mid = dates[Math.floor(dates.length / 2)];
+      const r = {
+        label, kb: Math.round(text.length / 1024), rows: recs.length, loadMs,
+        allMs: time(() => M.topLine(recs, all)),
+        cityMs: time(() => M.topLine(recs, { platforms: all.platforms, cities: ["Bengaluru"] })),
+        twoMs: time(() => M.topLine(recs, { platforms: ["Zepto", "Instamart"] })),
+        dateMs: time(() => M.topLine(recs, { platforms: all.platforms, from: dates[0], to: mid })),
+        redrawMs: time(() => { M.topLine(recs, all); M.platformTable(recs, all); M.cityTable(recs, all); }),
+      };
+      results.push(r);
+    }
+    const f = (v) => v == null ? "–" : v.toFixed(1);
+    document.querySelector("#out tbody").innerHTML = results.map((r) => r.missing
+      ? "<tr><td>" + r.label + "</td><td colspan=8>file missing, run python -m scripts.speed_test</td></tr>"
+      : "<tr><td>" + r.label + "</td><td>" + r.kb + "</td><td>" + r.rows + "</td><td>" + f(r.loadMs) + "</td><td>" + f(r.allMs) +
+        "</td><td>" + f(r.cityMs) + "</td><td>" + f(r.twoMs) + "</td><td>" + f(r.dateMs) + "</td><td>" + f(r.redrawMs) + "</td></tr>").join("");
+    document.getElementById("status").textContent = "Done";
+    document.title = "Done";
+    window.SPEED_RESULT = results;
+  })();
+  </script>
+</body>
+</html>
