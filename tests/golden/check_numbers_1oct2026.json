@@ -1,0 +1,58 @@
+{
+  "date": "2026-10-01",
+  "scope": "HUFT products only, all cities",
+  "source": "CLAUDE.md section 7 and the HUFT Page 1 Dashboard Inputs doc. Units, net sales and cities also match the HUFT totals sheet in HUFT_SKUJurney_Dashboard_Final.xlsx.",
+  "rounding": {
+    "gmv_mrp": 0,
+    "net_sales": 0,
+    "discount_pct": 1,
+    "units_sold": 0,
+    "units_without_discount": 0,
+    "asp": 0,
+    "cities_where_sold": 0,
+    "atq": 1
+  },
+  "platforms": {
+    "Blinkit": {
+      "gmv_mrp": 4355961,
+      "net_sales": 3468249,
+      "discount_pct": 20.4,
+      "units_sold": 18315,
+      "units_without_discount": 14394,
+      "asp": 189,
+      "cities_where_sold": 267,
+      "atq": 68.6
+    },
+    "Zepto": {
+      "gmv_mrp": 668883,
+      "net_sales": 520314,
+      "discount_pct": 22.2,
+      "units_sold": 2978,
+      "units_without_discount": 2365,
+      "asp": 175,
+      "cities_where_sold": 39,
+      "atq": 76.4
+    },
+    "Instamart": {
+      "gmv_mrp": 358907,
+      "net_sales": 323068,
+      "discount_pct": 10.0,
+      "units_sold": 1293,
+      "units_without_discount": 1183,
+      "asp": 250,
+      "cities_where_sold": 48,
+      "atq": 26.9
+    }
+  },
+  "all_platforms": {
+    "gmv_mrp": 5383751,
+    "net_sales": 4311630,
+    "discount_pct": 19.9,
+    "units_sold": 22586,
+    "units_without_discount": 17942,
+    "asp": 191,
+    "cities_where_sold": 270,
+    "atq": 83.7
+  },
+  "pending_metrics": "AOV, share of HUFT units, contribution to category, weighted OSA, dark store listing and the supply flow metrics are added here only after Nikhil checks them against the Excel."
+}
