@@ -272,12 +272,70 @@
     more.textContent = state.showAllCities ? "Show top " + CITY_ROWS_SHOWN : "Show all " + rows.length + " cities";
   }
 
+  // ---------- charts: one measure per chart, one hue, values written on the bars ----------
+  function hbars(id, items, tipFor) {
+    const box = document.getElementById(id);
+    if (!items.length) {
+      box.innerHTML = '<p class="chart-empty">No sales in the picked filters.</p>';
+      return;
+    }
+    const max = Math.max.apply(null, items.map((d) => d.value)) || 1;
+    box.innerHTML = items.map((d, i) =>
+      '<div class="hbar" tabindex="0" data-i="' + i + '">' +
+        '<span class="hbar-label">' + escapeHtml(d.label) + "</span>" +
+        '<span class="hbar-track"><span class="hbar-fill" style="width:' + Math.max(0.5, 100 * d.value / max).toFixed(2) + '%"></span></span>' +
+        '<span class="hbar-value">' + d.text + "</span>" +
+      "</div>"
+    ).join("");
+    const tip = document.getElementById("tooltip");
+    box.querySelectorAll(".hbar").forEach((el) => {
+      const show = () => {
+        tip.innerHTML = tipFor(items[+el.dataset.i]);
+        tip.hidden = false;
+        const r = el.getBoundingClientRect();
+        tip.style.left = Math.min(window.innerWidth - 240, r.left + r.width * 0.45) + "px";
+        tip.style.top = (r.top + window.scrollY - tip.offsetHeight - 6) + "px";
+      };
+      const hide = () => { tip.hidden = true; };
+      el.addEventListener("mouseenter", show);
+      el.addEventListener("focus", show);
+      el.addEventListener("mouseleave", hide);
+      el.addEventListener("blur", hide);
+    });
+  }
+
+  function tipRows(title, rows) {
+    return '<p class="tip-title">' + escapeHtml(title) + "</p>" +
+      rows.map(([k, v]) => '<p class="tip-row"><span>' + k + "</span><span>" + v + "</span></p>").join("");
+  }
+
+  function renderCharts(filters) {
+    const plats = M.platformTable(state.records, filters);
+    const total = plats.reduce((s, p) => s + p.net_sales, 0);
+    hbars("chart-platform", plats.map((p) => ({
+      label: p.platform, value: p.net_sales, m: p,
+      text: money(p.net_sales) + ' <span class="muted">' + pct(total ? 100 * p.net_sales / total : null) + "</span>",
+    })), (d) => tipRows(d.label, [
+      ["Net sales", money(d.m.net_sales)], ["Units sold", whole(d.m.units_sold)],
+      ["Discount", pct(d.m.discount_pct)], ["Cities where sold", whole(d.m.cities_where_sold)],
+    ]));
+
+    const cities = M.cityTable(state.records, filters).slice(0, 10);
+    hbars("chart-cities", cities.map((c) => ({
+      label: c.city, value: c.net_sales, m: c, text: money(c.net_sales),
+    })), (d) => tipRows(d.label, [
+      ["Net sales", money(d.m.net_sales)], ["Share of net sales", pct(d.m.share_of_net_sales_pct)],
+      ["Units sold", whole(d.m.units_sold)], ["Platforms", d.m.platforms.join(", ")],
+    ]));
+  }
+
   function render() {
     const filters = currentFilters();
     const nothing = filters.platforms.length === 0 || (filters.cities && filters.cities.length === 0);
     document.getElementById("empty").hidden = !nothing;
     const top = M.topLine(state.records, filters);
     renderCards(top);
+    renderCharts(filters);
     renderPlatformTable(filters, top);
     renderCityTable(filters);
     renderAvailability(top);

@@ -12,14 +12,24 @@
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">HUFT</span>
+        <img class="brand-logo" src="https://cdn.shopify.com/s/files/1/0086/0795/7054/files/HuftBlacklogo.svg" alt="HUFT"
+             onerror="this.replaceWith(Object.assign(document.createElement('span'), {className: 'brand-mark', textContent: 'HUFT'}))">
+        <span class="brand-divider" aria-hidden="true"></span>
         <div>
           <h1>Quick commerce dashboard</h1>
-          <p class="sub">Heads Up For Tails sales on Blinkit, Zepto and Instamart</p>
+          <p class="sub">Heads Up For Tails on Blinkit, Zepto and Instamart</p>
         </div>
       </div>
       <p class="data-note" id="data-note"></p>
     </div>
+    <nav class="section-nav" aria-label="Sections">
+      <a href="#top-line-title">Top line</a>
+      <a href="#charts-title">Charts</a>
+      <a href="#platform-title">By platform</a>
+      <a href="#city-title">By city</a>
+      <a href="#availability-title">Availability</a>
+      <a href="#supply-title">Supply flow</a>
+    </nav>
   </header>
 
   <main>
@@ -71,6 +81,27 @@
       <h2 id="top-line-title">Top line</h2>
       <div class="cards" id="cards"></div>
       <p class="footnote">AOV and ATQ are estimates. The data has no order counts, so both are per selling city.</p>
+    </section>
+
+    <section aria-labelledby="charts-title">
+      <h2 id="charts-title" class="sr-only">Charts</h2>
+      <div class="chart-grid">
+        <figure class="chart-card">
+          <figcaption>
+            <span class="chart-title">Net sales by platform</span>
+            <span class="chart-sub">Share of net sales in the filter</span>
+          </figcaption>
+          <div class="hbars" id="chart-platform" role="img" aria-label="Net sales by platform"></div>
+        </figure>
+        <figure class="chart-card">
+          <figcaption>
+            <span class="chart-title">Top 10 cities by net sales</span>
+            <span class="chart-sub">The rest are in the city table below</span>
+          </figcaption>
+          <div class="hbars" id="chart-cities" role="img" aria-label="Top 10 cities by net sales"></div>
+        </figure>
+      </div>
+      <div class="tooltip" id="tooltip" role="status" hidden></div>
     </section>
 
     <section aria-labelledby="platform-title">
