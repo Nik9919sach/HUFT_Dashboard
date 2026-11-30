@@ -63,6 +63,17 @@ class TestUnitsWithoutDiscount(unittest.TestCase):
         )
         self.assertAlmostEqual(f.units_without_discount(table), 10.0)
 
+    def test_blank_weighted_discount_falls_back_to_row_discount(self):
+        # Gobble Cube leaves the weighted discount blank on some selling rows.
+        # Then the row's own discount is used: 1 - SP/MRP. Counting them at full
+        # price would overstate the estimate. This is the rule that reproduces the
+        # approved 1 Oct check numbers.
+        table = rows(
+            ("Zepto", "Delhi", 100.0, 75.0, 8, None),   # row discount 25% -> 8 x 0.75 = 6
+            ("Zepto", "Pune", 0.0, 0.0, 4, 50.0),       # 4 x 0.5 = 2
+        )
+        self.assertAlmostEqual(f.units_without_discount(table), 8.0)
+
 
 class TestPerUnitAndPerCity(unittest.TestCase):
     def test_asp_is_net_sales_over_units(self):
