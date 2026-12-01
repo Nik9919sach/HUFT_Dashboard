@@ -299,14 +299,10 @@
       about: "Sum of offtake quantity. Volume, whatever the price." },
     { key: "discount_pct", label: "Discount", fmt: "pct", icon: "percent", hint: "1 minus net sales over GMV", split: "own",
       about: "1 minus net sales over GMV at MRP, worked out from totals, never by averaging platforms." },
-    { key: "units_without_discount_pct", label: "Units sold without discount", fmt: "pct", icon: "layers", hint: "Share of units sold at full price", estimate: true, split: "own",
-      about: "Units sold without discount over units sold. Each row's units are scaled by Gobble Cube's weighted discount (the row's own discount where that is blank). An estimate: the data has no full-price sales split." },
     { key: "aov", label: "AOV", fmt: "money", icon: "receipt", hint: "Net sales per selling city", estimate: true, split: "own",
       about: "Net sales over cities where HUFT sold. An estimate: the data has no order counts." },
     { key: "atq", label: "ATQ", fmt: "one", unit: "units per city", icon: "layers", hint: "Units sold per selling city", estimate: true, split: "own",
       about: "Units sold over cities where HUFT sold. An estimate: the data has no order counts." },
-    { key: "cities_where_sold", label: "Cities where sold", fmt: "whole", unit: "cities", icon: "pin", hint: "Cities with at least 1 unit sold", split: "own",
-      about: "Cities with at least one unit sold. A city that sells on two platforms counts once." },
     { key: "platform_mix", label: "Platform mix", fmt: "pct", icon: "pie", hint: "Where HUFT units sell, % of units sold", split: "own", mixCard: true,
       caption: "Split by platform, % of units sold",
       about: "Each platform's share of HUFT units sold in the picked filters. With one platform picked, its share of HUFT units across all platforms." },
@@ -510,6 +506,12 @@
       b.tabIndex = on ? 0 : -1;
       document.getElementById("panel-" + t).hidden = !on;
     });
+    // The card row whose detail is open says so.
+    document.querySelectorAll(".band-link[data-go]").forEach((a) => {
+      const on = a.dataset.go === name;
+      a.classList.toggle("active", on);
+      a.textContent = on ? "Showing below ↓" : a.dataset.label;
+    });
     if (scroll) document.getElementById("detail").scrollIntoView({ behavior: "smooth" });
   }
 
@@ -701,18 +703,26 @@
   }
   const openBlinkitModal = () => openModal("blinkit-modal");
 
-  // share = true: show each row as % of the rows' total, with the number on hover and in muted text.
+  // Breakdown rows in fixed columns: name | bar | % | number (share), or name | bar | value (own).
   function breakdownRows(rows, fmt, share, key) {
     const total = rows.reduce((s, r) => s + (r.v > 0 ? r.v : 0), 0);
     const shown = rows.map((r) => (share ? (total && r.v != null ? 100 * r.v / total : null) : r.v));
     const max = Math.max.apply(null, shown.filter((v) => v != null).map(Math.abs).concat([0])) || 1;
     return rows.map((r, i) => {
       const v = shown[i];
-      const val = share ? '<b class="pct-main">' + pct(v) + '</b> <span class="muted">' + withUnit(key, fmt(r.v)) + "</span>" : withUnit(key, fmt(r.v));
-      return '<div class="bd-row"><span class="bd-name">' + r.badge + esc(r.name) + '</span><span class="bd-bar"><span style="width:' +
-        (v == null ? 0 : 100 * Math.abs(v) / max).toFixed(1) + "%;background:" + r.color + '"></span></span><span class="bd-val">' + val + "</span></div>";
+      // The unit is written once in the column header (subHead), so the number column stays short.
+      const full = withUnit(key, fmt(r.v));
+      return '<div class="bd-row' + (share ? "" : " bd-own") + '" title="' + esc(r.name + ": " + full) + '">' +
+        '<span class="bd-name">' + r.badge + "<span>" + esc(r.name) + '</span></span><span class="bd-bar"><span style="width:' +
+        (v == null ? 0 : 100 * Math.abs(v) / max).toFixed(1) + "%;background:" + r.color + '"></span></span>' +
+        (share ? '<span class="bd-pct">' + pct(v) + "</span>" : "") + '<span class="bd-val">' + fmt(r.v) + "</span></div>";
     }).join("");
   }
+  const subHead = (title, share, key) => {
+    const unit = UNIT_OF[key] || "";
+    const cols = share ? "% of total · " + (unit || "value") : unit;
+    return '<p class="detail-sub"><span>' + title + "</span>" + (cols ? '<span class="cols">' + cols + "</span>" : "") + "</p>";
+  };
 
   function openMetricDetail(key) {
     const def = ALL_CARDS.find((d) => d.key === key);
@@ -738,25 +748,29 @@
     if (isSupply) {
       const byCity = new Map();
       M.applyFilters(state.supply, Object.assign({}, f, { platforms: plats })).forEach((r) => byCity.set(r.city, (byCity.get(r.city) || 0) + r.units_ordered));
-      cityRows = Array.from(byCity.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([c]) => c);
+      cityRows = Array.from(byCity.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c]) => c);
     } else {
-      cityRows = v.cityRows.slice(0, 8).map((c) => c.city);
+      cityRows = v.cityRows.slice(0, 6).map((c) => c.city);
     }
     const cityVals = cityRows.map((c) => ({ name: c, badge: swatch(REGION_COLOR[regionOf(c)]), color: REGION_COLOR[regionOf(c)],
       v: metricFor(Object.assign({}, f, { platforms: plats, cities: [c] })) }));
 
+    const blocks = [];
+    if (byPlatform.length > 1) blocks.push('<div class="detail-block">' + subHead("By platform", share, mk) + breakdownRows(byPlatform, fmt, share, mk) + "</div>");
+    if (byRegion.length > 1) blocks.push('<div class="detail-block">' + subHead("By region", share, mk) + breakdownRows(byRegion, fmt, share, mk) + "</div>");
+    blocks.push('<div class="detail-block detail-wide">' + subHead(isSupply ? "Top warehouse cities by units ordered" : "Top cities by net sales", share, mk) +
+      (cityVals.length ? breakdownRows(cityVals, fmt, share, mk) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>");
     document.getElementById("detail-body").innerHTML =
-      '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.join(" · ")) + '</p>' +
-      '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
-      '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
-      '<p class="detail-about">' + def.about + "</p>" +
-      '<div class="detail-grid">' +
-        (byPlatform.length > 1 ? '<div class="detail-block"><p class="detail-sub">By platform' + (share ? ", % of total" : "") + "</p>" + breakdownRows(byPlatform, fmt, share, mk) + "</div>" : "") +
-        (byRegion.length > 1 ? '<div class="detail-block"><p class="detail-sub">By region' + (share ? ", % of total" : "") + "</p>" + breakdownRows(byRegion, fmt, share, mk) + "</div>" : "") +
-        '<div class="detail-block detail-wide"><p class="detail-sub">' + (isSupply ? "Top warehouse cities by units ordered" : "Top cities by net sales") +
-          (share ? ", % of these cities" : "") + '</p>' + (cityVals.length ? breakdownRows(cityVals, fmt, share, mk) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>" +
+      '<div class="detail-top">' +
+        '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.join(" · ")) + "</p>" +
+        '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
+        '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
+        '<p class="detail-about">' + def.about + "</p>" +
       "</div>" +
-      (isSupply && f.platforms.includes("Blinkit") ? '<p class="detail-note">' + logo("Blinkit") + "Blinkit supply is coming in the next update, so it's not in these numbers.</p>" : "");
+      '<div class="detail-scroll"><div class="detail-grid">' + blocks.join("") + "</div>" +
+        (share ? '<p class="detail-note">Shares are of the rows in each list. "Top cities" shares are of those cities only.</p>' : "") +
+        (isSupply && f.platforms.includes("Blinkit") ? '<p class="detail-note">' + logo("Blinkit") + "Blinkit supply is coming in the next update, so it's not in these numbers.</p>" : "") +
+      "</div>";
     openModal("detail-modal");
   }
 
@@ -770,23 +784,27 @@
     const row = state.view.cityRows.find((c) => c.city === city);
     const head = (cols) => "<tr><th>Platform</th>" + cols.map((c) => "<th>" + c + "</th>").join("") + "</tr>";
     document.getElementById("detail-body").innerHTML =
-      '<div class="detail-head">' + icon("pin") + '<div><p class="detail-kicker">' + swatch(REGION_COLOR[regionOf(city)]) + esc(stateOf(city)) + " · " + regionOf(city) + " region</p>" +
-      '<h3 id="detail-title">' + esc(city) + "</h3></div></div>" +
-      '<div class="detail-stats">' +
-        [["Net sales", money(all.net_sales)], ["Units sold", withUnit("units_sold", whole(all.units_sold))], ["Discount", pct(all.discount_pct)],
-         ["Units sold without discount", pct(all.units_without_discount_pct)], ["Share of net sales", pct(row ? row.share_of_net_sales_pct : null)],
-         ["Out-of-stock rate", pct(all.out_of_stock_pct)]]
-          .map(([k, val]) => '<div><p class="stat-k">' + k + '</p><p class="stat-v">' + val + "</p></div>").join("") +
+      '<div class="detail-top">' +
+        '<div class="detail-head">' + icon("pin") + '<div><p class="detail-kicker">' + swatch(REGION_COLOR[regionOf(city)]) + esc(stateOf(city)) + " · " + regionOf(city) + " region</p>" +
+        '<h3 id="detail-title">' + esc(city) + "</h3></div></div>" +
+        '<div class="detail-stats">' +
+          [["Net sales", money(all.net_sales)], ["Units sold", whole(all.units_sold) + " <small>units</small>"], ["Discount", pct(all.discount_pct)],
+           ["Units sold without discount", pct(all.units_without_discount_pct)], ["Share of net sales", pct(row ? row.share_of_net_sales_pct : null)],
+           ["Out-of-stock rate", pct(all.out_of_stock_pct)]]
+            .map(([k, val]) => '<div><p class="stat-k">' + k + '</p><p class="stat-v">' + val + "</p></div>").join("") +
+        "</div>" +
       "</div>" +
-      (per.length ? '<p class="detail-sub">By platform</p><div class="table-wrap"><table class="mini-table">' +
-        head(["Share of net sales", "Net sales", "Units sold", "Discount", "Out of stock", "Listing"]) +
-        per.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + pct(all.net_sales ? 100 * x.m.net_sales / all.net_sales : null) + "</td><td>" + money(x.m.net_sales) +
-          "</td><td>" + withUnit("units_sold", whole(x.m.units_sold)) + "</td><td>" + pct(x.m.discount_pct) +
-          "</td><td>" + pct(x.m.out_of_stock_pct) + "</td><td>" + pct(x.m.ds_listing_pct) + "</td></tr>").join("") + "</table></div>" : "") +
-      (sup.length ? '<p class="detail-sub">Supply into this city\'s warehouses</p><div class="table-wrap"><table class="mini-table">' +
-        head(["POs", "Ordered", "Received", "Fill rate", "Days to GRN"]) +
-        sup.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + whole(x.m.pos_raised) + "</td><td>" + whole(x.m.units_ordered) + "</td><td>" + whole(x.m.units_received) +
-          "</td><td>" + pct(x.m.grn_fill_rate_pct) + "</td><td>" + one(x.m.avg_days_dispatch_to_grn) + "</td></tr>").join("") + "</table></div>" : "");
+      '<div class="detail-scroll">' +
+        (per.length ? '<p class="detail-sub"><span>Sales by platform</span></p><div class="mini-wrap"><table class="mini-table">' +
+          head(["Share of net sales", "Net sales", "Units sold", "Discount", "Out of stock", "Listing"]) +
+          per.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td><b>" + pct(all.net_sales ? 100 * x.m.net_sales / all.net_sales : null) + "</b></td><td>" + money(x.m.net_sales) +
+            "</td><td>" + whole(x.m.units_sold) + "</td><td>" + pct(x.m.discount_pct) +
+            "</td><td>" + pct(x.m.out_of_stock_pct) + "</td><td>" + pct(x.m.ds_listing_pct) + "</td></tr>").join("") + "</table></div>" : "") +
+        (sup.length ? '<p class="detail-sub"><span>Supply into this city\'s warehouses</span></p><div class="mini-wrap"><table class="mini-table">' +
+          head(["POs raised", "Units ordered", "Units received", "Fill rate", "Days to GRN"]) +
+          sup.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + whole(x.m.pos_raised) + "</td><td>" + whole(x.m.units_ordered) + "</td><td>" + whole(x.m.units_received) +
+            "</td><td>" + pct(x.m.grn_fill_rate_pct) + "</td><td>" + one(x.m.avg_days_dispatch_to_grn) + "</td></tr>").join("") + "</table></div>" : "") +
+      "</div>";
     openModal("detail-modal");
   }
 
@@ -825,7 +843,11 @@
       openTab(next, false);
       document.getElementById("tab-" + next).focus();
     });
-    document.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openTab(a.dataset.go, true); }));
+    document.querySelectorAll("[data-go]").forEach((a) => {
+      a.dataset.label = a.textContent;
+      a.addEventListener("click", (e) => { e.preventDefault(); openTab(a.dataset.go, true); });
+    });
+    openTab("sales", false);
     document.getElementById("oos-more").addEventListener("click", () => { state.showAllOos = !state.showAllOos; render(); });
     const ins = document.getElementById("insights");
     const onIns = (e) => {

@@ -7,7 +7,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-01b">
+  <link rel="stylesheet" href="styles.css?v=2026-12-01d">
 </head>
 <body>
   <header class="hero">
@@ -99,7 +99,7 @@
         <span class="mode-pill" id="mode-pill"></span>
         <a class="band-link" href="#detail" data-go="sales">Sales detail ↓</a>
       </div>
-      <div class="cards cards-5" id="cards"></div>
+      <div class="cards" id="cards"></div>
       <p class="footnote">Click any card for the detail behind it. Splits of totals show each platform's share; hover a row for the number. Estimates: the data has no order counts or full-price sales split.</p>
     </section>
 
@@ -132,9 +132,18 @@
 
     <div id="detail" class="detail-area">
       <div class="tabbar" role="tablist" aria-label="Detail">
-        <button type="button" role="tab" id="tab-sales" aria-controls="panel-sales" aria-selected="true" class="on" data-tab="sales">Sales detail <span class="count-badge">insights · charts · cities</span></button>
-        <button type="button" role="tab" id="tab-availability" aria-controls="panel-availability" aria-selected="false" data-tab="availability" tabindex="-1">Availability detail <span class="count-badge">stock · listing</span></button>
-        <button type="button" role="tab" id="tab-supply" aria-controls="panel-supply" aria-selected="false" data-tab="supply" tabindex="-1">Supply detail <span class="count-badge">POs · GRN · warehouses</span></button>
+        <button type="button" role="tab" id="tab-sales" aria-controls="panel-sales" aria-selected="true" class="on" data-tab="sales">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+          <span class="tab-text"><span class="tab-title">Sales detail</span><span class="tab-sub">Insights, charts, cities</span></span>
+        </button>
+        <button type="button" role="tab" id="tab-availability" aria-controls="panel-availability" aria-selected="false" data-tab="availability" tabindex="-1">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 4h18M3 12h18M3 20h18"/><path d="M6 4v4h4V4M13 12v4h5v-4"/></svg></span>
+          <span class="tab-text"><span class="tab-title">Availability detail</span><span class="tab-sub">Out of stock, listing</span></span>
+        </button>
+        <button type="button" role="tab" id="tab-supply" aria-controls="panel-supply" aria-selected="false" data-tab="supply" tabindex="-1">
+          <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 7h12v9H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg></span>
+          <span class="tab-text"><span class="tab-title">Supply detail</span><span class="tab-sub">POs, GRN, warehouses</span></span>
+        </button>
       </div>
 
       <!-- Sales detail -->
@@ -294,7 +303,7 @@
 
   <!-- ---------- Blinkit supply pop-up ---------- -->
   <div class="modal-backdrop" id="blinkit-modal" hidden>
-    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal modal-simple" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-head"><img class="modal-logo" src="img/blinkit.png" alt=""><span class="modal-badge">Coming next</span></div>
       <h3 id="modal-title">Blinkit supply flow isn't built yet</h3>
       <p>Everything else for Blinkit is live on this page: sales, discount, cities and availability.</p>
@@ -306,9 +315,9 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="metrics.js?v=2026-12-01"></script>
-  <script src="insights.js?v=2026-12-01"></script>
-  <script src="calendar.js?v=2026-12-01"></script>
-  <script src="app.js?v=2026-12-01b"></script>
+  <script src="metrics.js?v=2026-12-01d"></script>
+  <script src="insights.js?v=2026-12-01d"></script>
+  <script src="calendar.js?v=2026-12-01d"></script>
+  <script src="app.js?v=2026-12-01d"></script>
 </body>
 </html>
