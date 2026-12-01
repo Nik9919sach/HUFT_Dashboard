@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Layout A · HUFT dashboard mock-up</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="mock.css">
+</head>
+<body>
+  <!-- Layout A: all three card rows first (Top line, Availability, Supply), then one tab bar
+       for the detail: Sales, Availability, Supply flow. -->
+  <div id="root"></div>
+  <script src="mock.js"></script>
+  <script>
+    const M = window.MOCK;
+    document.getElementById("root").innerHTML = M.shell("A") +
+      '<section class="band"><div class="band-head"><h2>Top line</h2><a class="band-link" href="#detail" data-go="sales">Sales detail ↓</a></div>' +
+        '<div class="cards">' + M.cards("sales") + "</div></section>" +
+      '<section class="band"><div class="band-head"><h2>Availability</h2><a class="band-link" href="#detail" data-go="availability">Availability detail ↓</a></div>' +
+        '<div class="cards cards-3">' + M.cards("availability") + "</div></section>" +
+      '<section class="band"><div class="band-head"><h2>Supply flow, PO to GRN</h2><a class="band-link" href="#detail" data-go="supply">Supply detail ↓</a></div>' +
+        '<div class="cards cards-3">' + M.cards("supply", true) + "</div></section>" +
+      '<div id="detail" data-tab-scope>' +
+        '<div class="tabbar" role="tablist" data-tabs>' +
+          '<button class="on" role="tab" aria-selected="true" data-tab="sales">Sales detail <span class="count-badge">charts · cities</span></button>' +
+          '<button role="tab" aria-selected="false" data-tab="availability">Availability detail <span class="count-badge">stock · listing</span></button>' +
+          '<button role="tab" aria-selected="false" data-tab="supply">Supply detail <span class="count-badge">POs · GRN</span></button>' +
+        "</div>" +
+        '<div class="tab-panel" data-panel="sales">' + M.DETAIL.sales + "</div>" +
+        '<div class="tab-panel" data-panel="availability" hidden>' + M.DETAIL.availability + "</div>" +
+        '<div class="tab-panel" data-panel="supply" hidden>' + M.DETAIL.supply + "</div>" +
+      "</div></main>";
+    M.wireTabs(document);
+    // "Detail ↓" links open the matching tab.
+    document.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", () => {
+      document.querySelector('.tabbar [data-tab="' + a.dataset.go + '"]').click();
+    }));
+  </script>
+</body>
+</html>

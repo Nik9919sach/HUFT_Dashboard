@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Layout B · HUFT dashboard mock-up</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="mock.css">
+</head>
+<body>
+  <!-- Layout B: each area (Top line, Availability, Supply) is one panel with its own
+       Summary / Detail switch, so the detail opens in place, right under its cards. -->
+  <div id="root"></div>
+  <script src="mock.js"></script>
+  <script>
+    const M = window.MOCK;
+    const section = (id, title, cardsHtml, gridClass, detailHtml, detailLabel) =>
+      '<section class="section-card" data-tab-scope>' +
+        '<div class="section-top"><h2>' + title + "</h2>" +
+          '<div class="seg" role="tablist" data-tabs>' +
+            '<button class="on" role="tab" aria-selected="true" data-tab="' + id + '-sum">Summary</button>' +
+            '<button role="tab" aria-selected="false" data-tab="' + id + '-det">' + detailLabel + "</button>" +
+          "</div></div>" +
+        '<div data-panel="' + id + '-sum"><div class="cards ' + gridClass + '">' + cardsHtml + "</div></div>" +
+        '<div data-panel="' + id + '-det" hidden>' + detailHtml + "</div>" +
+      "</section>";
+    document.getElementById("root").innerHTML = M.shell("B") +
+      section("sales", "Top line", M.cards("sales"), "", M.DETAIL.sales, "Charts and cities") +
+      section("avail", "Availability", M.cards("availability"), "cards-3", M.DETAIL.availability, "Stock by platform and city") +
+      section("supply", "Supply flow, PO to GRN", M.cards("supply", true), "cards-3", M.DETAIL.supply, "POs and warehouses") +
+      "</main>";
+    M.wireTabs(document);
+  </script>
+</body>
+</html>

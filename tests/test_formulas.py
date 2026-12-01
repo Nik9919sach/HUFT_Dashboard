@@ -75,6 +75,26 @@ class TestUnitsWithoutDiscount(unittest.TestCase):
         self.assertAlmostEqual(f.units_without_discount(table), 8.0)
 
 
+class TestPercentMetrics(unittest.TestCase):
+    """Mentor review, 1 Dec: units without discount and out of stock as percentages."""
+
+    def test_units_without_discount_pct_is_share_of_units_sold(self):
+        self.assertAlmostEqual(f.units_without_discount_pct(units_without_discount=75.0, units=100), 75.0)
+
+    def test_units_without_discount_pct_is_none_when_no_units(self):
+        self.assertIsNone(f.units_without_discount_pct(units_without_discount=0.0, units=0))
+
+    def test_out_of_stock_pct_is_100_minus_weighted_osa(self):
+        self.assertAlmostEqual(f.out_of_stock_pct(81.4), 18.6)
+
+    def test_out_of_stock_pct_is_none_without_osa(self):
+        self.assertIsNone(f.out_of_stock_pct(None))
+
+    def test_top_line_carries_units_without_discount_pct(self):
+        table = rows(("Zepto", "Delhi", 100.0, 80.0, 10, 20.0))   # 10 x 0.8 = 8 of 10
+        self.assertAlmostEqual(f.top_line(table)["units_without_discount_pct"], 80.0)
+
+
 class TestPerUnitAndPerCity(unittest.TestCase):
     def test_asp_is_net_sales_over_units(self):
         self.assertAlmostEqual(f.asp(net_sales=500.0, units=4), 125.0)

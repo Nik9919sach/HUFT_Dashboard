@@ -60,7 +60,7 @@
     const osaLow = minBy(plats, "weighted_osa_pct");
     if (osaLow && osaLow.m.weighted_osa_pct < RULES.lowOsaPct) {
       out.push({ tone: "watch", icon: "shelf", title: "Shelf availability is low on " + osaLow.platform,
-        text: "Weighted OSA is " + f.pct(osaLow.m.weighted_osa_pct) + " on " + osaLow.platform + ", below " + RULES.lowOsaPct + "%. Lost shelf time means lost sales even where demand exists.",
+        text: osaLow.platform + " is out of stock " + f.pct(100 - osaLow.m.weighted_osa_pct) + " of the time (weighted OSA " + f.pct(osaLow.m.weighted_osa_pct) + ", below " + RULES.lowOsaPct + "%). Lost shelf time means lost sales even where demand exists.",
         action: { type: "platform", value: osaLow.platform } });
     }
     const listLow = minBy(plats, "ds_listing_pct");
@@ -72,7 +72,7 @@
     const contrib = maxBy(plats, "contribution_pct");
     if (contrib && contrib.m.contribution_pct > RULES.highContributionPct) {
       out.push({ tone: "watch", icon: "alert", title: "Check " + contrib.platform + " category size",
-        text: contrib.platform + "'s contribution to category is " + f.pct(contrib.m.contribution_pct) + ", far above the rest. Gobble Cube's category size may be under-counted there. Confirm before sharing.",
+        text: "HUFT's share of category sales on " + contrib.platform + " is " + f.pct(contrib.m.contribution_pct) + ", far above the rest. Gobble Cube's category size may be under-counted there. Confirm before sharing.",
         action: null });
     }
 

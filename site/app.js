@@ -57,6 +57,7 @@
     crown: '<path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/>',
     pin: '<path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>',
     map: '<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>',
+    empty: '<path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M4 4l16 16"/>',
   };
   const icon = (name, cls) => '<span class="' + (cls || "icon") + '" aria-hidden="true"><svg viewBox="0 0 24 24">' + ICON[name] + "</svg></span>";
 
@@ -286,76 +287,102 @@
     (foot ? '<p class="tip-foot">' + foot + "</p>" : "");
 
   // ---------- card definitions ----------
+  // split: "share" = a total that adds up across platforms, shown as each platform's % of it
+  //        (number on hover); "own" = a rate, shown as each platform's own value.
+  // unit:  words written after the number, so counts say what they count.
   const SALES_CARDS = [
-    { key: "gmv_mrp", label: "GMV at MRP", fmt: "money", icon: "tag", hint: "Value at full price", sum: true,
+    { key: "gmv_mrp", label: "GMV at MRP", fmt: "money", icon: "tag", hint: "Value at full price", sum: true, split: "share",
       about: "Sum of offtake at MRP. What the sales would be worth at full price, and the base for discount %." },
-    { key: "net_sales", label: "Net sales", fmt: "money", icon: "rupee", hint: "What customers paid", sum: true,
+    { key: "net_sales", label: "Net sales", fmt: "money", icon: "rupee", hint: "What customers paid", sum: true, split: "share",
       about: "Sum of offtake at selling price. The money customers actually paid." },
-    { key: "units_sold", label: "Units sold", fmt: "whole", icon: "box", hint: "All HUFT units", sum: true,
+    { key: "units_sold", label: "Units sold", fmt: "whole", unit: "units sold", icon: "box", hint: "All HUFT units", sum: true, split: "share",
       about: "Sum of offtake quantity. Volume, whatever the price." },
-    { key: "discount_pct", label: "Discount", fmt: "pct", icon: "percent", hint: "1 minus net sales over GMV",
+    { key: "discount_pct", label: "Discount", fmt: "pct", icon: "percent", hint: "1 minus net sales over GMV", split: "own",
       about: "1 minus net sales over GMV at MRP, worked out from totals, never by averaging platforms." },
-    { key: "aov", label: "AOV", fmt: "money", icon: "receipt", hint: "Net sales per selling city", estimate: true,
+    { key: "units_without_discount_pct", label: "Units sold without discount", fmt: "pct", icon: "layers", hint: "Share of units sold at full price", estimate: true, split: "own",
+      about: "Units sold without discount over units sold. Each row's units are scaled by Gobble Cube's weighted discount (the row's own discount where that is blank). An estimate: the data has no full-price sales split." },
+    { key: "aov", label: "AOV", fmt: "money", icon: "receipt", hint: "Net sales per selling city", estimate: true, split: "own",
       about: "Net sales over cities where HUFT sold. An estimate: the data has no order counts." },
-    { key: "atq", label: "ATQ", fmt: "one", icon: "layers", hint: "Units per selling city", estimate: true,
+    { key: "atq", label: "ATQ", fmt: "one", unit: "units per city", icon: "layers", hint: "Units sold per selling city", estimate: true, split: "own",
       about: "Units sold over cities where HUFT sold. An estimate: the data has no order counts." },
-    { key: "share_of_units_pct", label: "Share of HUFT units", fmt: "pct", icon: "pie", hint: "Picked locations over all cities",
-      about: "Units in the picked locations over all HUFT units on the same platforms across all cities." },
-    { key: "contribution_pct", label: "Contribution to category", fmt: "pct", icon: "chart", hint: "Net sales over category size",
-      about: "HUFT net sales over Gobble Cube's category size at selling price, for the categories where HUFT sold." },
+    { key: "cities_where_sold", label: "Cities where sold", fmt: "whole", unit: "cities", icon: "pin", hint: "Cities with at least 1 unit sold", split: "own",
+      about: "Cities with at least one unit sold. A city that sells on two platforms counts once." },
+    { key: "platform_mix", label: "Platform mix", fmt: "pct", icon: "pie", hint: "Where HUFT units sell, % of units sold", split: "own", mixCard: true,
+      caption: "Split by platform, % of units sold",
+      about: "Each platform's share of HUFT units sold in the picked filters. With one platform picked, its share of HUFT units across all platforms." },
+    { key: "contribution_pct", label: "HUFT share of category sales", fmt: "pct", icon: "chart", hint: "HUFT net sales over pet category sales", estimate: true, split: "own", flagAbove: 25,
+      about: "HUFT net sales over Gobble Cube's estimated pet category sales on the same platform, city and date, for the categories where HUFT sold. Values flagged Check look high against the other platforms; Gobble Cube's category size may be under-counted there." },
   ];
   const AVAIL_CARDS = [
-    { key: "weighted_osa_pct", label: "Weighted OSA", fmt: "pct", icon: "shelf", hint: "Shelf availability, weighted by units sold",
+    { key: "out_of_stock_pct", label: "Out-of-stock rate", fmt: "pct", icon: "empty", hint: "100% minus weighted OSA, on 1 Oct", split: "own", isNew: true, lowerBetter: true,
+      about: "100% minus Gobble Cube's weighted OSA. With one day of data this is the share of shelf time HUFT products were out of stock, weighted by units sold. When more days arrive it can count the days out of stock." },
+    { key: "weighted_osa_pct", label: "Weighted OSA", fmt: "pct", icon: "shelf", hint: "Shelf availability, weighted by units sold", split: "own",
       about: "Gobble Cube's weighted on-shelf availability, weighted by units sold, rows with a value only." },
-    { key: "ds_listing_pct", label: "Dark store listing", fmt: "pct", icon: "store", hint: "Average share of dark stores listing HUFT",
+    { key: "ds_listing_pct", label: "Dark store listing", fmt: "pct", icon: "store", hint: "Average share of dark stores listing HUFT", split: "own",
       about: "Average of Gobble Cube's dark store listing over every city and product with a value." },
   ];
   const SUPPLY_CARDS = [
-    { key: "pos_raised", label: "POs raised", fmt: "whole", icon: "file", hint: "By the platform", sum: true, supply: true,
+    { key: "pos_raised", label: "POs raised", fmt: "whole", unit: "POs", icon: "file", hint: "By the platform", sum: true, supply: true, split: "share",
       about: "Distinct platform POs to HUFT in the picked dates and warehouse cities." },
-    { key: "units_ordered", label: "Units ordered", fmt: "whole", icon: "cart", hint: "By the platform", sum: true, supply: true,
+    { key: "units_ordered", label: "Units ordered", fmt: "whole", unit: "units ordered", icon: "cart", hint: "By the platform", sum: true, supply: true, split: "share",
       about: "Units the platform ordered on its POs." },
-    { key: "units_dispatched", label: "Units dispatched", fmt: "whole", icon: "truck", hint: "By HUFT, indent file covers POs from 13 Oct", sum: true, supply: true,
-      about: "Units HUFT delivered against the POs, from HUFT's B2B indent file. The indent file covers POs dated 13 to 26 Oct 2026 only, so earlier POs show no dispatch." },
-    { key: "units_received", label: "Units received (GRN)", fmt: "whole", icon: "check", hint: "At the platform warehouse", sum: true, supply: true,
+    { key: "units_received", label: "Units received (GRN)", fmt: "whole", unit: "units received", icon: "check", hint: "At the platform warehouse", sum: true, supply: true, split: "share",
       about: "Units the platform warehouse received (GRN), from the platform PO file." },
-    { key: "grn_fill_rate_pct", label: "GRN fill rate", fmt: "pct", icon: "gauge", hint: "Received over ordered, closed POs", supply: true,
+    { key: "grn_fill_rate_pct", label: "GRN fill rate", fmt: "pct", icon: "gauge", hint: "Received over ordered, closed POs", supply: true, split: "own",
       about: "Units received over units ordered, closed POs only (received, cancelled by the platform or expired)." },
-    { key: "units_lost", label: "Units lost", fmt: "whole", icon: "alert", hint: "Ordered, not received, closed POs", sum: true, supply: true,
+    { key: "units_lost", label: "Units lost", fmt: "whole", unit: "units lost", icon: "alert", hint: "Ordered, not received, closed POs", sum: true, supply: true, split: "share",
       about: "Units ordered minus units received, on closed POs." },
-    { key: "avg_days_dispatch_to_grn", label: "Days, dispatch to GRN", fmt: "one", icon: "clock", hint: "HUFT invoice date to GRN date", supply: true,
+    { key: "avg_days_dispatch_to_grn", label: "Days, dispatch to GRN", fmt: "one", unit: "days", icon: "clock", hint: "HUFT invoice date to GRN date", supply: true, split: "own",
       about: "GRN date minus HUFT invoice date, averaged over lines with more than 0 days (as in the Excel)." },
   ];
   const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS);
+  const UNIT_OF = { units_sold: "units sold", units_ordered: "units ordered", units_received: "units received", units_lost: "units lost",
+    units_dispatched: "units dispatched", pos_raised: "POs", cities_where_sold: "cities", atq: "units per city", avg_days_dispatch_to_grn: "days" };
+  const withUnit = (key, text) => (UNIT_OF[key] && text !== dash ? text + " " + UNIT_OF[key] : text);
 
-  function cardHtml(def, value, compare, context) {
+  // Compare rows under a card: shares of the total, or each platform's own value.
+  function cmpRows(def, compare, fmt) {
+    const vals = compare.map((c) => c.m[def.key]);
+    const total = vals.reduce((s, v) => s + (v > 0 ? v : 0), 0);
+    const shown = compare.map((c, i) => (def.split === "share" ? (total ? 100 * (vals[i] || 0) / total : null) : vals[i]));
+    const max = Math.max.apply(null, shown.filter((v) => v != null).map(Math.abs).concat([0])) || 1;
+    const caption = def.caption || (def.split === "share" ? "Split by platform, % of total" : "Each platform's own value");
+    return '<div class="cmp"><p class="cmp-cap">' + caption + "</p>" + compare.map((c, i) => {
+      const v = shown[i];
+      const w = v == null ? 0 : (100 * Math.abs(v) / max);
+      const text = def.split === "share" ? pct(v) : fmt(v);
+      const title = def.split === "share" ? c.platform + ": " + withUnit(def.key, fmt(vals[i])) : "";
+      const flag = def.flagAbove != null && vals[i] > def.flagAbove ? ' <span class="flag">Check</span>' : "";
+      return '<div class="cmp-row"' + (title ? ' title="' + esc(title) + '"' : "") + '><span class="cmp-name">' + logo(c.platform) + c.platform +
+        '</span><span class="cmp-bar"><span style="width:' + w.toFixed(1) + "%;background:" + PLATFORM_COLOR[c.platform] + '"></span></span>' +
+        '<span class="cmp-val">' + text + flag + "</span></div>";
+    }).join("") + "</div>";
+  }
+
+  function cardHtml(def, value, compare, context, unitOverride) {
     const fmt = FMT[def.fmt];
     let extra = "";
     if (compare && compare.length > 1) {
-      const vals = compare.map((c) => c.m[def.key]).filter((v) => v != null);
-      const max = Math.max.apply(null, vals.map(Math.abs).concat([0])) || 1;
-      extra = '<div class="cmp">' + compare.map((c) => {
-        const v = c.m[def.key];
-        const w = v == null ? 0 : (100 * Math.abs(v) / max);
-        return '<div class="cmp-row"><span class="cmp-name">' + logo(c.platform) + c.platform +
-          '</span><span class="cmp-bar"><span style="width:' + w.toFixed(1) + "%;background:" + PLATFORM_COLOR[c.platform] + '"></span></span>' +
-          '<span class="cmp-val">' + fmt(v) + "</span></div>";
-      }).join("") + "</div>";
-    } else if (context) {
+      extra = cmpRows(def, compare, fmt);
+    } else if (context && !def.mixCard) {
       const base = context.m[def.key];
       if (def.sum && base) extra = '<p class="ctx">' + pct(100 * value / base) + " of " + context.label + "</p>";
-      else extra = '<p class="ctx">' + context.label + ": " + fmt(base) + "</p>";
+      else extra = '<p class="ctx">' + context.label + ": " + withUnit(def.key, fmt(base)) + "</p>";
     }
-    return '<article class="card clickable" role="button" tabindex="0" data-card="' + def.key + '" aria-label="' + def.label + ', ' + fmt(value) + '. Show details">' +
+    const unit = unitOverride != null ? unitOverride : def.unit;
+    const flagged = def.flagAbove != null && compare && compare.some((c) => c.m[def.key] > def.flagAbove);
+    return '<article class="card clickable" role="button" tabindex="0" data-card="' + def.key + '" aria-label="' + def.label + ', ' + fmt(value) + (unit ? " " + unit : "") + '. Show details">' +
       '<div class="card-top">' + icon(def.icon) + '<p class="card-label">' + def.label +
-      (def.estimate ? ' <span class="tag">Estimate</span>' : "") + '</p><span class="card-more" aria-hidden="true">Details →</span></div>' +
-      '<p class="card-value" data-key="' + def.key + '" data-fmt="' + def.fmt + '">' + fmt(value) + "</p>" +
-      '<p class="card-hint">' + def.hint + "</p>" + extra + "</article>";
+      (def.estimate ? ' <span class="tag">Estimate</span>' : "") + (def.isNew ? ' <span class="tag tag-new">New</span>' : "") +
+      '</p><span class="card-more" aria-hidden="true">Details →</span></div>' +
+      '<p class="card-value"><span class="num" data-key="' + def.key + '" data-fmt="' + def.fmt + '">' + fmt(value) + "</span>" +
+      (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
+      '<p class="card-hint">' + def.hint + (flagged ? ' · <span class="flag">Check</span> marks a value to confirm' : "") + "</p>" + extra + "</article>";
   }
 
   // Count numbers up from what was shown before.
   function animateValues(container, values) {
-    container.querySelectorAll(".card-value").forEach((el) => {
+    container.querySelectorAll(".card-value .num").forEach((el) => {
       const key = el.dataset.key, fmt = FMT[el.dataset.fmt];
       const to = values[key], from = state.shown[key];
       state.shown[key] = to;
@@ -409,8 +436,8 @@
     const onlyPlat = state.picked.platforms.size === 1;
     hbars("chart-platform", perPlatform.filter((p) => p.m.net_sales > 0).map((p) => ({
       label: p.platform, value: p.m.net_sales, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
-      text: money(p.m.net_sales) + ' <span class="muted">' + pct(total ? 100 * p.m.net_sales / total : null) + "</span>",
-      tip: tipRows(logo(p.platform) + p.platform, [["Net sales", money(p.m.net_sales)], ["Units sold", whole(p.m.units_sold)],
+      text: '<b class="pct-main">' + pct(total ? 100 * p.m.net_sales / total : null) + '</b> <span class="muted">' + money(p.m.net_sales) + "</span>",
+      tip: tipRows(logo(p.platform) + p.platform, [["Net sales", money(p.m.net_sales)], ["Units sold", withUnit("units_sold", whole(p.m.units_sold))],
         ["Discount", pct(p.m.discount_pct)], ["Cities where sold", whole(p.m.cities_where_sold)]],
         onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
     })), (d) => setOnlyPlatform(d.label));
@@ -419,16 +446,16 @@
     const onlyRegion = state.picked.regions.size === 1;
     hbars("chart-region", regions.map((r) => ({
       label: r.region, value: r.net, color: REGION_COLOR[r.region], badge: swatch(REGION_COLOR[r.region]), active: onlyRegion,
-      text: money(r.net) + ' <span class="muted">' + pct(rTotal ? 100 * r.net / rTotal : null) + "</span>",
-      tip: tipRows(r.region, [["Net sales", money(r.net)], ["Units sold", whole(r.units)], ["Cities where sold", whole(r.cities)]],
+      text: '<b class="pct-main">' + pct(rTotal ? 100 * r.net / rTotal : null) + '</b> <span class="muted">' + money(r.net) + "</span>",
+      tip: tipRows(r.region, [["Net sales", money(r.net)], ["Units sold", withUnit("units_sold", whole(r.units))], ["Cities where sold", whole(r.cities)]],
         onlyRegion ? "Click to see all regions" : "Click to show " + r.region + " only"),
     })), (d) => setOnlyRegion(d.label));
 
     hbars("chart-cities", cityRows.slice(0, 10).map((c) => ({
       label: c.city, value: c.net_sales, color: REGION_COLOR[regionOf(c.city)], badge: swatch(REGION_COLOR[regionOf(c.city)]),
-      text: money(c.net_sales),
+      text: '<b class="pct-main">' + pct(c.share_of_net_sales_pct) + '</b> <span class="muted">' + money(c.net_sales) + "</span>",
       tip: tipRows(esc(c.city), [["State", esc(stateOf(c.city))], ["Net sales", money(c.net_sales)], ["Share of net sales", pct(c.share_of_net_sales_pct)],
-        ["Units sold", whole(c.units_sold)], ["Platforms", c.platforms.join(", ")]], "Click for this city's detail"),
+        ["Units sold", withUnit("units_sold", whole(c.units_sold))], ["Platforms", c.platforms.join(", ")]], "Click for this city's detail"),
     })), (d) => openCityDetail(d.label));
   }
 
@@ -441,7 +468,7 @@
       '</td><td>' + swatch(REGION_COLOR[regionOf(m.city)]) + regionOf(m.city) + "</td><td>" +
       m.platforms.map((p) => '<img class="plogo" src="' + PLATFORM_LOGO[p] + '" alt="' + p + '" title="' + p + '">').join("") +
       "</td><td>" + money(m.net_sales) + "</td><td>" + whole(m.units_sold) +
-      "</td><td>" + pct(m.discount_pct) + "</td><td>" + whole(m.units_without_discount) + "</td><td>" + money(m.asp) +
+      "</td><td>" + pct(m.discount_pct) + "</td><td>" + pct(m.units_without_discount_pct) + "</td><td>" + money(m.asp) +
       '</td><td class="bar-col"><div class="bar-cell"><span class="bar"><span style="width:' +
       (maxShare ? (100 * m.share_of_net_sales_pct / maxShare) : 0).toFixed(1) + '%"></span></span><span class="bar-num">' +
       pct(m.share_of_net_sales_pct) + "</span></div></td></tr>").join("");
@@ -469,7 +496,68 @@
     if (a.type === "platform") setOnlyPlatform(a.value);
     else if (a.type === "region") setOnlyRegion(a.value);
     else if (a.type === "city") openCityDetail(a.value);
-    else if (a.type === "supply") { document.getElementById("supply-title").scrollIntoView({ behavior: "smooth" }); toast("Supply flow, PO to GRN"); }
+    else if (a.type === "supply") { openTab("supply", true); toast("Supply detail"); }
+  }
+
+  // ---------- detail tabs ----------
+  const TABS = ["sales", "availability", "supply"];
+  function openTab(name, scroll) {
+    TABS.forEach((t) => {
+      const b = document.getElementById("tab-" + t);
+      const on = t === name;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", String(on));
+      b.tabIndex = on ? 0 : -1;
+      document.getElementById("panel-" + t).hidden = !on;
+    });
+    if (scroll) document.getElementById("detail").scrollIntoView({ behavior: "smooth" });
+  }
+
+  // ---------- availability detail ----------
+  const OOS_ROWS_SHOWN = 15;
+  const OOS_MIN_UNITS = 20;
+  function renderAvailabilityDetail(filters, perPlatform, cityRows) {
+    const onlyPlat = state.picked.platforms.size === 1;
+    const plats = perPlatform.filter((p) => p.m.out_of_stock_pct != null).sort((a, b) => b.m.out_of_stock_pct - a.m.out_of_stock_pct);
+    hbars("chart-oos-platform", plats.map((p) => ({
+      label: p.platform, value: p.m.out_of_stock_pct, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
+      text: '<b class="pct-main">' + pct(p.m.out_of_stock_pct) + "</b>",
+      tip: tipRows(logo(p.platform) + p.platform, [["Out-of-stock rate", pct(p.m.out_of_stock_pct)], ["Weighted OSA", pct(p.m.weighted_osa_pct)],
+        ["Dark store listing", pct(p.m.ds_listing_pct)]], onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
+    })), (d) => setOnlyPlatform(d.label));
+
+    const regionRows = REGION_ORDER.filter((r) => state.picked.regions.has(r)).map((r) => ({
+      region: r, m: M.topLine(state.records, withCities(filters, citiesInRegion(r))) })).filter((x) => x.m.out_of_stock_pct != null)
+      .sort((a, b) => b.m.out_of_stock_pct - a.m.out_of_stock_pct);
+    const onlyRegion = state.picked.regions.size === 1;
+    hbars("chart-oos-region", regionRows.map((x) => ({
+      label: x.region, value: x.m.out_of_stock_pct, color: REGION_COLOR[x.region], badge: swatch(REGION_COLOR[x.region]), active: onlyRegion,
+      text: '<b class="pct-main">' + pct(x.m.out_of_stock_pct) + "</b>",
+      tip: tipRows(x.region, [["Out-of-stock rate", pct(x.m.out_of_stock_pct)], ["Weighted OSA", pct(x.m.weighted_osa_pct)],
+        ["Units sold", withUnit("units_sold", whole(x.m.units_sold))]], onlyRegion ? "Click to see all regions" : "Click to show " + x.region + " only"),
+    })), (d) => setOnlyRegion(d.label));
+
+    hbars("chart-listing-platform", perPlatform.filter((p) => p.m.ds_listing_pct != null).sort((a, b) => b.m.ds_listing_pct - a.m.ds_listing_pct).map((p) => ({
+      label: p.platform, value: p.m.ds_listing_pct, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
+      text: '<b class="pct-main">' + pct(p.m.ds_listing_pct) + "</b>",
+      tip: tipRows(logo(p.platform) + p.platform, [["Dark store listing", pct(p.m.ds_listing_pct)]], onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
+    })), (d) => setOnlyPlatform(d.label));
+
+    // Cities with at least OOS_MIN_UNITS sold: tiny cities with 1 or 2 units swing to 100% and hide the real gaps.
+    const rows = cityRows.filter((c) => c.out_of_stock_pct != null && c.units_sold >= OOS_MIN_UNITS).sort((a, b) => b.out_of_stock_pct - a.out_of_stock_pct);
+    const shown = state.showAllOos ? rows : rows.slice(0, OOS_ROWS_SHOWN);
+    const maxOos = rows.length ? rows[0].out_of_stock_pct : 0;
+    document.querySelector("#oos-table tbody").innerHTML = shown.map((m, i) =>
+      '<tr class="clickable" tabindex="0" data-city="' + esc(m.city) + '"><td>' + (i + 1) + "</td><td>" + esc(m.city) + "</td><td>" +
+      swatch(REGION_COLOR[regionOf(m.city)]) + regionOf(m.city) + "</td><td>" +
+      m.platforms.map((p) => '<img class="plogo" src="' + PLATFORM_LOGO[p] + '" alt="' + p + '" title="' + p + '">').join("") +
+      '</td><td><div class="bar-cell"><span class="bar bar-warn"><span style="width:' + (maxOos ? 100 * m.out_of_stock_pct / maxOos : 0).toFixed(1) +
+      '%"></span></span><span class="bar-num">' + pct(m.out_of_stock_pct) + "</span></div></td><td>" + pct(m.weighted_osa_pct) + "</td><td>" + pct(m.ds_listing_pct) +
+      "</td><td>" + whole(m.units_sold) + "</td><td>" + money(m.net_sales) + "</td></tr>").join("");
+    document.getElementById("oos-count").textContent = rows.length + " cities with " + OOS_MIN_UNITS + "+ units sold · click a row for detail";
+    const more = document.getElementById("oos-more");
+    more.hidden = rows.length <= OOS_ROWS_SHOWN;
+    more.textContent = state.showAllOos ? "Show top " + OOS_ROWS_SHOWN : "Show all " + rows.length + " cities";
   }
 
   // ---------- supply ----------
@@ -491,7 +579,19 @@
     funnel.innerHTML = '<p class="chart-title">Units through the flow</p>' + [
       ["Ordered by the platform", m.units_ordered], ["Dispatched by HUFT", m.units_dispatched], ["Received (GRN)", m.units_received],
     ].map(([label, v]) => '<div class="funnel-row"><span class="funnel-label">' + label + '</span><span class="funnel-bar"><span style="width:' +
-      (100 * v / max).toFixed(1) + '%"></span></span><span class="funnel-num">' + whole(v) + "</span></div>").join("");
+      (100 * v / max).toFixed(1) + '%"></span></span><span class="funnel-num">' + whole(v) + " units</span></div>").join("") +
+      '<p class="funnel-note">Received is ' + pct(m.units_ordered ? 100 * m.units_received / m.units_ordered : null) + " of ordered. Dispatch is recorded only for POs dated 13 to 26 Oct.</p>";
+
+    // Warehouse cities, by units ordered.
+    const wh = M.supplyCityTable(state.supply, Object.assign({}, filters, { platforms: covered }));
+    const whShown = state.showAllWh ? wh : wh.slice(0, 15);
+    document.querySelector("#wh-table tbody").innerHTML = whShown.map((c, i) =>
+      '<tr class="clickable" tabindex="0" data-city="' + esc(c.city) + '"><td>' + (i + 1) + "</td><td>" + esc(c.city) + "</td><td>" +
+      c.platforms.map((p) => '<img class="plogo" src="' + PLATFORM_LOGO[p] + '" alt="' + p + '" title="' + p + '">').join("") +
+      "</td><td>" + whole(c.pos_raised) + "</td><td>" + whole(c.units_ordered) + "</td><td>" + whole(c.units_received) + "</td><td>" +
+      pct(c.grn_fill_rate_pct) + "</td><td>" + whole(c.units_lost) + "</td><td>" + one(c.avg_days_dispatch_to_grn) + "</td></tr>").join("");
+    document.getElementById("wh-table").closest(".table-wrap").hidden = !covered.length;
+    document.getElementById("wh-count").textContent = covered.length ? wh.length + " warehouse cities" + (wh.length > 15 ? " · top 15 shown" : "") : "";
     const tbl = document.getElementById("supply-table");
     tbl.closest(".table-wrap").hidden = !covered.length;
     tbl.querySelector("tbody").innerHTML = covered.map((p) => {
@@ -550,10 +650,24 @@
     const parts = summaryParts(filters);
     state.view = { filters, nothing, top, perPlatform, allSales, supplyPer, supplyTop, regions, cityRows, summaryParts: parts };
 
+    // Platform mix: each platform's share of units sold. Headline = the leading platform's share;
+    // with one platform picked, its share of HUFT units across all platforms.
+    const unitsPicked = perPlatform.reduce((s, p) => s + p.m.units_sold, 0);
+    perPlatform.forEach((p) => { p.m.platform_mix = unitsPicked ? 100 * p.m.units_sold / unitsPicked : null; });
+    let mixUnit = "";
+    if (perPlatform.length > 1) {
+      const lead = perPlatform.reduce((a, b) => (b.m.units_sold > a.m.units_sold ? b : a));
+      top.platform_mix = lead.m.platform_mix;
+      mixUnit = "on " + lead.platform;
+    } else {
+      top.platform_mix = allSales.units_sold ? 100 * top.units_sold / allSales.units_sold : null;
+      mixUnit = "of HUFT units";
+    }
+
     const compare = filters.platforms.length > 1 ? perPlatform : null;
     const context = filters.platforms.length === 1 && !nothing ? { label: "all platforms", m: allSales } : null;
     const cards = document.getElementById("cards");
-    cards.innerHTML = SALES_CARDS.map((d) => cardHtml(d, top[d.key], compare, context)).join("");
+    cards.innerHTML = SALES_CARDS.map((d) => cardHtml(d, top[d.key], compare, context, d.mixCard ? mixUnit : null)).join("");
     animateValues(cards, top);
     const avail = document.getElementById("availability-cards");
     avail.innerHTML = AVAIL_CARDS.map((d) => cardHtml(d, top[d.key], compare, context)).join("");
@@ -566,6 +680,7 @@
     }));
     renderCharts(filters, perPlatform, regions, cityRows);
     renderCityTable(cityRows);
+    renderAvailabilityDetail(filters, perPlatform, cityRows);
     renderSupply(filters, supplyPer, supplyTop);
   }
 
@@ -586,21 +701,32 @@
   }
   const openBlinkitModal = () => openModal("blinkit-modal");
 
-  function breakdownRows(rows, fmt) {
-    const vals = rows.map((r) => r.v).filter((v) => v != null);
-    const max = Math.max.apply(null, vals.map(Math.abs).concat([0])) || 1;
-    return rows.map((r) => '<div class="bd-row"><span class="bd-name">' + r.badge + esc(r.name) + '</span><span class="bd-bar"><span style="width:' +
-      (r.v == null ? 0 : 100 * Math.abs(r.v) / max).toFixed(1) + "%;background:" + r.color + '"></span></span><span class="bd-val">' + fmt(r.v) + "</span></div>").join("");
+  // share = true: show each row as % of the rows' total, with the number on hover and in muted text.
+  function breakdownRows(rows, fmt, share, key) {
+    const total = rows.reduce((s, r) => s + (r.v > 0 ? r.v : 0), 0);
+    const shown = rows.map((r) => (share ? (total && r.v != null ? 100 * r.v / total : null) : r.v));
+    const max = Math.max.apply(null, shown.filter((v) => v != null).map(Math.abs).concat([0])) || 1;
+    return rows.map((r, i) => {
+      const v = shown[i];
+      const val = share ? '<b class="pct-main">' + pct(v) + '</b> <span class="muted">' + withUnit(key, fmt(r.v)) + "</span>" : withUnit(key, fmt(r.v));
+      return '<div class="bd-row"><span class="bd-name">' + r.badge + esc(r.name) + '</span><span class="bd-bar"><span style="width:' +
+        (v == null ? 0 : 100 * Math.abs(v) / max).toFixed(1) + "%;background:" + r.color + '"></span></span><span class="bd-val">' + val + "</span></div>";
+    }).join("");
   }
 
   function openMetricDetail(key) {
     const def = ALL_CARDS.find((d) => d.key === key);
     if (!def) return;
-    const v = state.view, f = v.filters, fmt = FMT[def.fmt];
+    const v = state.view, f = v.filters;
     const isSupply = !!def.supply;
     const plats = isSupply ? f.platforms.filter((p) => state.supplyPlatforms.includes(p)) : f.platforms;
-    const metricFor = (filters) => (isSupply ? M.supplyTopLine(state.supply, filters) : M.topLine(state.records, filters))[key];
+    // Platform mix is a split of units sold: break it down as shares of units sold.
+    const mk = def.mixCard ? "units_sold" : key;
+    const share = def.split === "share" || !!def.mixCard;
+    const fmt = def.mixCard ? FMT.whole : FMT[def.fmt];
+    const metricFor = (filters) => (isSupply ? M.supplyTopLine(state.supply, filters) : M.topLine(state.records, filters))[mk];
     const value = isSupply ? v.supplyTop[key] : v.top[key];
+    const unit = def.mixCard ? "" : (def.unit || "");
 
     const byPlatform = plats.map((p) => ({ name: p, badge: logo(p), color: PLATFORM_COLOR[p], v: metricFor(Object.assign({}, f, { platforms: [p] })) }));
     const byRegion = REGION_ORDER.filter((r) => state.picked.regions.has(r)).map((r) => ({
@@ -622,13 +748,13 @@
     document.getElementById("detail-body").innerHTML =
       '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.join(" · ")) + '</p>' +
       '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
-      '<p class="detail-value">' + fmt(value) + "</p>" +
+      '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
       '<p class="detail-about">' + def.about + "</p>" +
       '<div class="detail-grid">' +
-        (byPlatform.length > 1 ? '<div class="detail-block"><p class="detail-sub">By platform</p>' + breakdownRows(byPlatform, fmt) + "</div>" : "") +
-        (byRegion.length > 1 ? '<div class="detail-block"><p class="detail-sub">By region</p>' + breakdownRows(byRegion, fmt) + "</div>" : "") +
+        (byPlatform.length > 1 ? '<div class="detail-block"><p class="detail-sub">By platform' + (share ? ", % of total" : "") + "</p>" + breakdownRows(byPlatform, fmt, share, mk) + "</div>" : "") +
+        (byRegion.length > 1 ? '<div class="detail-block"><p class="detail-sub">By region' + (share ? ", % of total" : "") + "</p>" + breakdownRows(byRegion, fmt, share, mk) + "</div>" : "") +
         '<div class="detail-block detail-wide"><p class="detail-sub">' + (isSupply ? "Top warehouse cities by units ordered" : "Top cities by net sales") +
-          '</p>' + (cityVals.length ? breakdownRows(cityVals, fmt) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>" +
+          (share ? ", % of these cities" : "") + '</p>' + (cityVals.length ? breakdownRows(cityVals, fmt, share, mk) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>" +
       "</div>" +
       (isSupply && f.platforms.includes("Blinkit") ? '<p class="detail-note">' + logo("Blinkit") + "Blinkit supply is coming in the next update, so it's not in these numbers.</p>" : "");
     openModal("detail-modal");
@@ -647,14 +773,16 @@
       '<div class="detail-head">' + icon("pin") + '<div><p class="detail-kicker">' + swatch(REGION_COLOR[regionOf(city)]) + esc(stateOf(city)) + " · " + regionOf(city) + " region</p>" +
       '<h3 id="detail-title">' + esc(city) + "</h3></div></div>" +
       '<div class="detail-stats">' +
-        [["Net sales", money(all.net_sales)], ["Units sold", whole(all.units_sold)], ["Discount", pct(all.discount_pct)],
-         ["ASP", money(all.asp)], ["Share of net sales", pct(row ? row.share_of_net_sales_pct : null)], ["Weighted OSA", pct(all.weighted_osa_pct)]]
+        [["Net sales", money(all.net_sales)], ["Units sold", withUnit("units_sold", whole(all.units_sold))], ["Discount", pct(all.discount_pct)],
+         ["Units sold without discount", pct(all.units_without_discount_pct)], ["Share of net sales", pct(row ? row.share_of_net_sales_pct : null)],
+         ["Out-of-stock rate", pct(all.out_of_stock_pct)]]
           .map(([k, val]) => '<div><p class="stat-k">' + k + '</p><p class="stat-v">' + val + "</p></div>").join("") +
       "</div>" +
       (per.length ? '<p class="detail-sub">By platform</p><div class="table-wrap"><table class="mini-table">' +
-        head(["Net sales", "Units", "Discount", "ASP", "OSA", "Listing"]) +
-        per.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + money(x.m.net_sales) + "</td><td>" + whole(x.m.units_sold) + "</td><td>" + pct(x.m.discount_pct) +
-          "</td><td>" + money(x.m.asp) + "</td><td>" + pct(x.m.weighted_osa_pct) + "</td><td>" + pct(x.m.ds_listing_pct) + "</td></tr>").join("") + "</table></div>" : "") +
+        head(["Share of net sales", "Net sales", "Units sold", "Discount", "Out of stock", "Listing"]) +
+        per.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + pct(all.net_sales ? 100 * x.m.net_sales / all.net_sales : null) + "</td><td>" + money(x.m.net_sales) +
+          "</td><td>" + withUnit("units_sold", whole(x.m.units_sold)) + "</td><td>" + pct(x.m.discount_pct) +
+          "</td><td>" + pct(x.m.out_of_stock_pct) + "</td><td>" + pct(x.m.ds_listing_pct) + "</td></tr>").join("") + "</table></div>" : "") +
       (sup.length ? '<p class="detail-sub">Supply into this city\'s warehouses</p><div class="table-wrap"><table class="mini-table">' +
         head(["POs", "Ordered", "Received", "Fill rate", "Days to GRN"]) +
         sup.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + whole(x.m.pos_raised) + "</td><td>" + whole(x.m.units_ordered) + "</td><td>" + whole(x.m.units_received) +
@@ -675,15 +803,30 @@
       el.addEventListener("click", onCard);
       el.addEventListener("keydown", onCard);
     });
-    const tbody = document.querySelector("#city-table tbody");
     const onRow = (e) => {
       const tr = e.target.closest("tr.clickable");
       if (!tr) return;
       if (e.type === "keydown" && e.key !== "Enter") return;
       openCityDetail(tr.dataset.city);
     };
-    tbody.addEventListener("click", onRow);
-    tbody.addEventListener("keydown", onRow);
+    ["#city-table tbody", "#oos-table tbody", "#wh-table tbody"].forEach((sel) => {
+      const tbody = document.querySelector(sel);
+      tbody.addEventListener("click", onRow);
+      tbody.addEventListener("keydown", onRow);
+    });
+
+    // Detail tabs: click, arrow keys, and the "detail ↓" links on each card row.
+    const bar = document.querySelector(".tabbar");
+    bar.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b) openTab(b.dataset.tab, false); });
+    bar.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      const i = TABS.indexOf(document.querySelector(".tabbar .on").dataset.tab);
+      const next = TABS[(i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+      openTab(next, false);
+      document.getElementById("tab-" + next).focus();
+    });
+    document.querySelectorAll("[data-go]").forEach((a) => a.addEventListener("click", (e) => { e.preventDefault(); openTab(a.dataset.go, true); }));
+    document.getElementById("oos-more").addEventListener("click", () => { state.showAllOos = !state.showAllOos; render(); });
     const ins = document.getElementById("insights");
     const onIns = (e) => {
       const el = e.target.closest(".insight.clickable");

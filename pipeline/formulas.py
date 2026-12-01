@@ -62,6 +62,19 @@ def units_without_discount(df):
     return float(row_units_without_discount(df).sum())
 
 
+def units_without_discount_pct(units_without_discount, units):
+    """Estimate: units sold without discount as a share of units sold."""
+    return _ratio(units_without_discount, units, 100.0)
+
+
+def out_of_stock_pct(weighted_osa_pct):
+    """Out-of-stock rate: 100% minus weighted OSA (one day of data, so a share of
+    shelf time, not a count of days)."""
+    if weighted_osa_pct is None:
+        return None
+    return 100.0 - float(weighted_osa_pct)
+
+
 def cities_where_sold(df):
     """Unique cities with at least 1 unit sold. A city on two platforms counts once."""
     return int(df.loc[df["units"] > 0, "city"].nunique())
@@ -111,12 +124,14 @@ def top_line(df, platforms=None, cities=None, date_from=None, date_to=None):
     net = float(rows["net_sales"].sum())
     units = float(rows["units"].sum())
     cities_sold = cities_where_sold(rows)
+    uwd = units_without_discount(rows)
     return {
         "gmv_mrp": gmv,
         "net_sales": net,
         "discount_pct": discount_pct(net, gmv),
         "units_sold": units,
-        "units_without_discount": units_without_discount(rows),
+        "units_without_discount": uwd,
+        "units_without_discount_pct": units_without_discount_pct(uwd, units),
         "asp": asp(net, units),
         "cities_where_sold": cities_sold,
         "atq": atq(units, cities_sold),

@@ -159,6 +159,25 @@
       check("Compare column " + p + " discount = golden", roundTo(m.discount_pct, 1) === golden.platforms[p].discount_pct);
     });
 
+    // 10b. Mentor review (1 Dec): percentages. Python values from pipeline/formulas.py;
+    //      units without discount % is also tested against the frozen table in Python.
+    const PY_PCT = {
+      "Blinkit": [78.590399, 18.232444], "Zepto": [79.410722, 18.34125],
+      "Instamart": [91.510598, 24.851769], "Blinkit,Zepto,Instamart": [79.438213, 18.634199],
+    };
+    Object.keys(PY_PCT).forEach((key) => {
+      const m = M.topLine(rec, { platforms: key.split(",") });
+      // 0.001-point tolerance: the summary file stores per-city values to 4 decimals.
+      check(key + " units without discount % = Python", near(m.units_without_discount_pct, PY_PCT[key][0], 1e-3), "got " + m.units_without_discount_pct);
+      check(key + " out-of-stock rate = Python", near(m.out_of_stock_pct, PY_PCT[key][1]), "got " + m.out_of_stock_pct);
+    });
+    check("Units without discount %: all platforms shows 79.4%", roundTo(M.topLine(rec, { platforms: allP }).units_without_discount_pct, 1) === 79.4);
+    const supCities = M.supplyCityTable(sup, { platforms: ["Zepto", "Instamart"] });
+    const supAll2 = M.supplyTopLine(sup, { platforms: ["Zepto", "Instamart"] });
+    check("Supply by warehouse city adds up to all POs (276)", supCities.reduce((s, c) => s + c.pos_raised, 0) === supAll2.pos_raised, "got " + supCities.reduce((s, c) => s + c.pos_raised, 0));
+    check("Supply by warehouse city adds up to units ordered", supCities.reduce((s, c) => s + c.units_ordered, 0) === supAll2.units_ordered);
+    check("Supply by warehouse city is sorted by units ordered", supCities.every((c, k) => k === 0 || supCities[k - 1].units_ordered >= c.units_ordered));
+
     // 11. "What stands out" suggestions, on fixed inputs.
     const I = window.HUFTInsights;
     const fmt = { money: (v) => "Rs" + Math.round(v), pct: (v) => v.toFixed(1) + "%", whole: (v) => String(Math.round(v)), one: (v) => v.toFixed(1) };

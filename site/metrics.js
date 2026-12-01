@@ -73,6 +73,9 @@
       contribution_pct: ratio(t.net_sales, t.category_size_sp, 100),
       weighted_osa_pct: ratio(t.osa_x_units, t.osa_units),
       ds_listing_pct: ratio(t.listing_sum, t.listing_count),
+      units_without_discount_pct: ratio(t.units_without_discount, t.units, 100),
+      // Out-of-stock rate: 100% minus weighted OSA (one day of data: share of shelf time, not days).
+      out_of_stock_pct: t.osa_units ? 100 - t.osa_x_units / t.osa_units : null,
     };
   }
 
@@ -110,6 +113,19 @@
     groupBy(applyFilters(records, filters), "platform").forEach(function (rows, platform) {
       const m = supplyMetricsFromTotals(supplyTotals(rows));
       m.platform = platform;
+      out.push(m);
+    });
+    out.sort(function (a, b) { return b.units_ordered - a.units_ordered; });
+    return out;
+  }
+
+  // One row per warehouse city, sorted by units ordered.
+  function supplyCityTable(records, filters) {
+    const out = [];
+    groupBy(applyFilters(records, filters), "city").forEach(function (rows, city) {
+      const m = supplyMetricsFromTotals(supplyTotals(rows));
+      m.city = city;
+      m.platforms = Array.from(new Set(rows.map(function (r) { return r.platform; }))).sort();
       out.push(m);
     });
     out.sort(function (a, b) { return b.units_ordered - a.units_ordered; });
@@ -179,5 +195,6 @@
     supplyTotals: supplyTotals,
     supplyTopLine: supplyTopLine,
     supplyPlatformTable: supplyPlatformTable,
+    supplyCityTable: supplyCityTable,
   };
 })(typeof window !== "undefined" ? window : globalThis);
