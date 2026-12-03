@@ -13,3 +13,6 @@ __pycache__/
 
 # Leftover empty nested repo from the folder move
 .git-unused-nested/
+
+# Single-file dashboard and decks built from client data
+dist/

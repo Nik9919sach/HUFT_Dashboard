@@ -874,9 +874,14 @@
   async function start() {
     let data, supplyData, geoData;
     try {
-      const res = await Promise.all(["sales", "supply", "geo"].map((n) => fetch("summaries/" + n + ".json", { cache: "no-store" })));
-      if (res.some((r) => !r.ok)) throw new Error("missing file");
-      [data, supplyData, geoData] = await Promise.all(res.map((r) => r.json()));
+      if (window.HUFT_DATA) {
+        // Single-file version (dist/): the data is built into the page, no server needed.
+        ({ sales: data, supply: supplyData, geo: geoData } = window.HUFT_DATA);
+      } else {
+        const res = await Promise.all(["sales", "supply", "geo"].map((n) => fetch("summaries/" + n + ".json", { cache: "no-store" })));
+        if (res.some((r) => !r.ok)) throw new Error("missing file");
+        [data, supplyData, geoData] = await Promise.all(res.map((r) => r.json()));
+      }
     } catch (err) {
       document.querySelector("main").innerHTML =
         '<p class="empty">Couldn\'t load the data files in summaries/. Run <code>python -m pipeline.build</code> from the project root, then reload.</p>';
@@ -946,6 +951,15 @@
     btn.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 
     render();
+    // Deep links: #tab=availability opens a detail tab; #shot=<element id> scrolls that part to
+    // the top and hides the floating bar (used to take screenshots for decks).
+    const hash = new URLSearchParams(location.hash.slice(1));
+    if (TABS.includes(hash.get("tab"))) openTab(hash.get("tab"), false);
+    if (hash.get("shot")) {
+      document.body.classList.add("shot");
+      const el = document.getElementById(hash.get("shot"));
+      if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16);
+    }
     window.HUFT_FIRST_RENDER_MS = performance.now();
     window.HUFT_RENDER = render;
     window.HUFT_STATE = state;

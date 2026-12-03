@@ -425,6 +425,11 @@ body.no-scroll { overflow: hidden; }
 .tab-panel .panel.table-wrap, .tab-panel .funnel { margin-top: 14px; }
 .tab-panel .chart-grid { margin-top: 18px; }
 
+/* Screenshot mode (#shot=...): no floating bars or animations in the picture. */
+body.shot .mini-bar, body.shot .toasts, body.shot .tooltip { display: none !important; }
+body.shot .tabbar { position: static; }
+body.shot * { transition: none !important; animation: none !important; }
+
 /* ---------- smaller screens ---------- */
 /* Narrow laptops: keep 4 cards a row with tighter compare rows; drop State and ASP from the city table. */
 @media (max-width: 1200px) {
