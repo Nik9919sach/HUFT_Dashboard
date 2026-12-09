@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Settings page tests</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 20px; }
+    .pass { color: #0f8a5f; } .fail { color: #c0392b; font-weight: 600; }
+    iframe { width: 1280px; height: 800px; border: 1px solid #ccc; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1 id="result">Running…</h1>
+  <ul id="out"></ul>
+  <iframe id="frame"></iframe>
+  <script>
+  (async () => {
+    const out = document.getElementById("out");
+    const results = [];
+    const check = (name, ok, detail) => {
+      results.push(ok);
+      out.insertAdjacentHTML("beforeend", '<li class="' + (ok ? "pass" : "fail") + '">' + (ok ? "PASS " : "FAIL ") + name + (ok || detail === undefined ? "" : " (" + detail + ")") + "</li>");
+    };
+    const until = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };
+    const frame = document.getElementById("frame");
+    const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
+    frame.src = "index.html?navtest&t=" + Date.now() + "#settings";   // fresh copy, never a cached one
+    await loaded;
+    const w = frame.contentWindow, d = w.document;
+    check("Settings script is loaded", await until(() => w.HUFT_SETTINGS && typeof w.HUFT_SETTINGS.render === "function"));
+    const $ = (s) => d.querySelector(s), $$ = (s) => Array.from(d.querySelectorAll(s));
+    const shown = (el) => !!el && el.getClientRects().length > 0;   // really on screen, not just missing the hidden attribute
+
+    const base = {
+      admin: true, running: false, schedule: { run_time: "07:00", active: false },
+      last_run: { started: "2026-12-09T07:00:00", finished: "2026-12-09T07:01:10", loaded: 1, not_loaded: 1, error: "" },
+      folders: [{ id: 1, kind: "drive", ref: "abc", label: "Daily files", paused: false }],
+      files: {
+        loaded: [{ name: "QC_Offtake_Fact_Zepto.csv", report_type: "sales", report_label: "Sales (offtake)", outcome: "loaded", reason: "", at: "2026-12-09T07:00:30", folder_label: "Daily files" }],
+        not_loaded: [{ name: "odd.csv", report_type: null, report_label: "", outcome: "not_recognised", reason: "The columns do not match any report the dashboard knows.", at: "2026-12-09T07:00:40", folder_label: "Daily files" }],
+      },
+    };
+    const S = w.HUFT_SETTINGS;
+
+    S.render(base);
+    check("Loaded section has one green row", $$("#set-loaded li.file-loaded").length === 1, $$("#set-loaded li").length);
+    check("Not loaded section has one red row", $$("#set-notloaded li.file-not-loaded").length === 1, $$("#set-notloaded li").length);
+    check("Loaded count shows 1", $("#set-loaded .set-count").textContent.trim() === "1", $("#set-loaded .set-count").textContent);
+    check("Not loaded count shows 1", $("#set-notloaded .set-count").textContent.trim() === "1");
+    check("Red row shows the reason", /do not match any report/.test($("#set-notloaded li").textContent));
+    check("Green row shows the report name", /Sales \(offtake\)/.test($("#set-loaded li").textContent));
+    check("Green and red rows use different animations",
+      w.getComputedStyle($("#set-loaded li")).animationName !== w.getComputedStyle($("#set-notloaded li")).animationName,
+      w.getComputedStyle($("#set-loaded li")).animationName);
+    check("Admin sees the add folder form and Run now", shown($("#set-add")) && shown($("#set-run")));
+    check("Admin does not see the sign-in box", !shown($("#set-login")));
+    check("Folder is listed with its name", /Daily files/.test($("#set-folders").textContent));
+    check("Schedule says it is not switched on yet", /07:00/.test($("#set-status").textContent) && /not switched on/i.test($("#set-status").textContent),
+      $("#set-status").textContent);
+    check("Settings is no longer marked as being built", !/being built/i.test($("#page-settings").textContent));
+
+    S.render(Object.assign({}, base, { admin: false }));
+    check("Not signed in: sign-in box shows", shown($("#set-login")));
+    check("Not signed in: no add form, no Run now, no folder buttons",
+      !shown($("#set-add")) && !shown($("#set-run")) && $$("#set-folders button").length === 0);
+
+    S.render(Object.assign({}, base, { folders: [], files: { loaded: [], not_loaded: [] }, last_run: null }));
+    check("No folders: the two sections are hidden", !shown($("#set-loaded")) && !shown($("#set-notloaded")));
+    check("No folders: says none are linked", /No folders linked yet/.test($("#set-folders").textContent), $("#set-folders").textContent);
+
+    S.render(Object.assign({}, base, { files: { loaded: [], not_loaded: [] } }));
+    check("Empty sections say so", /Nothing loaded yet/.test($("#set-loaded").textContent) && /Nothing set aside/.test($("#set-notloaded").textContent));
+
+    S.render(Object.assign({}, base, { running: true }));
+    check("While a run is going, Run now is disabled", $("#set-run").disabled === true);
+
+    S.render(Object.assign({}, base, { files: { loaded: [], not_loaded: [{ name: "<img src=x onerror=alert(1)>.csv", report_label: "", outcome: "failed", reason: "<b>x</b>", at: "2026-12-09T07:00:40", folder_label: "F" }] } }));
+    check("File names are shown as text, not HTML", $$("#set-notloaded img").length === 0 && /<img/.test($("#set-notloaded").textContent));
+
+    S.showOffline();
+    check("Offline message shows when the service is not running", shown($("#set-offline")) && /engine is not running/i.test($("#set-offline").textContent));
+
+    const passed = results.filter(Boolean).length;
+    const label = (passed === results.length ? "PASS " : "FAIL ") + passed + "/" + results.length;
+    document.getElementById("result").textContent = label;
+    document.title = label;
+  })();
+  </script>
+</body>
+</html>

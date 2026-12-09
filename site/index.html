@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-10a">
+  <link rel="stylesheet" href="styles.css?v=2026-12-10c">
 </head>
 <body>
   <!-- ---------- sidebar: one link per page (site/nav.js) ---------- -->
@@ -34,9 +34,9 @@
         <span class="side-label side-fade" style="--i:3">Forecast</span><span class="side-soon side-fade" style="--i:3">Being built</span>
       </a>
       <span class="side-sep" role="presentation"></span>
-      <a href="#settings" data-page="settings" data-label="Settings (being built)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg><span class="side-dot" aria-hidden="true"></span>
-        <span class="side-label side-fade" style="--i:4">Settings</span><span class="side-soon side-fade" style="--i:4">Being built</span>
+      <a href="#settings" data-page="settings" data-label="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg>
+        <span class="side-label side-fade" style="--i:4">Settings</span>
       </a>
     </nav>
   </aside>
@@ -449,29 +449,44 @@
   <section class="page" id="page-settings" data-page="settings" aria-labelledby="title-settings" hidden>
     <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
 <h1 id="title-settings">Settings</h1>
-      <p class="hero-sub">Data sources and the Google Drive uploader</p>
+      <p class="hero-sub">Google Drive folders the daily files come from, and what was loaded</p>
     </div></div></div></header>
-    <main class="soon-main">
-      <div class="soon-card soon-in" style="--i:0">
-        <div class="soon-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg></div>
-        <div><span class="tag">Being built</span><h2>This page is being built</h2>
-          <p>Settings is where the daily platform files will come in from Google Drive, so the numbers update without anyone running scripts.</p></div>
+    <main class="set-main">
+      <div class="set-offline" id="set-offline" hidden>
+        The engine is not running, so Settings is read-only. Start the service to link folders.
       </div>
-      <div class="soon-grid">
-        <div class="soon-block soon-in" style="--i:1"><h3>What it will show</h3><ul>
-          <li>The Google Drive folder that holds the daily files</li>
-          <li>When each file last arrived, and whether it loaded</li>
-          <li>A button to update the numbers after new files arrive</li></ul></div>
-        <div class="soon-block soon-in" style="--i:2"><h3>What it needs</h3><ul>
-          <li>A shared Google Drive folder for the daily platform files</li></ul></div>
-      </div>
-      <figure class="soon-preview soon-in" style="--i:3">
-        <div class="pv-drop" aria-hidden="true">
-          <svg viewBox="0 0 24 24"><path d="M12 16V5"/><path d="M7 10l5-5 5 5"/><path d="M5 19h14"/></svg>
-          <span>Drop daily files here, or connect a Google Drive folder</span>
+      <section class="set-card" aria-labelledby="set-folders-title">
+        <div class="set-head">
+          <div><h2 id="set-folders-title">Google Drive folders</h2>
+            <p class="set-status" id="set-status">Loading…</p></div>
+          <button type="button" class="set-btn set-btn-main" id="set-run" hidden>Run now</button>
         </div>
-        <figcaption>Preview of the layout. Not working yet.</figcaption>
-      </figure>
+        <ul class="set-folders" id="set-folders"></ul>
+        <form class="set-add" id="set-add" hidden>
+          <label class="set-field"><span>Where</span>
+            <select id="set-kind"><option value="drive">Google Drive folder</option><option value="local">Folder on this computer</option></select></label>
+          <label class="set-field set-grow"><span>Folder link or path</span>
+            <input id="set-ref" type="text" placeholder="https://drive.google.com/drive/folders/…" required></label>
+          <label class="set-field"><span>Name (optional)</span><input id="set-label" type="text" maxlength="120" placeholder="Daily platform files"></label>
+          <button type="submit" class="set-btn">Link folder</button>
+        </form>
+        <form class="set-login" id="set-login" hidden>
+          <label class="set-field"><span>Admin password</span><input id="set-password" type="password" autocomplete="current-password" required></label>
+          <button type="submit" class="set-btn">Sign in</button>
+          <span class="set-note">Signing in lets you link folders and start a run. Anyone can see this page.</span>
+        </form>
+        <p class="set-msg" id="set-msg" role="status" aria-live="polite"></p>
+      </section>
+      <div class="set-results">
+        <section class="set-card set-group set-good" id="set-loaded" aria-labelledby="set-loaded-title" hidden>
+          <h3 id="set-loaded-title"><span class="set-mark" aria-hidden="true"></span>Loaded <span class="set-count">0</span></h3>
+          <ul class="set-list"></ul>
+        </section>
+        <section class="set-card set-group set-bad" id="set-notloaded" aria-labelledby="set-notloaded-title" hidden>
+          <h3 id="set-notloaded-title"><span class="set-mark" aria-hidden="true"></span>Not loaded <span class="set-count">0</span></h3>
+          <ul class="set-list"></ul>
+        </section>
+      </div>
     </main>
   </section>
   </div>
@@ -499,11 +514,12 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="metrics.js?v=2026-12-10a"></script>
-  <script src="insights.js?v=2026-12-10a"></script>
-  <script src="calendar.js?v=2026-12-10a"></script>
-  <script src="category-icons.js?v=2026-12-10a"></script>
-  <script src="app.js?v=2026-12-10a"></script>
-  <script src="nav.js?v=2026-12-10a"></script>
+  <script src="metrics.js?v=2026-12-10c"></script>
+  <script src="insights.js?v=2026-12-10c"></script>
+  <script src="calendar.js?v=2026-12-10c"></script>
+  <script src="category-icons.js?v=2026-12-10c"></script>
+  <script src="app.js?v=2026-12-10c"></script>
+  <script src="nav.js?v=2026-12-10c"></script>
+  <script src="settings.js?v=2026-12-10c"></script>
 </body>
 </html>

@@ -81,5 +81,6 @@ def write_geo_json(geo, cities, path):
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    from pipeline.summaries import write_atomic
+    write_atomic(path, json.dumps(data, separators=(",", ":")))
     return path

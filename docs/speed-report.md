@@ -80,3 +80,15 @@ The Brand, Category and Variant filters need the sales file at variant level, pl
 Files for one day: sales.json 200 KB, listing.json 224 KB, sizes.json 31 KB, products.json 18 KB.
 
 What this means: today's data responds at once. At 30 days a filter change takes about half a second, slower than the 40 ms in section 3, because the variant-level files are about 3 times bigger than the old city-level file. When the multi-day data arrives, the fix is the same as in section 3: load only the days in the date filter, and keep a city-level copy for views where no product is picked.
+
+## 6. Drive engine run (added 10 Dec 2026)
+
+One engine run on all 18 real report files for 1 Oct (178 MB), read from a local folder standing in for Google Drive, on this laptop:
+
+| Run | Time |
+|---|---|
+| All 18 files new: recognise, copy, rebuild the numbers | 13.7 s |
+| Of which, rebuilding the numbers | 8.7 s |
+| Nothing new since the last run | 0.5 s |
+
+Downloading from Google Drive adds the transfer time on top (about 180 MB for one day of files).

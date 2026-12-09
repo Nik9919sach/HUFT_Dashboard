@@ -19,3 +19,9 @@ dist/
 
 # Mock-up data built from client files
 site/mockups/drill-data.js
+.superpowers/
+
+# Drive engine: local settings, sign-in files and state
+config.toml
+secrets/
+engine/*.db

@@ -38,18 +38,48 @@ MONEY_AND_UNITS = ["gmv", "net_sales", "units"]
 PERCENT_COLUMNS = ["wt_discount_pct", "wt_osa_pct", "ds_listing_pct"]
 
 
-def load_all_offtake(data_dir):
-    """Stack the four offtake files as they are, all brands, only the columns we keep."""
+INBOX = "inbox"
+CATEGORY_SIZE = "QC_Category_Size.csv"
+CATEGORY_SIZE_KEY = ["Platform", "Date", "City", "Category"]
+
+
+def _base_and_inbox(data_dir, base_names, inbox_name):
+    """Paths in reading order: the base files that exist, then data/inbox/<inbox_name>/*.csv by name.
+    The Drive engine names inbox files so that name order is the order they were loaded."""
     data_dir = Path(data_dir)
+    paths = [data_dir / n for n in base_names if (data_dir / n).exists()]
+    paths += sorted((data_dir / INBOX / inbox_name).glob("*.csv"))
+    return paths
+
+
+def _clean_keys(frame, keys):
+    """Make keys comparable across files before dropping repeats: trim spaces, and keep only
+    the day part of Date (an Excel date cell arrives as '2026-10-01 00:00:00')."""
+    for key in keys:
+        text = frame[key].where(frame[key].isna(), frame[key].astype(str).str.strip())
+        frame[key] = text.str.slice(0, 10) if key == "Date" else text
+    return frame
+
+
+def load_all_offtake(data_dir):
+    """Stack the four offtake files and any sales files the engine loaded, all brands,
+    only the columns we keep. A later row with the same key replaces an earlier one."""
     frames = [
-        pd.read_csv(
-            data_dir / name,
-            usecols=list(KEEP_COLUMNS),
-            dtype={c: str for c in TEXT_COLUMNS},
-        )
-        for name in OFFTAKE_FILES
+        pd.read_csv(path, usecols=list(KEEP_COLUMNS), dtype={c: str for c in TEXT_COLUMNS})
+        for path in _base_and_inbox(data_dir, OFFTAKE_FILES, "sales")
     ]
-    return pd.concat(frames, ignore_index=True)
+    if not frames:
+        raise FileNotFoundError(f"No sales files in {data_dir}")
+    stacked = _clean_keys(pd.concat(frames, ignore_index=True), TEXT_COLUMNS)
+    return stacked.drop_duplicates(subset=TEXT_COLUMNS, keep="last").reset_index(drop=True)
+
+
+def load_category_size(data_dir):
+    """Category size file plus any the engine loaded. A later row for the same
+    platform, date, city and category replaces an earlier one."""
+    frames = [pd.read_csv(p, dtype={"Date": str}) for p in _base_and_inbox(data_dir, [CATEGORY_SIZE], "category_size")]
+    stacked = _clean_keys(pd.concat(frames, ignore_index=True), CATEGORY_SIZE_KEY)
+    return stacked.drop_duplicates(subset=CATEGORY_SIZE_KEY, keep="last").reset_index(drop=True)
 
 
 def huft_product_keys(data_dir):

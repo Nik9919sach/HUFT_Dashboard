@@ -12,7 +12,7 @@
 <body>
   <h1 id="head">Running…</h1>
   <ul id="out"></ul>
-  <iframe id="frame" src="index.html?navtest"></iframe>
+  <iframe id="frame" src="index.html?navtest&v=2026-12-10b"></iframe>
   <script>
   // Checks for the sidebar and page switching (site/nav.js). Loads the real dashboard in a frame.
   (async () => {
@@ -53,7 +53,8 @@
       check(p + ": its link opens the page and hides Home", ok, visible().join());
       check(p + ": address shows #" + p, w.location.hash === "#" + p, w.location.hash);
       check(p + ": link is marked as the current page", link(p).getAttribute("aria-current") === "page" && !link("home").hasAttribute("aria-current"));
-      check(p + ": page says it is being built", /being built/i.test(page(p).textContent));
+      if (p === "settings") check("settings: page is built, not marked as being built", !/being built/i.test(page(p).textContent) && !!page(p).querySelector("#set-status"));
+      else check(p + ": page says it is being built", /being built/i.test(page(p).textContent));
     }
 
     link("home").click();
@@ -91,8 +92,8 @@
     check("Tabbing into the rail opens it too", await until(() => sw() >= 220), sw());
     link("trends").dispatchEvent(new w.FocusEvent("focusout", { bubbles: true, relatedTarget: d.body }));
     check("Tabbing out of the rail closes it", await until(() => sw() <= 80), sw());
-    check("Pages being built carry a marker on the rail, Home does not",
-      ["trends", "forecast", "settings"].every((p) => link(p).querySelector(".side-dot")) && !link("home").querySelector(".side-dot"));
+    check("Pages being built carry a marker on the rail, Home and Settings do not",
+      ["trends", "forecast"].every((p) => link(p).querySelector(".side-dot")) && !link("home").querySelector(".side-dot") && !link("settings").querySelector(".side-dot"));
     check("No collapse button left over", !d.getElementById("side-collapse"));
 
     // HUFT appears once: the sidebar holds the logo, the page header doesn't repeat it.

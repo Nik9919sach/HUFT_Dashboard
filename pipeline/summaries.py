@@ -5,6 +5,8 @@ with only additive columns, adds up the rows that pass the filters, and works ou
 every ratio from those totals (rulebook step 6: never average ratios).
 """
 import json
+import os
+import time
 from pathlib import Path
 
 import pandas as pd
@@ -175,6 +177,23 @@ def _number(value):
     return int(v) if v.is_integer() else v
 
 
+def write_atomic(path, text):
+    """Write text to path in one step: a reader sees the old file or the new one, never half of one.
+    On Windows a reader holding the file open can block the swap for a moment, so retry briefly."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(20):
+        try:
+            os.replace(tmp, path)
+            return path
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.1)
+
+
 def write_summary_json(summary, path, date_column="date", coded=None):
     """Compact file: column names once, then rows as lists, plus the filter lists.
 
@@ -207,7 +226,7 @@ def write_summary_json(summary, path, date_column="date", coded=None):
     }
     if coded:
         data["lists"] = lists
-    path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    write_atomic(path, json.dumps(data, separators=(",", ":")))
     return path
 
 
@@ -219,5 +238,5 @@ def write_products_json(products, path):
     data = {"columns": ["product"] + cols,
             "rows": [[int(r.product)] + [int(getattr(r, c)) if c == "group" else str(getattr(r, c)) for c in cols]
                      for r in products.itertuples(index=False)]}
-    path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    write_atomic(path, json.dumps(data, separators=(",", ":")))
     return path

@@ -1,0 +1,132 @@
+"""Where report files come from.
+
+LocalFolderSource reads a folder on this machine (used by the tests and for working offline).
+DriveSource reads one Google Drive folder through the Drive API, signed in as a service account
+(or a saved user sign-in) that the folder is shared with.
+
+Only CSV and Excel (.xlsx) files are picked up. Excel lock files (~$name.xlsx), hidden files and
+subfolders are ignored. Google Docs and Sheets files are listed as not supported, so the admin
+sees why they were not loaded.
+"""
+import hashlib
+import json
+import shutil
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Protocol
+
+SUPPORTED_SUFFIXES = (".csv", ".xlsx")
+GOOGLE_NATIVE = "application/vnd.google-apps"
+GOOGLE_FOLDER = "application/vnd.google-apps.folder"
+NATIVE_NOTE = "Google Docs and Sheets files are not supported. Upload the file as CSV or Excel."
+DRIVE_SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
+
+
+class SourceError(Exception):
+    """The folder could not be read (missing, not shared, no network)."""
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    file_id: str
+    name: str
+    modified: str
+    checksum: str
+    size: int
+    supported: bool = True
+    note: str = ""
+
+
+class Source(Protocol):
+    def list_files(self) -> list[SourceFile]: ...
+
+    def download(self, file: SourceFile, dest: Path) -> None: ...
+
+
+def _skipped_name(name):
+    return name.startswith("~$") or name.startswith(".")
+
+
+def _wanted(name):
+    return not _skipped_name(name) and name.lower().endswith(SUPPORTED_SUFFIXES)
+
+
+class LocalFolderSource:
+    def __init__(self, path):
+        self.path = Path(path)
+
+    def list_files(self):
+        if not self.path.is_dir():
+            raise SourceError(f"Folder not found: {self.path}")
+        out = []
+        for p in sorted(self.path.iterdir()):
+            if p.is_file() and _wanted(p.name):
+                stat = p.stat()
+                digest = hashlib.sha256(p.read_bytes()).hexdigest()
+                modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+                out.append(SourceFile(p.name, p.name, modified, digest, stat.st_size))
+        return out
+
+    def download(self, file, dest):
+        shutil.copyfile(self.path / file.file_id, dest)
+
+
+def _drive_service(credentials_file):
+    from google.oauth2 import credentials as user_creds, service_account
+    from googleapiclient.discovery import build
+
+    info = json.loads(Path(credentials_file).read_text(encoding="utf-8"))
+    if info.get("type") == "service_account":
+        creds = service_account.Credentials.from_service_account_info(info, scopes=DRIVE_SCOPES)
+    else:
+        creds = user_creds.Credentials.from_authorized_user_info(info, scopes=DRIVE_SCOPES)
+    return build("drive", "v3", credentials=creds, cache_discovery=False)
+
+
+class DriveSource:
+    def __init__(self, folder_id, credentials_file=None, service=None):
+        self.folder_id = folder_id
+        self._credentials_file = credentials_file
+        self._service = service
+
+    def _svc(self):
+        if self._service is None:
+            if not self._credentials_file or not Path(self._credentials_file).exists():
+                raise SourceError("Google Drive sign-in file not found. Check drive.credentials_file in config.toml.")
+            try:
+                self._service = _drive_service(self._credentials_file)
+            except Exception as exc:  # bad key file, no network
+                raise SourceError(f"Could not sign in to Google Drive: {exc}") from exc
+        return self._service
+
+    def list_files(self):
+        query = f"'{self.folder_id}' in parents and trashed=false and mimeType != '{GOOGLE_FOLDER}'"
+        out, token = [], None
+        try:
+            while True:
+                page = self._svc().files().list(
+                    q=query, pageSize=1000, pageToken=token, orderBy="modifiedTime",
+                    fields="nextPageToken, files(id, name, mimeType, modifiedTime, md5Checksum, size)",
+                    supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
+                for item in page.get("files", []):
+                    name, mime = item["name"], item.get("mimeType", "")
+                    if _skipped_name(name):
+                        continue
+                    if mime.startswith(GOOGLE_NATIVE):
+                        out.append(SourceFile(item["id"], name, item.get("modifiedTime", ""),
+                                              item.get("modifiedTime", ""), 0, False, NATIVE_NOTE))
+                    elif _wanted(name):
+                        out.append(SourceFile(item["id"], name, item.get("modifiedTime", ""),
+                                              item.get("md5Checksum", ""), int(item.get("size", 0))))
+                token = page.get("nextPageToken")
+                if not token:
+                    return out
+        except SourceError:
+            raise
+        except Exception as exc:
+            raise SourceError(f"Could not read the Drive folder: {exc}") from exc
+
+    def download(self, file, dest):
+        data = self._svc().files().get_media(fileId=file.file_id).execute()
+        Path(dest).write_bytes(data)

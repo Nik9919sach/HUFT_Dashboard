@@ -1,0 +1,27 @@
+# Copy this file to config.toml and fill it in. config.toml is kept out of Git.
+# Relative paths are read from this folder.
+
+[admin]
+# Make one with:  python -m server.set_password
+password_hash = ""
+# Any long random text. Signs the admin's login cookie. Leave empty to make a new one at each start
+# (admins then sign in again after a restart).
+secret_key = ""
+
+[engine]
+# Daily run time, 24 hour clock, local time. The scheduler is not switched on yet;
+# this value is only shown on the Settings page until it is.
+run_time = "07:00"
+data_dir = "data"
+out_dir = "site/summaries"
+db_path = "engine/state.db"
+
+[drive]
+# Google sign-in file for Drive: a service account key (share each Drive folder with its
+# email address), or a saved user sign-in. See docs/engine-handover.md.
+credentials_file = "secrets/google-credentials.json"
+
+[server]
+# 127.0.0.1 = this computer only. 0.0.0.0 = anyone on the same network.
+host = "127.0.0.1"
+port = 8050
