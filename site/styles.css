@@ -494,3 +494,115 @@ body.shot * { transition: none !important; animation: none !important; }
   .hbar-value .muted { display: none; }
   .funnel-row { grid-template-columns: 120px 1fr 80px; }
 }
+
+/* ---------- sidebar and pages (site/nav.js) ----------
+   Motion has a job: the orange pill springs to the page you picked, a lighter highlight
+   follows the pointer, the page lifts out and the next one rises in. All of it switches off
+   for people who ask their computer for less motion. */
+:root { --side-w: 232px; --side-ease: cubic-bezier(0.65, 0, 0.25, 1); --spring: cubic-bezier(0.34, 1.45, 0.64, 1); }
+body.side-rail { --side-w: 72px; }
+.shell { display: flex; min-height: 100vh; }
+.stage { flex: 1; min-width: 0; }
+.side { position: sticky; top: 0; height: 100vh; width: var(--side-w); flex: none; z-index: 60; display: flex; flex-direction: column;
+  padding: 14px 12px 12px; background: #0f0f0f; color: var(--white); border-top: 4px solid var(--orange); overflow: hidden;
+  transition: width 0.38s var(--side-ease); }
+.side-brand { display: flex; align-items: center; gap: 12px; padding: 6px 4px 18px; color: var(--white); text-decoration: none; white-space: nowrap; }
+.side-logo { width: 40px; height: 40px; border-radius: 10px; flex: none; transition: transform 0.5s var(--spring); }
+.side-brand:hover .side-logo { transform: rotate(-6deg) scale(1.05); }
+.side-brand-text b { display: block; font-weight: 500; font-size: 15px; letter-spacing: 0.04em; }
+.side-brand-text small { display: block; font-size: 12px; color: #9a9a9a; }
+.side-nav { position: relative; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.side-nav a { position: relative; z-index: 2; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; border-radius: 10px;
+  color: #a9a9a9; font-size: 14px; text-decoration: none; white-space: nowrap; transition: color 0.2s; }
+.side-nav a:hover, .side-nav a[aria-current="page"] { color: var(--white); }
+.side-nav a:focus-visible { outline-offset: -2px; }
+.side svg, .side-menu svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side-nav a svg { transition: transform 0.3s var(--spring); }
+.side-nav a:hover svg { transform: translateX(2px) scale(1.08); }
+.side-nav a.pop svg { animation: side-pop 0.55s var(--spring); }
+@keyframes side-pop { 0% { transform: scale(1); } 40% { transform: scale(1.32) rotate(-8deg); } 100% { transform: scale(1); } }
+.side-hover, .side-pill { position: absolute; left: 0; right: 0; border-radius: 10px; pointer-events: none; }
+.side-hover { z-index: 0; background: #1c1c1c; opacity: 0; transition: top 0.22s cubic-bezier(0.3, 0.7, 0.2, 1), height 0.22s, opacity 0.18s; }
+.side-pill { z-index: 1; background: #262626; transition: top 0.55s var(--spring), height 0.3s; }
+.side-pill::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 3px; border-radius: 2px; background: var(--orange); }
+.side-soon { margin-left: auto; font-size: 10px; color: #d6d6d6; background: #2c2c2c; border-radius: 999px; padding: 0 7px; line-height: 16px; }
+.side-sep { margin: auto 6px 6px; border-top: 1px solid #262626; }
+.side-collapse { display: flex; align-items: center; gap: 14px; height: 40px; padding: 0 14px; margin-top: 6px; border: 0; border-radius: 10px;
+  background: none; color: #8c8c8c; font: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.side-collapse:hover { color: var(--white); background: #1c1c1c; }
+.side-collapse svg { transition: transform 0.38s var(--side-ease); }
+body.side-rail .side-collapse svg { transform: rotate(180deg); }
+/* labels leave at once and come back one after another */
+.side-fade { transition: opacity 0.2s, transform 0.3s; }
+body:not(.side-rail) .side-fade { transition: opacity 0.25s calc(var(--i, 0) * 35ms + 140ms), transform 0.35s calc(var(--i, 0) * 35ms + 140ms); }
+body.side-rail .side-fade { opacity: 0; transform: translateX(-6px); pointer-events: none; }
+body.side-init .side, body.side-init .side *, body.side-init .mini-bar { transition: none !important; }
+.side-tip { position: fixed; z-index: 70; background: #0f0f0f; color: var(--white); font-size: 12px; padding: 5px 10px; border-radius: 6px;
+  pointer-events: none; white-space: nowrap; opacity: 0; transform: translateX(-4px); transition: opacity 0.15s, transform 0.15s; }
+.side-tip.show { opacity: 1; transform: none; }
+.side-menu, .side-scrim { display: none; }
+.mini-bar { left: var(--side-w); width: calc(100% - var(--side-w)); transition: transform 0.2s ease, left 0.38s var(--side-ease), width 0.38s var(--side-ease); }
+.page-progress { position: fixed; top: 0; left: var(--side-w); height: 3px; width: 0; z-index: 80; background: var(--orange); opacity: 0; pointer-events: none; }
+.page-progress.run { animation: page-progress 0.7s cubic-bezier(0.3, 0.7, 0.2, 1) forwards; }
+@keyframes page-progress { 0% { width: 0; opacity: 1; } 75% { width: calc(100% - var(--side-w)); opacity: 1; } 100% { width: calc(100% - var(--side-w)); opacity: 0; } }
+.page { transition: opacity 0.14s, transform 0.14s; }
+.page.leave { opacity: 0; transform: translateY(-8px); }
+.page.enter { animation: page-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes page-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* pages still being built */
+.hero-slim { padding-bottom: 40px; }
+.soon-main { padding-top: 0; margin-top: -24px; position: relative; z-index: 2; display: grid; gap: 14px; }
+.soon-card, .soon-block, .soon-preview { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.soon-card { display: flex; gap: 18px; align-items: flex-start; padding: 22px 24px; }
+.soon-card h2 { font-size: 20px; font-weight: 500; margin: 8px 0 4px; }
+.soon-card p { color: var(--text-2); max-width: 640px; }
+.soon-icon { width: 52px; height: 52px; border-radius: 14px; background: var(--orange-tint); color: var(--mark); display: grid; place-items: center; flex: none; }
+.soon-icon svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: soon-float 2.6s ease-in-out infinite; }
+@keyframes soon-float { 50% { transform: translateY(-3px); } }
+.soon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.soon-block { padding: 18px 22px; }
+.soon-block h3 { font-size: 14px; font-weight: 500; margin-bottom: 8px; }
+.soon-block ul { margin: 0; padding-left: 18px; color: var(--text-2); display: grid; gap: 4px; }
+.soon-preview { margin: 0; padding: 18px 22px 14px; }
+.soon-preview figcaption { font-size: 12px; color: var(--text-3); margin-top: 10px; }
+.pv { width: 100%; height: 160px; display: block; }
+.pv-grid { stroke: var(--line); stroke-width: 1; fill: none; }
+.pv-area { fill: var(--orange-tint); }
+.pv-line { fill: none; stroke: var(--orange); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.pv-cols { display: flex; align-items: flex-end; gap: 12px; height: 160px; }
+.pv-cols i { flex: 1; height: calc(var(--h) * 100%); border-radius: 6px 6px 0 0; background: var(--orange); transform-origin: bottom; }
+.pv-cols i:nth-child(even) { background: var(--orange-soft); opacity: 0.55; }
+.pv-drop { height: 160px; border: 2px dashed var(--line-strong); border-radius: var(--radius); display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--text-2); text-align: center; padding: 12px; }
+.pv-drop svg { width: 34px; height: 34px; fill: none; stroke: var(--orange); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; animation: soon-float 2.2s ease-in-out infinite; }
+/* entrance, replayed each time the page opens */
+.page.enter .soon-in { animation: page-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 80ms + 60ms); }
+.page.enter .pv-line { animation: pv-draw 1.4s 0.45s cubic-bezier(0.4, 0, 0.2, 1) both; }
+.page.enter .pv-area { animation: pv-fade 0.8s 0.9s both; }
+.page.enter .pv-cols i { animation: pv-grow 0.8s var(--spring) both; animation-delay: calc(var(--i, 0) * 70ms + 380ms); }
+@keyframes pv-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes pv-fade { from { opacity: 0; } }
+@keyframes pv-grow { from { transform: scaleY(0); } }
+
+/* screenshots for decks: no sidebar */
+body.shot { --side-w: 0px; }
+body.shot .side, body.shot .side-menu, body.shot .side-tip { display: none !important; }
+
+/* phones and narrow windows: the sidebar slides in from the left */
+@media (max-width: 760px) {
+  :root, body.side-rail { --side-w: 0px; }
+  .side { position: fixed; left: 0; top: 0; bottom: 0; height: auto; width: 260px; transform: translateX(-102%); transition: transform 0.35s var(--side-ease); }
+  body.side-open .side { transform: none; }
+  body.side-rail .side-fade { opacity: 1; transform: none; pointer-events: auto; }
+  .side-collapse { display: none; }
+  .side-menu { display: grid; place-items: center; position: fixed; top: 12px; left: 12px; z-index: 55; width: 42px; height: 42px; border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 12px; background: rgba(15, 15, 15, 0.9); color: var(--white); cursor: pointer; }
+  .side-scrim { display: block; position: fixed; inset: 0; z-index: 58; background: rgba(0, 0, 0, 0.45); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  body.side-open .side-scrim { opacity: 1; pointer-events: auto; }
+  .hero-inner { padding-left: 66px; }
+  .soon-grid { grid-template-columns: minmax(0, 1fr); }
+  .soon-card { flex-direction: column; padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side, .side *, .side-tip, .mini-bar, .page, .page *, .page-progress { animation: none !important; transition: none !important; }
+}

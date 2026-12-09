@@ -1063,6 +1063,13 @@
       if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 16);
     }
     window.HUFT_FIRST_RENDER_MS = performance.now();
+    // Count the top cards up from zero: on first load, and when the sidebar brings you back
+    // to Home (site/nav.js). Filter changes still count from the old number to the new one.
+    window.HUFT_INTRO = () => {
+      Object.keys(state.shown).forEach((k) => { if (state.shown[k] != null) state.shown[k] = 0; });
+      render();
+    };
+    if (!document.body.classList.contains("shot")) window.HUFT_INTRO();
     window.HUFT_RENDER = render;
     window.HUFT_STATE = state;
     window.HUFT_FILTERS = currentFilters;

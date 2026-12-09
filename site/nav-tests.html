@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sidebar nav tests</title>
+  <style>
+    body { font: 13px/1.5 system-ui, sans-serif; margin: 16px; }
+    li.fail { color: #b00020; } li.pass { color: #0f6e3a; }
+    iframe { width: 1280px; height: 800px; border: 1px solid #ccc; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1 id="head">Running…</h1>
+  <ul id="out"></ul>
+  <iframe id="frame" src="index.html?navtest"></iframe>
+  <script>
+  // Checks for the sidebar and page switching (site/nav.js). Loads the real dashboard in a frame.
+  (async () => {
+    const results = [];
+    const out = document.getElementById("out");
+    const check = (name, ok, detail) => {
+      results.push({ name, ok: !!ok, detail });
+      out.insertAdjacentHTML("beforeend", '<li class="' + (ok ? "pass" : "fail") + '">' + (ok ? "PASS " : "FAIL ") + name + (ok || !detail ? "" : " (" + detail + ")") + "</li>");
+    };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const until = async (fn, ms = 6000) => {
+      const t = performance.now();
+      while (performance.now() - t < ms) { try { if (fn()) return true; } catch (e) { /* not ready */ } await wait(50); }
+      return false;
+    };
+
+    const frame = document.getElementById("frame");
+    await new Promise((r) => { frame.onload = r; });
+    const w = frame.contentWindow, d = frame.contentDocument;
+    try { w.localStorage.removeItem("huft-side-rail"); } catch (e) { /* storage off */ }
+    await until(() => w.HUFT_STATE && w.HUFT_STATE.view);
+
+    const page = (p) => d.getElementById("page-" + p);
+    const links = Array.from(d.querySelectorAll(".side-nav a[data-page]"));
+    const link = (p) => links.find((a) => a.dataset.page === p);
+    const visible = () => Array.from(d.querySelectorAll(".page")).filter((s) => !s.hidden).map((s) => s.dataset.page);
+
+    check("Sidebar lists Home, Trends, Forecast, Settings", links.map((a) => a.dataset.page).join() === "home,trends,forecast,settings",
+      links.map((a) => a.dataset.page).join());
+    check("Home shows at start, and only Home", visible().join() === "home", visible().join());
+    check("Home link is marked as the current page", link("home") && link("home").getAttribute("aria-current") === "page");
+    const net = () => Math.round(w.HUFT_STATE.view.top.net_sales);
+    check("Home net sales is the check number 43,11,630", net() === 4311630, net());
+
+    for (const p of ["trends", "forecast", "settings"]) {
+      link(p).click();
+      const ok = await until(() => visible().join() === p);
+      check(p + ": its link opens the page and hides Home", ok, visible().join());
+      check(p + ": address shows #" + p, w.location.hash === "#" + p, w.location.hash);
+      check(p + ": link is marked as the current page", link(p).getAttribute("aria-current") === "page" && !link("home").hasAttribute("aria-current"));
+      check(p + ": page says it is being built", /being built/i.test(page(p).textContent));
+    }
+
+    link("home").click();
+    check("Back to Home from the sidebar", await until(() => visible().join() === "home"), visible().join());
+    await wait(700);
+    check("Home numbers are unchanged after moving between pages", net() === 4311630, net());
+    // Animations: wait for them to settle, then check where they ended.
+    const units = () => d.querySelector('#cards .num[data-key="units_sold"]').textContent;
+    check("Units card ends on 22,586 after the count-up", await until(() => units().replace(/\D/g, "") === "22586"), units());
+
+    const pill = d.getElementById("side-pill");
+    check("Active marker sits on the Home link", await until(() => Math.abs(pill.offsetTop - link("home").offsetTop) <= 1),
+      pill.offsetTop + " vs " + link("home").offsetTop);
+
+    w.location.hash = "settings";
+    check("Opening #settings in the address goes to Settings", await until(() => visible().join() === "settings"));
+    w.location.hash = "tab=availability";
+    check("Old deep links (#tab=...) still open Home", await until(() => visible().join() === "home"), visible().join());
+
+    const btn = d.getElementById("side-collapse");
+    btn.click();
+    check("Collapse turns the sidebar into an icon rail", d.body.classList.contains("side-rail"));
+    let saved = null; try { saved = w.localStorage.getItem("huft-side-rail"); } catch (e) { /* storage off */ }
+    check("Collapsed state is remembered", saved === "1", saved);
+    check("Collapse button says Expand when collapsed", btn.getAttribute("aria-expanded") === "false");
+    btn.click();
+    check("Expand brings the labels back", !d.body.classList.contains("side-rail"));
+
+    const bar = d.getElementById("mini-bar");
+    const gap = () => Math.abs(bar.getBoundingClientRect().left - d.querySelector(".side").getBoundingClientRect().right);
+    check("Floating filter bar starts where the sidebar ends", await until(() => gap() <= 1), gap());
+
+    const passed = results.filter((r) => r.ok).length;
+    const label = (passed === results.length ? "PASS " : "FAIL ") + passed + "/" + results.length;
+    document.getElementById("head").textContent = label;
+    document.title = label;
+    window.TEST_RESULT = { passed, total: results.length, failed: results.filter((r) => !r.ok) };
+  })();
+  </script>
+</body>
+</html>
