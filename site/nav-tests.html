@@ -73,14 +73,33 @@
     w.location.hash = "tab=availability";
     check("Old deep links (#tab=...) still open Home", await until(() => visible().join() === "home"), visible().join());
 
-    const btn = d.getElementById("side-collapse");
-    btn.click();
-    check("Collapse turns the sidebar into an icon rail", d.body.classList.contains("side-rail"));
-    let saved = null; try { saved = w.localStorage.getItem("huft-side-rail"); } catch (e) { /* storage off */ }
-    check("Collapsed state is remembered", saved === "1", saved);
-    check("Collapse button says Expand when collapsed", btn.getAttribute("aria-expanded") === "false");
-    btn.click();
-    check("Expand brings the labels back", !d.body.classList.contains("side-rail"));
+    // A slim icon rail at rest that opens over the page on hover.
+    const sideEl = d.querySelector(".side"), stage = d.querySelector(".stage");
+    const sw = () => sideEl.getBoundingClientRect().width;
+    const labelShown = () => w.getComputedStyle(link("home").querySelector(".side-label")).opacity === "1";
+    check("Sidebar rests as a slim icon rail", await until(() => sw() <= 80), sw());
+    check("Page names are hidden on the rail", !labelShown());
+    const stageLeft = stage.getBoundingClientRect().left;
+    sideEl.dispatchEvent(new w.MouseEvent("mouseenter"));
+    check("Hovering the rail opens it", await until(() => sw() >= 220), sw());
+    check("Page names show when it opens", await until(labelShown));
+    check("Opening slides over the page instead of pushing it", Math.abs(stage.getBoundingClientRect().left - stageLeft) <= 1);
+    sideEl.dispatchEvent(new w.MouseEvent("mouseleave"));
+    check("Moving away closes it again", await until(() => sw() <= 80), sw());
+    // A frame without focus fires no focus events, so send the one a Tab key press sends.
+    link("trends").dispatchEvent(new w.FocusEvent("focusin", { bubbles: true }));
+    check("Tabbing into the rail opens it too", await until(() => sw() >= 220), sw());
+    link("trends").dispatchEvent(new w.FocusEvent("focusout", { bubbles: true, relatedTarget: d.body }));
+    check("Tabbing out of the rail closes it", await until(() => sw() <= 80), sw());
+    check("Pages being built carry a marker on the rail, Home does not",
+      ["trends", "forecast", "settings"].every((p) => link(p).querySelector(".side-dot")) && !link("home").querySelector(".side-dot"));
+    check("No collapse button left over", !d.getElementById("side-collapse"));
+
+    // HUFT appears once: the sidebar holds the logo, the page header doesn't repeat it.
+    const shownLogos = Array.from(d.querySelectorAll(".brand-logo, .side-logo, .mini-logo")).filter((i) => i.offsetParent !== null);
+    check("HUFT logo shows once", shownLogos.length === 1 && shownLogos[0].classList.contains("side-logo"), shownLogos.map((i) => i.className).join());
+    const eyebrows = Array.from(d.querySelectorAll(".eyebrow")).filter((e) => e.offsetParent !== null);
+    check("Page headers don't repeat 'Heads Up For Tails'", eyebrows.length === 0, eyebrows.length);
 
     const bar = d.getElementById("mini-bar");
     const gap = () => Math.abs(bar.getBoundingClientRect().left - d.querySelector(".side").getBoundingClientRect().right);

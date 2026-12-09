@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HUFT quick commerce dashboard</title>
-  <meta name="claude:search" content="A quick commerce sales dashboard with filters for date, platform, region, state, city, brand, category and variant. A dark left sidebar switches between Home, Trends, Forecast and Settings. Metric cards, charts and city tables update as filters change. Dark header, white filter card with chips and dropdowns, orange accents.">
+  <meta name="claude:search" content="A quick commerce sales dashboard with filters for date, platform, region, state, city, brand, category and variant. A slim dark icon rail on the left opens on hover and switches between Home, Trends, Forecast and Settings. Metric cards, charts and city tables update as filters change. Dark header, white filter card with chips and dropdowns, orange accents.">
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
@@ -14,9 +14,9 @@
   <!-- ---------- sidebar: one link per page (site/nav.js) ---------- -->
   <div class="shell">
   <aside class="side" id="side" aria-label="Pages">
-    <a class="side-brand" href="#home">
+    <a class="side-brand" href="#home" aria-label="Heads Up For Tails, Home">
       <img class="side-logo" src="img/huft.svg" alt="">
-      <span class="side-brand-text side-fade" style="--i:0"><b>HUFT</b><small>Quick commerce</small></span>
+      <span class="side-brand-text side-fade" style="--i:0"><b>Heads Up For Tails</b><small>Quick commerce</small></span>
     </a>
     <nav class="side-nav" id="side-nav">
       <span class="side-hover" id="side-hover" aria-hidden="true"></span>
@@ -26,25 +26,20 @@
         <span class="side-label side-fade" style="--i:1">Home</span>
       </a>
       <a href="#trends" data-page="trends" data-label="Trends (being built)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l5-5 4 4 7-7"/><path d="M15 7h5v5"/></svg>
-        <span class="side-label side-fade" style="--i:2">Trends</span><span class="side-soon side-fade" style="--i:2">Soon</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l5-5 4 4 7-7"/><path d="M15 7h5v5"/></svg><span class="side-dot" aria-hidden="true"></span>
+        <span class="side-label side-fade" style="--i:2">Trends</span><span class="side-soon side-fade" style="--i:2">Being built</span>
       </a>
       <a href="#forecast" data-page="forecast" data-label="Forecast (being built)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12l6-6"/><path d="M15.5 4.5H19v3.5"/></svg>
-        <span class="side-label side-fade" style="--i:3">Forecast</span><span class="side-soon side-fade" style="--i:3">Soon</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12l6-6"/><path d="M15.5 4.5H19v3.5"/></svg><span class="side-dot" aria-hidden="true"></span>
+        <span class="side-label side-fade" style="--i:3">Forecast</span><span class="side-soon side-fade" style="--i:3">Being built</span>
       </a>
       <span class="side-sep" role="presentation"></span>
       <a href="#settings" data-page="settings" data-label="Settings (being built)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg>
-        <span class="side-label side-fade" style="--i:4">Settings</span><span class="side-soon side-fade" style="--i:4">Soon</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg><span class="side-dot" aria-hidden="true"></span>
+        <span class="side-label side-fade" style="--i:4">Settings</span><span class="side-soon side-fade" style="--i:4">Being built</span>
       </a>
     </nav>
-    <button type="button" class="side-collapse" id="side-collapse" aria-expanded="true" aria-controls="side">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6l-6 6 6 6"/><path d="M18 6l-6 6 6 6"/></svg>
-      <span class="side-label side-fade" style="--i:5">Collapse</span>
-    </button>
   </aside>
-  <div class="side-tip" id="side-tip" role="tooltip" hidden></div>
   <div class="side-scrim" id="side-scrim"></div>
   <button type="button" class="side-menu" id="side-menu" aria-label="Open pages menu" aria-controls="side">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
@@ -59,7 +54,6 @@
       <div class="brand">
         <img class="brand-logo" src="img/huft.svg" alt="HUFT">
         <div>
-          <p class="eyebrow">Heads Up For Tails</p>
           <h1>Quick commerce dashboard</h1>
           <p class="hero-sub">HUFT sales, availability and supply on Blinkit, Zepto and Instamart</p>
         </div>
@@ -394,7 +388,7 @@
   <!-- ---------- pages still being built ---------- -->
   <section class="page" id="page-trends" data-page="trends" aria-labelledby="title-trends" hidden>
     <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
-      <p class="eyebrow">Heads Up For Tails</p><h1 id="title-trends">Trends</h1>
+<h1 id="title-trends">Trends</h1>
       <p class="hero-sub">HUFT sales over several days, on Blinkit, Zepto and Instamart</p>
     </div></div></div></header>
     <main class="soon-main">
@@ -424,7 +418,7 @@
 
   <section class="page" id="page-forecast" data-page="forecast" aria-labelledby="title-forecast" hidden>
     <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
-      <p class="eyebrow">Heads Up For Tails</p><h1 id="title-forecast">Forecast</h1>
+<h1 id="title-forecast">Forecast</h1>
       <p class="hero-sub">Suggested purchase order quantities for quick commerce</p>
     </div></div></div></header>
     <main class="soon-main">
@@ -454,7 +448,7 @@
 
   <section class="page" id="page-settings" data-page="settings" aria-labelledby="title-settings" hidden>
     <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
-      <p class="eyebrow">Heads Up For Tails</p><h1 id="title-settings">Settings</h1>
+<h1 id="title-settings">Settings</h1>
       <p class="hero-sub">Data sources and the Google Drive uploader</p>
     </div></div></div></header>
     <main class="soon-main">
