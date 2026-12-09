@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from pipeline import load, summaries, supply
+from pipeline import load, products, summaries, supply
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -58,6 +58,12 @@ def main():
     huft, t_huft = median_time(load.load_huft_offtake, DATA_DIR)
     categories = pd.read_csv(DATA_DIR / "QC_Category_Size.csv", dtype={"Date": str})
     sales, t_sales = median_time(summaries.build_sales_summary, huft, categories)
+    # Product filter files (docs/product-filter-plan.md)
+    master = load.load_huft_master(DATA_DIR)
+    prods, t_prods = median_time(products.build_products, huft, master)
+    _, t_psales = median_time(summaries.build_product_sales_summary, huft, prods)
+    _, t_listing = median_time(summaries.build_listing_summary, huft, master)
+    _, t_sizes = median_time(summaries.build_category_size_summary, huft, categories)
     lines, t_lines = median_time(supply.supply_lines, DATA_DIR)
     sup, t_sup = median_time(summaries.build_supply_summary, lines)
     tmp = STRESS_DIR / "_real_sales.json"
@@ -71,8 +77,15 @@ def main():
         "supply_lines_s": round(t_lines, 2),
         "supply_summary_s": round(t_sup, 3),
         "write_json_s": round(t_write, 3),
+        "product_list_s": round(t_prods, 3),
+        "product_sales_summary_s": round(t_psales, 3),
+        "listing_summary_s": round(t_listing, 3),
+        "category_size_summary_s": round(t_sizes, 3),
         "full_build_s": round(t_huft + t_sales + t_lines + t_sup + 2 * t_write, 2),
         "sales_json_kb": round((ROOT / "site/summaries/sales.json").stat().st_size / 1024, 1),
+        "listing_json_kb": round((ROOT / "site/summaries/listing.json").stat().st_size / 1024, 1),
+        "sizes_json_kb": round((ROOT / "site/summaries/sizes.json").stat().st_size / 1024, 1),
+        "products_json_kb": round((ROOT / "site/summaries/products.json").stat().st_size / 1024, 1),
         "supply_json_kb": round((ROOT / "site/summaries/supply.json").stat().st_size / 1024, 1),
     }
     tmp.unlink(missing_ok=True)

@@ -28,9 +28,10 @@
       return Math.sign(v) * Math.round(Math.abs(v) * f + 1e-9) / f;
     };
 
-    const data = await (await fetch("summaries/sales.json", { cache: "no-store" })).json();
+    const load = async (n) => (await fetch("summaries/" + n + ".json", { cache: "no-store" })).json();
+    const files = { sales: await load("sales"), products: await load("products"), listing: await load("listing"), sizes: await load("sizes") };
     const golden = await (await fetch("../tests/golden/check_numbers_1oct2026.json", { cache: "no-store" })).json();
-    const rec = M.toRecords(data);
+    const rec = M.makeSales(files);
 
     function compare(label, actual, expected) {
       Object.keys(expected).forEach((k) => {
@@ -177,6 +178,54 @@
     check("Supply by warehouse city adds up to all POs (276)", supCities.reduce((s, c) => s + c.pos_raised, 0) === supAll2.pos_raised, "got " + supCities.reduce((s, c) => s + c.pos_raised, 0));
     check("Supply by warehouse city adds up to units ordered", supCities.reduce((s, c) => s + c.units_ordered, 0) === supAll2.units_ordered);
     check("Supply by warehouse city is sorted by units ordered", supCities.every((c, k) => k === 0 || supCities[k - 1].units_ordered >= c.units_ordered));
+
+    // 12. Product filter (docs/product-filter-plan.md). Python values worked out from the raw
+    //     1 Oct rows with pipeline/formulas.py; listing over every row of the picked brand and
+    //     category, including rows that did not sell (the Excel rule).
+    const prods = rec.products;
+    const pick = (fn) => prods.filter(fn).map((p) => p.product);
+    const PY_PROD = {
+      "brand KAGEN NATIT": [allP, pick((p) => p.brand === "KAGEN NATIT"), null, { brands: ["KAGEN NATIT"] },
+        { net_sales: 3299485.61, units_sold: 18087, cities_where_sold: 263, discount_pct: 21.049009, weighted_osa_pct: 80.873539, ds_listing_pct: 59.572385, contribution_pct: 7.16832 }],
+      "category Dog Treats": [allP, pick((p) => p.category === "Dog Treats"), null, { categories: ["Dog Treats"] },
+        { net_sales: 1997929.7, units_sold: 8862, cities_where_sold: 224, discount_pct: 16.771476, weighted_osa_pct: 81.178646, ds_listing_pct: 72.278475, contribution_pct: 25.236685 }],
+      "KAGEN NATIT Dog Treats on Zepto": [["Zepto"], pick((p) => p.brand === "KAGEN NATIT" && p.category === "Dog Treats"), null, { brands: ["KAGEN NATIT"], categories: ["Dog Treats"] },
+        { net_sales: 112818.34, units_sold: 494, cities_where_sold: 22, discount_pct: 18.527456, weighted_osa_pct: 81.29502, ds_listing_pct: 30.792256, contribution_pct: 6.704673 }],
+      "Mumuz Kinefe in Bengaluru": [allP, pick((p) => p.brand === "Mumuz Kinefe"), ["Bengaluru"], { brands: ["Mumuz Kinefe"] },
+        { net_sales: 158919.79, units_sold: 742, cities_where_sold: 1, discount_pct: 17.535901, weighted_osa_pct: 88.223342, ds_listing_pct: 71.070968, contribution_pct: 13.016154 }],
+      "two Fresh Dog Food variants (listing is an estimate)": [allP, [121, 122], null, { brands: ["KAGEN NATIT"], categories: ["Fresh Dog Food"] },
+        { net_sales: 172100.32, units_sold: 675, cities_where_sold: 48, discount_pct: 26.192358, weighted_osa_pct: 86.836366, ds_listing_pct: 94.053929, contribution_pct: 11.841855 }],
+    };
+    Object.keys(PY_PROD).forEach((k) => {
+      const [plats, products, cities, scope, want] = PY_PROD[k];
+      const m = M.topLine(rec, Object.assign({ platforms: plats, products, cities }, scope));
+      Object.keys(want).forEach((key) => {
+        const ok = key === "net_sales" ? roundTo(m[key], 2) === want[key] : key.endsWith("_pct") ? near(m[key], want[key]) : m[key] === want[key];
+        check("Product " + k + " " + key + " = Python", ok, "got " + m[key] + ", want " + want[key]);
+      });
+    });
+    check("Product: Fresh Dog Food variants 121, 122 are KAGEN NATIT Fresh Dog Food",
+      [121, 122].every((n) => rec.byProduct.get(n).brand === "KAGEN NATIT" && rec.byProduct.get(n).category === "Fresh Dog Food"));
+    check("Product: single variants flag listing as an estimate", M.topLine(rec, { platforms: allP, products: [121, 122] }).ds_listing_estimate === true);
+    check("Product: a whole brand does not flag listing", M.topLine(rec, { platforms: allP, products: pick((p) => p.brand === "KAGEN NATIT") }).ds_listing_estimate === false);
+    const everyProduct = M.topLine(rec, { platforms: allP, products: prods.map((p) => p.product) });
+    const noProductFilter = M.topLine(rec, { platforms: allP });
+    check("Product: every variant ticked gives the check numbers", roundTo(everyProduct.net_sales, 0) === golden.all_platforms.net_sales &&
+      everyProduct.units_sold === golden.all_platforms.units_sold && everyProduct.cities_where_sold === golden.all_platforms.cities_where_sold);
+    check("Product: no product filter keeps the all-HUFT listing (61.24%)", near(noProductFilter.ds_listing_pct, 61.238918));
+    const brandSum = Array.from(new Set(prods.map((p) => p.brand))).reduce((s, b) =>
+      s + M.topLine(rec, { platforms: allP, products: pick((p) => p.brand === b) }).units_sold, 0);
+    check("Product: brands add up to all units (22,586)", brandSum === 22586, "got " + brandSum);
+    const shareKagen = M.topLine(rec, { platforms: allP, products: pick((p) => p.brand === "KAGEN NATIT") }).share_of_units_pct;
+    check("Product: share of HUFT units = brand units over all HUFT units", near(shareKagen, 100 * 18087 / 22586), "got " + shareKagen);
+    const kagenCities = M.cityTable(rec, { platforms: allP, products: pick((p) => p.brand === "KAGEN NATIT") });
+    check("Product: city table for a brand has its 263 cities", kagenCities.length === 263, "got " + kagenCities.length);
+    const kagenPlat = M.platformTable(rec, { platforms: allP, products: pick((p) => p.brand === "KAGEN NATIT") });
+    check("Product: platform table for a brand adds up", roundTo(kagenPlat.reduce((s, r) => s + r.net_sales, 0), 2) === 3299485.61);
+    const noneProd = M.topLine(rec, { platforms: allP, products: [] });
+    check("Product: nothing ticked gives zero, not an error", noneProd.units_sold === 0 && noneProd.discount_pct === null);
+    const supProd = M.supplyTopLine(sup, { platforms: ["Zepto", "Instamart"], products: [121] });
+    check("Product: supply ignores the product filter (no product in the PO files)", supProd.pos_raised === supAll2.pos_raised);
 
     // 11. "What stands out" suggestions, on fixed inputs.
     const I = window.HUFTInsights;

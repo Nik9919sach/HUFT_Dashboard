@@ -1,6 +1,6 @@
 """Build the dashboard as one self-contained HTML file in dist/.
 
-Everything the page needs is put inside the file: styles, scripts, the three summary
+Everything the page needs is put inside the file: styles, scripts, the summary
 files and the logos. Double-clicking the file opens the full dashboard in a browser,
 with no server. Only the Rubik font loads from the internet (it falls back if offline).
 
@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 DIST = ROOT / "dist"
-SCRIPTS = ["metrics.js", "insights.js", "calendar.js", "app.js"]
+SCRIPTS = ["metrics.js", "insights.js", "calendar.js", "category-icons.js", "app.js"]
 IMAGES = {"img/huft.svg": "image/svg+xml", "img/blinkit.png": "image/png",
           "img/zepto.png": "image/png", "img/instamart.png": "image/png"}
 
@@ -39,7 +39,7 @@ def build(out_name=None):
     html = re.sub(r'<link rel="stylesheet" href="styles\.css[^"]*">', lambda m: "<style>\n" + css + "\n</style>", html)
 
     data = {name: json.loads((SITE / "summaries" / (name + ".json")).read_text(encoding="utf-8"))
-            for name in ["sales", "supply", "geo"]}
+            for name in ["sales", "products", "listing", "sizes", "supply", "geo"]}
     blocks = ["<script>window.HUFT_DATA = " + safe_inline(json.dumps(data, separators=(",", ":"))) + ";</script>"]
     for name in SCRIPTS:
         blocks.append("<script>\n" + safe_inline((SITE / name).read_text(encoding="utf-8")) + "\n</script>")

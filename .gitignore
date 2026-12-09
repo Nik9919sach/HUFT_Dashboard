@@ -16,3 +16,6 @@ __pycache__/
 
 # Single-file dashboard and decks built from client data
 dist/
+
+# Mock-up data built from client files
+site/mockups/drill-data.js

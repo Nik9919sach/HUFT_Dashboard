@@ -111,6 +111,19 @@ select:hover, .multi summary:hover { border-color: var(--ink); }
 .multi-option[hidden] { display: none; }
 .multi-option input { accent-color: var(--orange); width: 15px; height: 15px; }
 .multi-none { font-size: 13px; color: var(--text-2); padding: 8px 4px; }
+
+/* ---------- product filter row (brand > category > variant) ---------- */
+.field-break { flex: 0 0 100%; display: flex; align-items: center; gap: 8px; padding-top: 12px; margin-bottom: -6px; border-top: 1px dashed var(--line); }
+.multi-panel-wide { width: 340px; }
+.multi-option .opt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.multi-option .opt-note { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+.multi-option .cat-icon { width: 16px; height: 16px; color: var(--mark); flex: none; }
+.multi-option .opt-logo { width: 16px; height: 16px; border-radius: 4px; flex: none; }
+.product-info { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; font-weight: 500; color: var(--ink); }
+.product-info[hidden] { display: none; }
+.product-info svg { width: 16px; height: 16px; flex: none; margin-top: 2px; fill: none; stroke: var(--mark); stroke-width: 1.8; stroke-linecap: round; }
+.supply-note { margin: 0 0 14px; padding: 10px 14px; font-size: 13px; color: var(--text-2); background: var(--white); border-left: 3px solid var(--orange); border-radius: 6px; }
+.supply-note[hidden] { display: none; }
 .reset { font: inherit; height: 38px; padding: 0 18px; background: var(--white); color: var(--ink); border: 1px solid var(--ink); border-radius: 999px; cursor: pointer; }
 .reset:hover { background: var(--ink); color: var(--white); }
 

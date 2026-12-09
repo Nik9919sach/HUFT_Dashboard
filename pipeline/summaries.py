@@ -81,6 +81,67 @@ def build_sales_summary(huft, categories):
     return summary[SALES_COLUMNS].sort_values(GRAIN).reset_index(drop=True)
 
 
+# ---------- product filter (docs/product-filter-plan.md) ----------
+PRODUCT_GRAIN = ["date", "platform", "city", "product"]
+PRODUCT_SALES_COLUMNS = PRODUCT_GRAIN + [
+    "gmv", "net_sales", "units", "units_without_discount", "osa_x_units", "osa_units",
+    # Listing of the selling rows only: used when single variants are picked (an estimate,
+    # because the Excel rule also counts rows where nothing sold).
+    "listing_sum", "listing_count",
+]
+LISTING_GRAIN = ["date", "platform", "city", "brand", "category"]
+SIZE_GRAIN = ["date", "platform", "city", "category"]
+
+
+def _availability_columns(rows):
+    rows = rows.copy()
+    osa = pd.to_numeric(rows["wt_osa_pct"], errors="coerce")
+    has_osa = (rows["units"] > 0) & osa.notna()
+    rows["osa_x_units"] = (osa * rows["units"]).where(has_osa, 0.0)
+    rows["osa_units"] = rows["units"].where(has_osa, 0.0)
+    listing = pd.to_numeric(rows["ds_listing_pct"], errors="coerce")
+    rows["listing_sum"] = listing.fillna(0.0)
+    rows["listing_count"] = listing.notna().astype(int)
+    return rows
+
+
+def build_product_sales_summary(huft, products):
+    """One row per date x platform x city x variant, rows that sold only.
+
+    Rows with no units carry no GMV or net sales, so dropping them loses nothing the
+    sales cards use. products: products.build_products output (gives the variant number).
+    """
+    rows = huft[huft["units"] > 0]
+    rows = _availability_columns(rows)
+    rows["units_without_discount"] = formulas.row_units_without_discount(rows)
+    rows = rows.merge(products[["platform", "product_id", "product"]], on=["platform", "product_id"], how="inner")
+    out = rows.groupby(PRODUCT_GRAIN, as_index=False)[PRODUCT_SALES_COLUMNS[len(PRODUCT_GRAIN):]].sum()
+    return out[PRODUCT_SALES_COLUMNS].sort_values(PRODUCT_GRAIN).reset_index(drop=True)
+
+
+def build_listing_summary(huft, master):
+    """Dark store listing sums and counts per date x platform x city x brand x category,
+    over every row with a value, including rows where nothing sold (as in the Excel)."""
+    rows = _availability_columns(huft[huft["ds_listing_pct"].notna()])
+    rows = rows.merge(master[["platform", "product_id", "brand"]], on=["platform", "product_id"], how="left")
+    rows["brand"] = rows["brand"].fillna("Other")
+    out = rows.groupby(LISTING_GRAIN, as_index=False)[["listing_sum", "listing_count"]].sum()
+    return out.sort_values(LISTING_GRAIN).reset_index(drop=True)
+
+
+def build_category_size_summary(huft, categories):
+    """Category size (SP) per date x platform x city x category, only where HUFT sold at
+    least 1 unit of that category. The page adds a size only where the picked products sold."""
+    sold = huft.loc[huft["units"] > 0, SIZE_GRAIN].drop_duplicates()
+    sizes = categories.rename(columns={"Date": "date", "Platform": "platform", "City": "city", "Category": "category",
+                                       "Est. Category Size (SP)": "category_size_sp"})[SIZE_GRAIN + ["category_size_sp"]].copy()
+    sizes["date"] = sizes["date"].astype(str).str.slice(0, 10)
+    sizes["category_size_sp"] = pd.to_numeric(sizes["category_size_sp"], errors="coerce").fillna(0.0)
+    sizes = sizes.groupby(SIZE_GRAIN, as_index=False)["category_size_sp"].sum()
+    out = sold.merge(sizes, on=SIZE_GRAIN, how="left").fillna({"category_size_sp": 0.0})
+    return out.sort_values(SIZE_GRAIN).reset_index(drop=True)
+
+
 def build_supply_summary(lines):
     """lines: output of supply.supply_lines. One row per PO date x platform x city.
 
@@ -109,16 +170,33 @@ def build_supply_summary(lines):
     return out[SUPPLY_COLUMNS].sort_values(SUPPLY_GRAIN).reset_index(drop=True)
 
 
-def write_summary_json(summary, path, date_column="date"):
-    """Compact file: column names once, then rows as lists, plus the filter lists."""
+def _number(value):
+    v = round(float(value), 4)
+    return int(v) if v.is_integer() else v
+
+
+def write_summary_json(summary, path, date_column="date", coded=None):
+    """Compact file: column names once, then rows as lists, plus the filter lists.
+
+    coded: text columns written as a number pointing into data["lists"][column], which
+    keeps big files small. The page turns them back into text (metrics.js toRecords).
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    text_columns = {date_column, "platform", "city"}
+    coded = list(coded or [])
+    text_columns = {date_column, "platform", "city", "brand", "category"} - set(coded)
+    lists = {c: sorted(summary[c].astype(str).unique().tolist()) for c in coded}
+    index = {c: {v: i for i, v in enumerate(lists[c])} for c in coded}
     rows = []
     for record in summary.itertuples(index=False):
         row = []
         for column, value in zip(summary.columns, record):
-            row.append(str(value) if column in text_columns else round(float(value), 4))
+            if column in index:
+                row.append(index[column][str(value)])
+            elif column in text_columns:
+                row.append(str(value))
+            else:
+                row.append(_number(value))
         rows.append(row)
     data = {
         "columns": list(summary.columns),
@@ -127,5 +205,19 @@ def write_summary_json(summary, path, date_column="date"):
         "platforms": sorted(summary["platform"].unique().tolist()),
         "cities": sorted(summary["city"].unique().tolist()),
     }
+    if coded:
+        data["lists"] = lists
+    path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    return path
+
+
+def write_products_json(products, path):
+    """The variant list the product filter offers, in variant-number order."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cols = ["platform", "brand", "category", "variant", "size", "group"]
+    data = {"columns": ["product"] + cols,
+            "rows": [[int(r.product)] + [int(getattr(r, c)) if c == "group" else str(getattr(r, c)) for c in cols]
+                     for r in products.itertuples(index=False)]}
     path.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     return path

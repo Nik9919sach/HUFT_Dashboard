@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product drill-down · HUFT dashboard mock-up</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    /* Mock-up only. Three ways to add brand > category > variant drill-down to page 1. */
+    .switch-bar { position: sticky; top: 0; z-index: 20; background: var(--ink); color: var(--white); }
+    .switch-inner { max-width: var(--page); margin: 0 auto; padding: 10px 24px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .switch-inner b { font-weight: 500; }
+    .seg { display: inline-flex; background: #2a2a2a; border-radius: 999px; padding: 3px; gap: 2px; }
+    .seg button { border: 0; background: transparent; color: #cfcfcf; font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
+    .seg button.on { background: var(--orange); color: var(--white); }
+    .switch-note { font-size: 12px; color: #b5b5b5; margin-left: auto; }
+    main.mock { max-width: var(--page); margin: -40px auto 0; padding: 0 24px 60px; position: relative; }
+    .mock-filter { background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; display: flex; gap: 22px; flex-wrap: wrap; align-items: flex-end; }
+    .mf { display: flex; flex-direction: column; gap: 6px; }
+    .mf-label { font-size: 12px; color: var(--text-2); }
+    .fake-select { border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 12px; min-width: 150px; font-size: 13px; background: var(--white); color: var(--ink); }
+    select.fake-select { font: inherit; font-size: 13px; cursor: pointer; }
+    .mf-new .mf-label::after { content: "new"; margin-left: 6px; font-size: 10px; color: var(--white); background: var(--orange); border-radius: 4px; padding: 1px 5px; }
+    .chip { border: 1px solid var(--line-strong); background: var(--white); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+    .scope { margin-top: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+    .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .crumb { border: 0; background: none; font: inherit; color: var(--mark); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+    .crumb:hover { background: var(--orange-tint); }
+    .crumb.here { color: var(--ink); font-weight: 500; cursor: default; background: none; }
+    .crumb-sep { color: var(--text-3); }
+    .scope-pill { background: var(--orange-tint); color: var(--mark); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+    .clear-x { border: 0; background: none; color: var(--text-2); cursor: pointer; font: inherit; font-size: 12px; text-decoration: underline; }
+    .cards { margin-top: 0; }
+    .card-value.small { font-size: 22px; }
+    .drill-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .drill-table th { text-align: right; font-weight: 500; color: var(--text-2); font-size: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .drill-table th:first-child, .drill-table td:first-child { text-align: left; }
+    .drill-table td { text-align: right; padding: 9px 12px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .drill-table tr.click { cursor: pointer; }
+    .drill-table tr.click:hover td { background: var(--orange-tint); }
+    .drill-table tr.lvl-1 td:first-child { padding-left: 34px; }
+    .drill-table tr.lvl-2 td:first-child { padding-left: 58px; }
+    .drill-table tr.lvl-0 td { font-weight: 500; }
+    .drill-table tr.sel td { background: var(--orange-tint); }
+    .tw { display: inline-block; width: 16px; color: var(--text-3); }
+    .plogo-sm { width: 16px; height: 16px; border-radius: 4px; vertical-align: -3px; margin-right: 6px; }
+    .barcell { width: 160px; }
+    .sbar { display: block; width: 100%; height: 8px; background: var(--line); border-radius: 4px; position: relative; }
+    .sbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--mark); border-radius: 4px; }
+    .lvl-name { display: inline-flex; align-items: center; gap: 4px; }
+    .size { color: var(--text-3); margin-left: 6px; }
+    .drill-hint { font-size: 12px; color: var(--text-3); margin-left: 8px; }
+    .follow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .follow .panel { padding: 16px 18px; min-height: 90px; }
+    .follow h4 { margin: 0 0 6px; font-size: 14px; font-weight: 500; }
+    .follow p { font-size: 12px; color: var(--text-2); margin: 0; }
+    .follow .tag-ok { color: var(--good); font-size: 11px; }
+    .follow .tag-open { color: var(--mark); font-size: 11px; }
+    /* Layout C: left rail */
+    .with-rail { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 18px; align-items: start; }
+    .rail { position: sticky; top: 60px; background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 10px 10px; max-height: calc(100vh - 80px); overflow: auto; }
+    .rail h3 { font-size: 14px; font-weight: 500; margin: 0 8px 10px; }
+    .rail input { width: calc(100% - 16px); margin: 0 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 10px; font: inherit; font-size: 13px; }
+    .node { display: flex; align-items: center; gap: 4px; width: 100%; border: 0; background: none; font: inherit; font-size: 13px; text-align: left; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: var(--ink); }
+    .node:hover { background: #f6f5f2; }
+    .node.sel { background: var(--orange-tint); color: var(--mark); font-weight: 500; }
+    .node .nv { margin-left: auto; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+    .node.l1 { padding-left: 26px; }
+    .node.l2 { padding-left: 46px; font-size: 12px; }
+    .with-rail .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .tabbar-mock { display: flex; gap: 6px; margin: 30px 0 14px; border-bottom: 1px solid var(--line); }
+    .tabbar-mock button { border: 0; background: none; font: inherit; font-size: 14px; padding: 10px 14px; cursor: pointer; color: var(--text-2); border-bottom: 2px solid transparent; }
+    .tabbar-mock button.on { color: var(--ink); border-bottom-color: var(--orange); font-weight: 500; }
+    .tabbar-mock .new { font-size: 10px; color: var(--white); background: var(--orange); border-radius: 4px; padding: 1px 5px; margin-left: 6px; }
+    .explain { background: var(--white); border-left: 3px solid var(--orange); border-radius: 6px; padding: 12px 16px; margin: 18px 0 0; font-size: 13px; color: var(--text-2); }
+    .explain b { color: var(--ink); font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="switch-bar">
+    <div class="switch-inner">
+      <b>Product drill-down mock-up</b>
+      <div class="seg" id="seg">
+        <button data-layout="A" class="on">A · Filters + product tab</button>
+        <button data-layout="B">B · Drill band with breadcrumb</button>
+        <button data-layout="C">C · Product side panel</button>
+      </div>
+      <span class="switch-note">Real 1 Oct 2026 numbers. Structure only, not final design.</span>
+    </div>
+  </div>
+
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand">
+        <img class="brand-logo" src="../img/huft.svg" alt="HUFT">
+        <div>
+          <p class="eyebrow">Heads Up For Tails</p>
+          <h1>Quick commerce dashboard</h1>
+          <p class="hero-sub">HUFT sales, availability and supply on Blinkit, Zepto and Instamart</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="mock" id="root"></main>
+
+  <script src="drill-data.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const D = window.DRILL;
+    const C = Object.fromEntries(D.cols.map((c, i) => [c, i]));
+    const PLATFORMS = ["Blinkit", "Zepto", "Instamart"];
+    const LOGO = { Blinkit: "../img/blinkit.png", Zepto: "../img/zepto.png", Instamart: "../img/instamart.png" };
+    const S = { layout: "A", platforms: new Set(PLATFORMS), brand: null, category: null, variant: null, open: new Set(), tab: "product", q: "" };
+
+    const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+    const num = (n) => Math.round(n).toLocaleString("en-IN");
+    const pct = (n) => (n == null || !isFinite(n) ? "–" : n.toFixed(1) + "%");
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+    const vkey = (r) => r[C.platform] + "|" + r[C.variant];
+
+    function rowsIn(scope) {
+      return D.rows.filter((r) => S.platforms.has(r[C.platform]) &&
+        (!scope.brand || r[C.brand] === scope.brand) &&
+        (!scope.category || r[C.category] === scope.category) &&
+        (!scope.variant || vkey(r) === scope.variant));
+    }
+    function agg(rows) {
+      const a = { gmv: 0, ns: 0, u: 0, osaW: 0, osaU: 0, cities: new Set(), n: rows.length };
+      rows.forEach((r) => { a.gmv += r[C.gmv]; a.ns += r[C.ns]; a.u += r[C.u]; a.osaW += r[C.osaW]; a.osaU += r[C.osaU]; r[C.cities].forEach((c) => a.cities.add(c)); });
+      a.disc = a.gmv ? 100 * (1 - a.ns / a.gmv) : null;   // from totals, never averaged
+      a.asp = a.u ? a.ns / a.u : null;
+      a.city = a.cities.size;
+      a.atq = a.city ? a.u / a.city : null;
+      a.osa = a.osaU ? a.osaW / a.osaU : null;
+      return a;
+    }
+    function groupBy(rows, keyFn) {
+      const m = new Map();
+      rows.forEach((r) => { const k = keyFn(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+      return [...m.entries()].map(([k, rs]) => ({ key: k, rows: rs, a: agg(rs) })).sort((x, y) => y.a.ns - x.a.ns);
+    }
+    const scope = () => ({ brand: S.brand, category: S.category, variant: S.variant });
+    function variantLabel(r) {
+      return '<img class="plogo-sm" src="' + LOGO[r[C.platform]] + '" alt="' + r[C.platform] + '">' + esc(r[C.variant]) + '<span class="size">' + esc(r[C.size]) + "</span>";
+    }
+    function scopeName() {
+      if (S.variant) { const r = D.rows.find((x) => vkey(x) === S.variant); return r[C.variant] + " " + r[C.size]; }
+      return S.category || S.brand || "All HUFT products";
+    }
+    function setScope(brand, category, variant) {
+      S.brand = brand || null; S.category = category || null; S.variant = variant || null;
+      if (brand) S.open.add("b:" + brand);
+      if (category) S.open.add("c:" + brand + "|" + category);
+      render();
+    }
+
+    // ---------- shared parts ----------
+    function crumbs() {
+      const parts = [['All HUFT brands', () => setScope()]];
+      if (S.brand) parts.push([S.brand, () => setScope(S.brand)]);
+      if (S.category) parts.push([S.category, () => setScope(S.brand, S.category)]);
+      if (S.variant) parts.push([scopeName(), null]);
+      return '<div class="crumbs">' + parts.map((p, i) => {
+        const last = i === parts.length - 1;
+        return (i ? '<span class="crumb-sep">›</span>' : "") + '<button class="crumb' + (last ? " here" : "") + '" data-crumb="' + i + '">' + esc(p[0]) + "</button>";
+      }).join("") + "</div>";
+    }
+    function wireCrumbs(root) {
+      root.querySelectorAll("[data-crumb]").forEach((b) => b.addEventListener("click", () => {
+        const i = +b.dataset.crumb;
+        if (i === 0) setScope(); else if (i === 1) setScope(S.brand); else if (i === 2) setScope(S.brand, S.category);
+      }));
+    }
+
+    function platformChips() {
+      return '<div class="mf"><span class="mf-label">Platform</span><div class="chips">' + PLATFORMS.map((p) =>
+        '<button class="chip' + (S.platforms.has(p) ? " on" : "") + '" data-plat="' + p + '">' + p + "</button>").join("") + "</div></div>";
+    }
+    const staticField = (label, value) => '<div class="mf"><span class="mf-label">' + label + '</span><span class="fake-select">' + value + "</span></div>";
+
+    function productSelects() {
+      const all = D.rows.filter((r) => S.platforms.has(r[C.platform]));
+      const brands = groupBy(all, (r) => r[C.brand]);
+      const cats = S.brand ? groupBy(all.filter((r) => r[C.brand] === S.brand), (r) => r[C.category]) : [];
+      const vars = S.category ? groupBy(all.filter((r) => r[C.brand] === S.brand && r[C.category] === S.category), vkey) : [];
+      const opt = (v, label, sel) => '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(label) + "</option>";
+      return '<div class="mf mf-new"><span class="mf-label">Brand</span><select class="fake-select" data-sel="brand">' + opt("", "All HUFT brands") +
+          brands.map((g) => opt(g.key, g.key, g.key === S.brand)).join("") + "</select></div>" +
+        '<div class="mf mf-new"><span class="mf-label">Category</span><select class="fake-select" data-sel="category"' + (S.brand ? "" : " disabled") + ">" +
+          opt("", S.brand ? "All categories" : "Pick a brand first") + cats.map((g) => opt(g.key, g.key, g.key === S.category)).join("") + "</select></div>" +
+        '<div class="mf mf-new"><span class="mf-label">Variant</span><select class="fake-select" data-sel="variant"' + (S.category ? "" : " disabled") + ">" +
+          opt("", S.category ? "All variants" : "Pick a category first") +
+          vars.map((g) => { const r = g.rows[0]; return opt(g.key, r[C.variant] + " · " + r[C.size] + " · " + r[C.platform], g.key === S.variant); }).join("") + "</select></div>";
+    }
+
+    function filterCard(withProduct) {
+      return '<section class="mock-filter">' + staticField("Date range", "1 Oct 2026") + platformChips() +
+        staticField("Region", "All") + staticField("State", "All states") + staticField("City", "All cities") +
+        (withProduct ? productSelects() : "") + "</section>";
+    }
+
+    function cards() {
+      const a = agg(rowsIn(scope()));
+      const all = agg(rowsIn({}));
+      const share = all.ns ? (100 * a.ns / all.ns) : 0;
+      const C8 = [
+        ["GMV at MRP", inr(a.gmv), "Value at full price"],
+        ["Net sales", inr(a.ns), S.brand ? share.toFixed(1) + "% of HUFT net sales" : "What customers paid"],
+        ["Discount", pct(a.disc), "1 minus net sales over GMV"],
+        ["Units sold", num(a.u), "Units"],
+        ["ASP", a.asp ? inr(a.asp) : "–", "Net sales per unit"],
+        ["Cities where sold", num(a.city), "A city on two platforms counts once"],
+        ["Average transaction quantity", a.atq ? a.atq.toFixed(1) : "–", "Units per selling city (estimate)"],
+        ["Weighted OSA", pct(a.osa), "Shelf availability, weighted by units"],
+      ];
+      return '<div class="cards">' + C8.map((c) => '<div class="card"><div class="card-top"><span class="card-label">' + c[0] +
+        '</span></div><div class="card-value' + (c[1].length > 11 ? " small" : "") + '">' + c[1] + '</div><div class="card-hint">' + c[2] + "</div></div>").join("") + "</div>";
+    }
+
+    function bandHead(title, extra) {
+      return '<div class="band-head"><h2>' + title + "</h2>" + (extra || "") + "</div>";
+    }
+    function scopeLine() {
+      return '<div class="scope"><span>Showing:</span>' + crumbs() +
+        (S.brand ? '<button class="clear-x" data-clear>Back to all HUFT</button>' : "") + "</div>";
+    }
+
+    const HEAD = "<tr><th>{name}</th><th>Net sales</th><th>GMV at MRP</th><th>Discount</th><th>Units sold</th><th>ASP</th><th>Cities</th><th>Weighted OSA</th><th class=\"barcell\">Share of net sales</th></tr>";
+    function line(cls, attrs, label, a, total) {
+      const w = total ? Math.max(1, 100 * a.ns / total) : 0;
+      return '<tr class="' + cls + '" ' + attrs + "><td><span class=\"lvl-name\">" + label + "</span></td><td>" + inr(a.ns) + "</td><td>" + inr(a.gmv) +
+        "</td><td>" + pct(a.disc) + "</td><td>" + num(a.u) + "</td><td>" + (a.asp ? inr(a.asp) : "–") + "</td><td>" + num(a.city) +
+        "</td><td>" + pct(a.osa) + '</td><td class="barcell"><div class="sbar"><i style="width:' + w.toFixed(1) + '%"></i></div></td></tr>';
+    }
+
+    // Tree table: brand rows open to categories, categories open to variants (layout A).
+    function treeTable() {
+      const all = D.rows.filter((r) => S.platforms.has(r[C.platform]));
+      const total = agg(all).ns;
+      let html = "";
+      groupBy(all, (r) => r[C.brand]).forEach((b) => {
+        const bo = S.open.has("b:" + b.key);
+        html += line("lvl-0 click" + (S.brand === b.key && !S.category ? " sel" : ""), 'data-tog="b:' + esc(b.key) + '" data-b="' + esc(b.key) + '"',
+          '<span class="tw">' + (bo ? "▾" : "▸") + "</span>" + esc(b.key) + '<span class="size">' + plural(groupBy(b.rows, (r) => r[C.category]).length, "category", "categories") + "</span>", b.a, total);
+        if (!bo) return;
+        groupBy(b.rows, (r) => r[C.category]).forEach((c) => {
+          const ck = "c:" + b.key + "|" + c.key, co = S.open.has(ck);
+          html += line("lvl-1 click" + (S.category === c.key && S.brand === b.key && !S.variant ? " sel" : ""), 'data-tog="' + esc(ck) + '" data-b="' + esc(b.key) + '" data-c="' + esc(c.key) + '"',
+            '<span class="tw">' + (co ? "▾" : "▸") + "</span>" + esc(c.key) + '<span class="size">' + plural(c.rows.length, "variant", "variants") + "</span>", c.a, total);
+          if (!co) return;
+          groupBy(c.rows, vkey).forEach((v) => {
+            html += line("lvl-2 click" + (S.variant === v.key ? " sel" : ""), 'data-b="' + esc(b.key) + '" data-c="' + esc(c.key) + '" data-v="' + esc(v.key) + '"', variantLabel(v.rows[0]), v.a, total);
+          });
+        });
+      });
+      return '<div class="panel table-wrap"><table class="drill-table"><thead>' + HEAD.replace("{name}", "Brand › category › variant") + "</thead><tbody>" + html + "</tbody></table></div>";
+    }
+
+    // One level at a time, next level under the current scope (layout B).
+    function levelTable() {
+      const rows = rowsIn(scope());
+      const total = agg(rows).ns;
+      let level, groups;
+      if (!S.brand) { level = "Brand"; groups = groupBy(rows, (r) => r[C.brand]); }
+      else if (!S.category) { level = "Category in " + S.brand; groups = groupBy(rows, (r) => r[C.category]); }
+      else { level = "Variant in " + S.category; groups = groupBy(rows, vkey); }
+      const body = groups.map((g) => {
+        const r = g.rows[0];
+        const label = S.category ? variantLabel(r) : esc(g.key) + (S.brand ? "" : '<span class="size">' + plural(new Set(g.rows.map((x) => x[C.category])).size, "category", "categories") + "</span>");
+        const attrs = S.category ? 'data-b="' + esc(S.brand) + '" data-c="' + esc(S.category) + '" data-v="' + esc(g.key) + '"'
+          : S.brand ? 'data-b="' + esc(S.brand) + '" data-c="' + esc(g.key) + '"' : 'data-b="' + esc(g.key) + '"';
+        return line("click" + (S.variant === g.key ? " sel" : ""), attrs, label, g.a, total);
+      }).join("");
+      return '<div class="panel table-wrap"><table class="drill-table"><thead>' + HEAD.replace("{name}", level) + "</thead><tbody>" + body + "</tbody></table></div>";
+    }
+
+    function wireRows(root, toggleOnly) {
+      root.querySelectorAll("tr.click").forEach((tr) => tr.addEventListener("click", () => {
+        const d = tr.dataset;
+        if (toggleOnly && d.tog) { S.open.has(d.tog) ? S.open.delete(d.tog) : S.open.add(d.tog); }
+        setScope(d.b, d.c, d.v);
+      }));
+    }
+
+    function followSections(note) {
+      const box = (t, p, tag, ok) => '<div class="panel"><h4>' + t + ' <span class="' + (ok ? "tag-ok" : "tag-open") + '">' + tag + "</span></h4><p>" + p + "</p></div>";
+      return '<section class="band">' + bandHead("Rest of the page", '<span class="count">' + note + "</span>") + '<div class="follow">' +
+        box("Availability", "Out-of-stock rate, weighted OSA and dark store listing for " + esc(scopeName()) + ".", "follows the product pick", true) +
+        box("Sales detail", "Platform and region charts, top cities and the city table, all for " + esc(scopeName()) + ".", "follows the product pick", true) +
+        box("Supply, PO to GRN", "PO and GRN lines carry the platform SKU. They need a SKU to brand and category map before they can follow the product pick.", "needs a SKU map", false) +
+        "</div></section>";
+    }
+
+    // ---------- layouts ----------
+    function layoutA() {
+      const tabs = [["sales", "Sales detail"], ["availability", "Availability detail"], ["supply", "Supply detail"], ["product", "Product detail"]];
+      return filterCard(true) + scopeLine() +
+        '<section class="band">' + bandHead("Top line", '<span class="mode-pill">' + esc(scopeName()) + "</span>") + cards() + "</section>" +
+        '<div class="tabbar-mock">' + tabs.map((t) => '<button class="' + (t[0] === "product" ? "on" : "") + '">' + t[1] + (t[0] === "product" ? '<span class="new">new</span>' : "") + "</button>").join("") + "</div>" +
+        '<div class="section-head"><h3 class="sub-head">By brand, category and variant</h3><span class="drill-hint">Click ▸ to open a level. Click a row to filter the whole page to it.</span></div>' +
+        treeTable() +
+        '<div class="explain"><b>How A works.</b> Three new dropdowns in the filter bar (Brand, Category, Variant) sit next to Platform and City and filter every card, chart and table. A new fourth tab, Product detail, shows the full tree. Clicking a row there sets the dropdowns. Best for people who already know which product they want.</div>' +
+        followSections("Every section reacts to the product filter");
+    }
+
+    function layoutB() {
+      const lvl = !S.brand ? "brands" : !S.category ? "categories" : "variants";
+      return filterCard(false) +
+        '<section class="band">' + bandHead("Top line", '<span class="mode-pill">' + esc(scopeName()) + "</span>") + cards() + "</section>" +
+        '<section class="band">' + bandHead("Products", '<span class="count">Click a row to go one level down. The whole page follows.</span>') +
+        '<div class="scope" style="margin:0 0 12px">' + crumbs() + '<span class="scope-pill">' + lvl + "</span>" +
+        (S.brand ? '<button class="clear-x" data-clear>Back to all HUFT</button>' : "") + "</div>" + levelTable() + "</section>" +
+        '<div class="explain"><b>How B works.</b> A new Products section sits right under the top line. It starts at brands; click a brand to see its categories, click a category to see its variants. The breadcrumb (All HUFT brands › brand › category) takes you back up. Wherever you are, the top line and every section below show that product. Best for exploring, and closest to how Kshitij described it.</div>' +
+        followSections("Every section reacts to where you are in Products");
+    }
+
+    function layoutC() {
+      const all = D.rows.filter((r) => S.platforms.has(r[C.platform]));
+      const q = S.q.trim().toLowerCase();
+      let tree = '<button class="node' + (!S.brand ? " sel" : "") + '" data-node="">All HUFT products<span class="nv">' + inr(agg(all).ns) + "</span></button>";
+      groupBy(all, (r) => r[C.brand]).forEach((b) => {
+        const cats = groupBy(b.rows, (r) => r[C.category]);
+        const bOpen = S.open.has("b:" + b.key) || q;
+        const hit = (s) => !q || s.toLowerCase().includes(q);
+        if (q && !hit(b.key) && !b.rows.some((r) => hit(r[C.category]) || hit(r[C.variant]))) return;
+        tree += '<button class="node' + (S.brand === b.key && !S.category ? " sel" : "") + '" data-node="b" data-b="' + esc(b.key) + '"><span class="tw">' + (bOpen ? "▾" : "▸") + "</span>" + esc(b.key) + '<span class="nv">' + inr(b.a.ns) + "</span></button>";
+        if (!bOpen) return;
+        cats.forEach((c) => {
+          if (q && !hit(c.key) && !hit(b.key) && !c.rows.some((r) => hit(r[C.variant]))) return;
+          const cOpen = S.open.has("c:" + b.key + "|" + c.key) || (q && c.rows.some((r) => hit(r[C.variant])));
+          tree += '<button class="node l1' + (S.category === c.key && S.brand === b.key && !S.variant ? " sel" : "") + '" data-node="c" data-b="' + esc(b.key) + '" data-c="' + esc(c.key) + '"><span class="tw">' + (cOpen ? "▾" : "▸") + "</span>" + esc(c.key) + '<span class="nv">' + inr(c.a.ns) + "</span></button>";
+          if (!cOpen) return;
+          groupBy(c.rows, vkey).forEach((v) => {
+            const r = v.rows[0];
+            if (q && !hit(r[C.variant]) && !hit(c.key) && !hit(b.key)) return;
+            tree += '<button class="node l2' + (S.variant === v.key ? " sel" : "") + '" data-node="v" data-b="' + esc(b.key) + '" data-c="' + esc(c.key) + '" data-v="' + esc(v.key) + '"><img class="plogo-sm" src="' + LOGO[r[C.platform]] + '" alt="">' + esc(r[C.variant]) + '<span class="nv">' + esc(r[C.size]) + "</span></button>";
+          });
+        });
+      });
+      return filterCard(false) + '<div class="with-rail" style="margin-top:18px">' +
+        '<aside class="rail"><h3>Products</h3><input type="search" placeholder="Search brand, category or variant" value="' + esc(S.q) + '" data-q>' + tree + "</aside>" +
+        "<div>" + scopeLine() + '<section class="band" style="margin-top:14px">' + bandHead("Top line", '<span class="mode-pill">' + esc(scopeName()) + "</span>") + cards() + "</section>" +
+        '<section class="band">' + bandHead("Inside " + esc(scopeName())) + levelTable() + "</section>" +
+        '<div class="explain"><b>How C works.</b> A product panel stays on the left the whole time, with search. Pick any brand, category or variant and the page on the right follows. Fastest for jumping between products, but it takes width away from the tables, so the city table gets tighter.</div>' +
+        followSections("Every section reacts to the side panel") + "</div></div>";
+    }
+
+    function render() {
+      const root = document.getElementById("root");
+      root.innerHTML = S.layout === "A" ? layoutA() : S.layout === "B" ? layoutB() : layoutC();
+      wireCrumbs(root);
+      root.querySelectorAll("[data-clear]").forEach((b) => b.addEventListener("click", () => setScope()));
+      root.querySelectorAll("[data-plat]").forEach((b) => b.addEventListener("click", () => {
+        const p = b.dataset.plat;
+        if (S.platforms.has(p) && S.platforms.size > 1) S.platforms.delete(p); else S.platforms.add(p);
+        if (S.brand && !rowsIn({ brand: S.brand }).length) setScope(); else render();
+      }));
+      root.querySelectorAll("[data-sel]").forEach((s) => s.addEventListener("change", () => {
+        const v = s.value || null;
+        if (s.dataset.sel === "brand") setScope(v);
+        else if (s.dataset.sel === "category") setScope(S.brand, v);
+        else setScope(S.brand, S.category, v);
+      }));
+      wireRows(root, S.layout === "A");
+      root.querySelectorAll("[data-node]").forEach((n) => n.addEventListener("click", () => {
+        const d = n.dataset;
+        if (d.node === "b") { const k = "b:" + d.b; if (S.brand === d.b && !S.category && S.open.has(k)) S.open.delete(k); else S.open.add(k); }
+        if (d.node === "c") { const k = "c:" + d.b + "|" + d.c; if (S.category === d.c && !S.variant && S.open.has(k)) S.open.delete(k); else S.open.add(k); }
+        if (d.node === "b") { S.brand = d.b; S.category = null; S.variant = null; render(); }
+        else setScope(d.b, d.c, d.v);
+      }));
+      const q = root.querySelector("[data-q]");
+      if (q) q.addEventListener("input", () => { S.q = q.value; const pos = q.selectionStart; render(); const nq = document.querySelector("[data-q]"); nq.focus(); nq.setSelectionRange(pos, pos); });
+    }
+
+    document.querySelectorAll("#seg button").forEach((b) => b.addEventListener("click", () => {
+      document.querySelectorAll("#seg button").forEach((x) => x.classList.toggle("on", x === b));
+      S.layout = b.dataset.layout; render();
+    }));
+    render();
+  })();
+  </script>
+</body>
+</html>

@@ -11,30 +11,103 @@
 
   // Turn the compact JSON (columns + rows as lists) into objects.
   // dateColumn: the column the date filter uses ("date" for sales, "po_date" for supply).
+  // Columns listed in data.lists are stored as numbers pointing into those lists.
   function toRecords(data, dateColumn) {
     const cols = data.columns;
     const dc = dateColumn || "date";
+    const lists = data.lists || {};
+    const decode = cols.map(function (c) { return lists[c] || null; });
     return data.rows.map(function (r) {
       const o = {};
-      for (let i = 0; i < cols.length; i++) o[cols[i]] = r[i];
+      for (let i = 0; i < cols.length; i++) o[cols[i]] = decode[i] ? decode[i][r[i]] : r[i];
       o.date = o[dc];
       return o;
     });
   }
 
-  // filters: { platforms: [..] or null, cities: [..] or null, from: "YYYY-MM-DD" or null, to: ... }
-  // null means "no filter". An empty list means "nothing picked".
+  // ---------- sales store: sales rows + product list + listing + category size ----------
+  // Built once from the page files (docs/product-filter-plan.md). Every sales function below
+  // also accepts a plain list of rows, the old way, where listing and size sit on the rows.
+  const groupKey = function (brand, category) { return brand + "\u0001" + category; };
+  function makeSales(files) {
+    const products = toRecords(files.products);
+    const byProduct = new Map(products.map(function (p) { return [p.product, p]; }));
+    const rows = toRecords(files.sales);
+    rows.forEach(function (r) { const p = byProduct.get(r.product); r.category = p ? p.category : ""; r.group = p ? p.group : -1; });
+    const listing = files.listing ? toRecords(files.listing) : null;
+    if (listing) listing.forEach(function (r) { r.gkey = groupKey(r.brand, r.category); });
+    const groupProducts = new Map();
+    products.forEach(function (p) {
+      p.gkey = groupKey(p.brand, p.category);
+      if (!groupProducts.has(p.group)) groupProducts.set(p.group, []);
+      groupProducts.get(p.group).push(p);
+    });
+    return { rows: rows, products: products, byProduct: byProduct, groupProducts: groupProducts,
+      listing: listing, sizes: files.sizes ? toRecords(files.sizes) : null };
+  }
+  const storeOf = function (x) { return Array.isArray(x) ? { rows: x, listing: null, sizes: null } : x; };
+
+  // filters: { platforms: [..] or null, cities: [..] or null, products: [variant numbers] or null,
+  //            brands: [..] or null, categories: [..] or null (only used for listing),
+  //            from: "YYYY-MM-DD" or null, to: ... }
+  // null means "no filter". An empty list means "nothing picked". Rows without a product
+  // (supply, listing, size) are not touched by the product filter.
   function applyFilters(records, filters) {
     const f = filters || {};
     const p = f.platforms ? new Set(f.platforms) : null;
     const c = f.cities ? new Set(f.cities) : null;
+    const v = f.products ? new Set(f.products) : null;
     return records.filter(function (r) {
       if (p && !p.has(r.platform)) return false;
       if (c && !c.has(r.city)) return false;
+      if (v && r.product !== undefined && !v.has(r.product)) return false;
       if (f.from && r.date < f.from) return false;
       if (f.to && r.date > f.to) return false;
       return true;
     });
+  }
+  const withoutProducts = function (filters) { return Object.assign({}, filters, { products: null, brands: undefined, categories: undefined }); };
+
+  // The rows behind a view: sales rows, listing rows (or null: use the sales rows' own
+  // listing, an estimate) and category size rows.
+  function parts(storeOrRows, filters) {
+    const s = storeOf(storeOrRows);
+    const f = filters || {};
+    const rows = applyFilters(s.rows, f);
+    let listing = null, estimate = false;
+    if (s.listing) {
+      if (!f.products) {
+        listing = applyFilters(s.listing, f);
+      } else {
+        // Whole brand x category groups picked: the exact Excel rule over listing.json.
+        // Single variants picked inside a group: listing of the selling rows (estimate).
+        const picked = new Set(f.products);
+        const plats = f.platforms ? new Set(f.platforms) : null;
+        const groups = new Set(), keys = new Set();
+        f.products.forEach(function (n) { const p = s.byProduct.get(n); if (p) { groups.add(p.group); keys.add(p.gkey); } });
+        groups.forEach(function (g) {
+          const all = s.groupProducts.get(g).filter(function (p) { return !plats || plats.has(p.platform); });
+          if (!all.every(function (p) { return picked.has(p.product); })) estimate = true;
+        });
+        // f.brands / f.categories (null = not narrowed) say which brands and categories are picked,
+        // so a whole brand also counts its categories that never sold, as the Excel rule does.
+        if (!estimate) {
+          const scoped = f.brands !== undefined || f.categories !== undefined;
+          const b = f.brands ? new Set(f.brands) : null, c = f.categories ? new Set(f.categories) : null;
+          listing = applyFilters(s.listing, withoutProducts(f)).filter(function (r) {
+            return scoped ? (!b || b.has(r.brand)) && (!c || c.has(r.category)) : keys.has(r.gkey);
+          });
+        }
+      }
+    }
+    let sizes = null;
+    if (s.sizes) {
+      // Category size only where the picked products sold (same platform, city, date, category).
+      const sold = new Set();
+      rows.forEach(function (r) { if (r.units > 0) sold.add(r.date + "|" + r.platform + "|" + r.city + "|" + r.category); });
+      sizes = applyFilters(s.sizes, withoutProducts(f)).filter(function (r) { return sold.has(r.date + "|" + r.platform + "|" + r.city + "|" + r.category); });
+    }
+    return { rows: rows, listing: listing, sizes: sizes, listingEstimate: estimate };
   }
 
   function totals(records) {
@@ -48,7 +121,7 @@
       t.net_sales += r.net_sales;
       t.units += r.units;
       t.units_without_discount += r.units_without_discount;
-      t.category_size_sp += r.category_size_sp;
+      t.category_size_sp += r.category_size_sp || 0;
       t.osa_x_units += r.osa_x_units || 0;
       t.osa_units += r.osa_units || 0;
       t.listing_sum += r.listing_sum || 0;
@@ -57,6 +130,33 @@
     });
     t.cities_where_sold = cities.size;
     return t;
+  }
+
+  // Totals for a view, with listing and category size from their own files when there are any.
+  function totalsOf(pt) {
+    const t = totals(pt.rows);
+    if (pt.listing) {
+      t.listing_sum = 0; t.listing_count = 0;
+      pt.listing.forEach(function (r) { t.listing_sum += r.listing_sum; t.listing_count += r.listing_count; });
+    }
+    if (pt.sizes) {
+      t.category_size_sp = 0;
+      pt.sizes.forEach(function (r) { t.category_size_sp += r.category_size_sp; });
+    }
+    t.listing_estimate = pt.listingEstimate;
+    return t;
+  }
+
+  // Totals per platform or per city in one pass over each list.
+  function groupedTotals(pt, key) {
+    const split = function (list) { return list ? groupBy(list, key) : null; };
+    const rows = split(pt.rows), listing = split(pt.listing), sizes = split(pt.sizes);
+    const out = new Map();
+    rows.forEach(function (r, k) {
+      out.set(k, totalsOf({ rows: r, listing: listing ? (listing.get(k) || []) : null,
+        sizes: sizes ? (sizes.get(k) || []) : null, listingEstimate: pt.listingEstimate }));
+    });
+    return out;
   }
 
   function metricsFromTotals(t) {
@@ -76,6 +176,8 @@
       units_without_discount_pct: ratio(t.units_without_discount, t.units, 100),
       // Out-of-stock rate: 100% minus weighted OSA (one day of data: share of shelf time, not days).
       out_of_stock_pct: t.osa_units ? 100 - t.osa_x_units / t.osa_units : null,
+      // True when single variants are picked: listing then covers only the rows that sold.
+      ds_listing_estimate: !!t.listing_estimate,
     };
   }
 
@@ -133,11 +235,10 @@
   }
 
   // Top line for the filters. Share of HUFT units = units in the filter over all
-  // HUFT units on the same platforms and dates, across all cities.
+  // HUFT units on the same platforms and dates, across all cities and all products.
   function topLine(records, filters) {
-    const picked = applyFilters(records, filters);
-    const m = metricsFromTotals(totals(picked));
-    const base = totals(applyFilters(records, Object.assign({}, filters, { cities: null })));
+    const m = metricsFromTotals(totalsOf(parts(records, filters)));
+    const base = totals(applyFilters(storeOf(records).rows, Object.assign({}, filters, { cities: null, products: null })));
     m.share_of_units_pct = ratio(m.units_sold, base.units, 100);
     return m;
   }
@@ -153,11 +254,11 @@
 
   // One row per platform in the filter, plus share of units across the picked platforms.
   function platformTable(records, filters) {
-    const picked = applyFilters(records, filters);
-    const all = totals(picked);
+    const pt = parts(records, filters);
+    const all = totals(pt.rows);
     const out = [];
-    groupBy(picked, "platform").forEach(function (rows, platform) {
-      const m = metricsFromTotals(totals(rows));
+    groupedTotals(pt, "platform").forEach(function (t, platform) {
+      const m = metricsFromTotals(t);
       m.platform = platform;
       m.share_of_units_pct = ratio(m.units_sold, all.units, 100);
       out.push(m);
@@ -168,12 +269,13 @@
 
   // One row per city that sold, sorted by net sales, with each city's share of net sales.
   function cityTable(records, filters) {
-    const picked = applyFilters(records, filters);
-    const all = totals(picked);
+    const pt = parts(records, filters);
+    const all = totals(pt.rows);
+    const byCity = groupBy(pt.rows, "city");
     const out = [];
-    groupBy(picked, "city").forEach(function (rows, city) {
-      const t = totals(rows);
+    groupedTotals(pt, "city").forEach(function (t, city) {
       if (t.units <= 0) return;
+      const rows = byCity.get(city);
       const m = metricsFromTotals(t);
       m.city = city;
       m.platforms = Array.from(new Set(rows.filter(function (r) { return r.units > 0; }).map(function (r) { return r.platform; }))).sort();
@@ -186,6 +288,7 @@
 
   global.HUFTMetrics = {
     toRecords: toRecords,
+    makeSales: makeSales,
     applyFilters: applyFilters,
     totals: totals,
     metricsFromTotals: metricsFromTotals,

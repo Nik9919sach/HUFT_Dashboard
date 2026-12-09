@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Product filter · HUFT dashboard mock-up</title>
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    /* Mock-up only. The page uses the dashboard's own filter card and dropdowns; only the product row is new. */
+    .fake-select { border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px; height: 40px; display: flex; align-items: center; font-size: 14px; background: var(--white); white-space: nowrap; }
+    .row-title { flex: 0 0 100%; margin: 4px 0 -4px; padding-top: 12px; border-top: 1px dashed var(--line); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); display: flex; align-items: center; gap: 8px; }
+    .row-title .new { font-size: 10px; letter-spacing: 0; text-transform: none; color: var(--white); background: var(--orange); border-radius: 4px; padding: 1px 6px; }
+    .field-multi.product { flex: 0 1 280px; }
+    .multi-option .cat-icon { width: 17px; height: 17px; color: var(--mark); flex: none; }
+    .multi-option .plogo-sm { width: 16px; height: 16px; border-radius: 4px; flex: none; }
+    .multi-option .opt-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .multi-option .opt-note { color: var(--text-3); font-size: 12px; white-space: nowrap; }
+    .info-line { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
+    .info-line[hidden] { display: none; }
+    .info-line svg { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--mark); }
+    .info-line b { font-weight: 500; color: var(--ink); }
+    .mock-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .mock-table th { text-align: right; font-weight: 500; color: var(--text-2); font-size: 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    .mock-table td { text-align: right; padding: 9px 12px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .mock-table th:first-child, .mock-table td:first-child { text-align: left; }
+    .plogo-sm { width: 16px; height: 16px; border-radius: 4px; vertical-align: -3px; margin-right: 8px; }
+    .sbar { display: block; width: 140px; height: 8px; background: var(--line); border-radius: 4px; position: relative; margin-left: auto; }
+    .sbar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--mark); border-radius: 4px; }
+    .card-value.small { font-size: 22px; }
+    .supply-note { display: flex; gap: 8px; align-items: center; background: var(--white); border-left: 3px solid var(--orange); border-radius: 6px; padding: 10px 14px; font-size: 13px; color: var(--text-2); }
+    .supply-note[hidden] { display: none; }
+    .stub { background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; font-size: 13px; color: var(--text-3); margin-top: 12px; }
+    .none-box { background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 28px; text-align: center; color: var(--text-2); margin-top: 24px; }
+    .mock-banner { background: var(--orange-tint); color: var(--mark); font-size: 12px; text-align: center; padding: 6px 12px; }
+  </style>
+</head>
+<body>
+  <div class="mock-banner">Mock-up with real 1 Oct 2026 numbers. Only the Product row and the sentence under the filters are new. Everything else is how the dashboard works today.</div>
+  <header class="hero">
+    <div class="hero-inner">
+      <div class="brand">
+        <img class="brand-logo" src="../img/huft.svg" alt="HUFT">
+        <div>
+          <p class="eyebrow">Heads Up For Tails</p>
+          <h1>Quick commerce dashboard</h1>
+          <p class="hero-sub">HUFT sales, availability and supply on Blinkit, Zepto and Instamart</p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="filter-card" aria-label="Filters">
+      <div class="filter-grid">
+        <div class="field field-date"><span class="field-label">Date range</span><span class="fake-select">1 Oct 2026</span></div>
+        <div class="field field-chips"><span class="field-label">Platform</span><div class="chips" id="plat"></div></div>
+        <div class="field field-multi"><span class="field-label">Region</span><span class="fake-select">All regions</span></div>
+        <div class="field field-multi"><span class="field-label">State</span><span class="fake-select">All states</span></div>
+        <div class="field field-multi"><span class="field-label">City</span><span class="fake-select">All cities</span></div>
+
+        <div class="row-title">Product <span class="new">new</span></div>
+        <div class="field field-multi product">
+          <span class="field-label">Brand</span>
+          <details class="multi" id="brand-filter">
+            <summary><span class="multi-label">All brands</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search brand" aria-label="Search brand">
+              <div class="multi-actions"><button type="button" data-action="all">Select all</button><button type="button" data-action="none">Clear</button></div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+        <div class="field field-multi product">
+          <span class="field-label">Category</span>
+          <details class="multi" id="cat-filter">
+            <summary><span class="multi-label">All categories</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search category" aria-label="Search category">
+              <div class="multi-actions"><button type="button" data-action="all">Select all</button><button type="button" data-action="none">Clear</button></div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+        <div class="field field-multi product">
+          <span class="field-label">Variant</span>
+          <details class="multi" id="var-filter">
+            <summary><span class="multi-label">All variants</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search variant or pack size" aria-label="Search variant">
+              <div class="multi-actions"><button type="button" data-action="all">Select all</button><button type="button" data-action="none">Clear</button></div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+        <button type="button" class="reset" id="reset">Reset</button>
+      </div>
+      <div class="filter-summary" id="filter-summary" aria-live="polite"></div>
+      <div class="info-line" id="info" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+        <span id="info-text"></span>
+      </div>
+    </section>
+
+    <div id="page"></div>
+  </main>
+
+  <script src="drill-data.js"></script>
+  <script src="../category-icons.js"></script>
+  <script>
+  (function () {
+    "use strict";
+    const D = window.DRILL, I = window.HUFT_ICONS;
+    const C = Object.fromEntries(D.cols.map((c, i) => [c, i]));
+    const PLATFORMS = ["Blinkit", "Zepto", "Instamart"];
+    const LOGO = { Blinkit: "../img/blinkit.png", Zepto: "../img/zepto.png", Instamart: "../img/instamart.png" };
+    const $ = (id) => document.getElementById(id);
+    const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+    const num = (n) => Math.round(n).toLocaleString("en-IN");
+    const pct = (n) => (n == null || !isFinite(n) ? "–" : n.toFixed(1) + "%");
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+    // One object per variant (a variant is one platform's listing of a product).
+    const V = D.rows.map((r, i) => ({
+      i: String(i), brand: r[C.brand], cat: r[C.category], plat: r[C.platform], name: r[C.variant], size: r[C.size],
+      gmv: r[C.gmv], ns: r[C.ns], u: r[C.u], osaW: r[C.osaW], osaU: r[C.osaU], ud: r[C.ud], cities: r[C.cities],
+    }));
+    const byNs = (list, key) => {
+      const m = new Map();
+      list.forEach((v) => m.set(v[key], (m.get(v[key]) || 0) + v.ns));
+      return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    };
+
+    const S = { plats: new Set(PLATFORMS), brands: new Set(V.map((v) => v.brand)), cats: new Set(V.map((v) => v.cat)), vars: new Set(V.map((v) => v.i)) };
+    const livePlat = () => V.filter((v) => S.plats.has(v.plat));
+    // Each list only offers what the lists above it still allow, like Region, State and City today.
+    const brandOpts = () => byNs(livePlat(), "brand");
+    const catOpts = () => byNs(livePlat().filter((v) => S.brands.has(v.brand)), "cat");
+    const varList = () => livePlat().filter((v) => S.brands.has(v.brand) && S.cats.has(v.cat)).sort((a, b) => b.ns - a.ns);
+    const picked = () => varList().filter((v) => S.vars.has(v.i));
+
+    function agg(rows) {
+      const a = { gmv: 0, ns: 0, u: 0, osaW: 0, osaU: 0, ud: 0, cities: new Set() };
+      rows.forEach((r) => { a.gmv += r.gmv; a.ns += r.ns; a.u += r.u; a.osaW += r.osaW; a.osaU += r.osaU; a.ud += r.ud; r.cities.forEach((c) => a.cities.add(c)); });
+      a.disc = a.gmv ? 100 * (1 - a.ns / a.gmv) : null;        // from totals, never averaged
+      a.asp = a.u ? a.ns / a.u : null;
+      a.city = a.cities.size;
+      a.atq = a.city ? a.u / a.city : null;
+      a.ndPct = a.u ? 100 * a.ud / a.u : null;
+      a.osa = a.osaU ? a.osaW / a.osaU : null;
+      return a;
+    }
+
+    // ---------- the three dropdowns (same markup and behaviour as State and City) ----------
+    function buildMulti(rootId, getOptions, set, noun) {
+      const root = $(rootId), box = root.querySelector(".multi-options"), label = root.querySelector(".multi-label"), search = root.querySelector(".multi-search");
+      function refresh() {
+        const opts = getOptions(), q = search.value.trim().toLowerCase(), keep = box.scrollTop;   // keep the scroll place on long lists
+        box.innerHTML = opts.length ? opts.map((o) =>
+          '<label class="multi-option"' + (q && !o.text.toLowerCase().includes(q) ? " hidden" : "") + '><input type="checkbox" value="' + esc(o.v) + '"' + (set.has(o.v) ? " checked" : "") + "> " + o.html + "</label>").join("")
+          : '<p class="multi-none">Nothing in the picks above</p>';
+        const on = opts.filter((o) => set.has(o.v));
+        label.textContent = on.length === opts.length ? "All " + noun : on.length === 0 ? "None picked" : on.length <= 1 ? on[0].text : on.length + " " + noun;
+        root.classList.toggle("narrowed", on.length !== opts.length);
+        box.scrollTop = keep;
+      }
+      box.addEventListener("change", (e) => { if (e.target.checked) set.add(e.target.value); else set.delete(e.target.value); render(); });
+      root.querySelectorAll(".multi-actions button").forEach((b) => b.addEventListener("click", () => {
+        box.querySelectorAll(".multi-option:not([hidden]) input").forEach((cb) => { if (b.dataset.action === "all") set.add(cb.value); else set.delete(cb.value); });
+        render();
+      }));
+      search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); box.querySelectorAll(".multi-option").forEach((r) => { r.hidden = q !== "" && !r.textContent.toLowerCase().includes(q); }); });
+      return refresh;
+    }
+    const refreshBrand = buildMulti("brand-filter", () => brandOpts().map(([b, ns]) => ({ v: b, text: b, html: '<span class="opt-name">' + esc(b) + '</span><span class="opt-note">' + inr(ns) + "</span>" })), S.brands, "brands");
+    const refreshCat = buildMulti("cat-filter", () => catOpts().map(([c, ns]) => ({ v: c, text: c, html: I.categoryIcon(c) + '<span class="opt-name">' + esc(c) + '</span><span class="opt-note">' + inr(ns) + "</span>" })), S.cats, "categories");
+    const refreshVar = buildMulti("var-filter", () => varList().map((v) => ({ v: v.i, text: v.name + " " + v.size, html: '<img class="plogo-sm" src="' + LOGO[v.plat] + '" alt="' + v.plat + '" style="margin:0"><span class="opt-name">' + esc(v.name) + '</span><span class="opt-note">' + esc(v.size) + "</span>" })), S.vars, "variants");
+    document.addEventListener("click", (e) => { document.querySelectorAll("details.multi[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+
+    // ---------- the "Showing" line and the one sentence ----------
+    function plain(list) { return list.length <= 1 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]; }
+    function sentence() {
+      const bo = brandOpts().map((x) => x[0]), co = catOpts().map((x) => x[0]), vo = varList();
+      const b = bo.filter((x) => S.brands.has(x)), c = co.filter((x) => S.cats.has(x)), v = vo.filter((x) => S.vars.has(x.i));
+      const pieces = [];
+      if (b.length !== bo.length && b.length) pieces.push(b.length <= 3 ? (b.length === 1 ? "brand " : "brands ") + plain(b) : b.length + " brands");
+      if (c.length !== co.length && c.length) pieces.push(c.length <= 3 ? (c.length === 1 ? "category " : "categories ") + plain(c) : c.length + " categories");
+      if (v.length !== vo.length && v.length) pieces.push(v.length === 1 ? "variant " + v[0].name + " " + v[0].size : v.length + " variants");   // variants only when picked
+      return pieces.length ? "Showing data for " + plain(pieces) + "." : "";
+    }
+    function renderSummary() {
+      const chips = [S.plats.size === 3 ? "All platforms" : [...S.plats].join(", ") || "No platform", "All regions", "1 Oct 2026"];
+      $("filter-summary").innerHTML = '<span class="summary-label">Showing</span>' + chips.map((x) => '<span class="summary-chip">' + esc(x) + "</span>").join("") +
+        '<span class="summary-note">270 of 270 cities in scope</span>';
+      const t = sentence();
+      $("info").hidden = !t;
+      $("info-text").innerHTML = t ? "<b>" + esc(t) + "</b>" : "";
+    }
+
+    // ---------- the page (same sections as today, recalculated) ----------
+    function cardHtml(label, value, hint, est) {
+      return '<div class="card"><div class="card-top"><span class="card-label">' + label + (est ? ' <span class="tag">estimate</span>' : "") + '</span></div><div class="card-value' + (value.length > 11 ? " small" : "") + '">' + value + '</div><div class="card-hint">' + hint + "</div></div>";
+    }
+    function renderPage() {
+      const p = picked(), page = $("page");
+      if (!S.plats.size || !p.length) { page.innerHTML = '<p class="empty" style="margin-top:24px">Pick at least one platform and one product to see numbers.</p>'; return; }
+      const a = agg(p), whole = agg(livePlat());
+      const narrowed = !$("info").hidden;
+      const cards = [
+        ["GMV at MRP", inr(a.gmv), "Value at full price"],
+        ["Net sales", inr(a.ns), narrowed ? (100 * a.ns / whole.ns).toFixed(1) + "% of HUFT net sales" : "What customers paid"],
+        ["Discount", pct(a.disc), "1 minus net sales over GMV"],
+        ["Units sold", num(a.u), "Units"],
+        ["Units sold without discount", pct(a.ndPct), "Share of units sold at full price", true],
+        ["ASP", a.asp ? inr(a.asp) : "–", "Net sales per unit"],
+        ["Cities where sold", num(a.city), "A city on two platforms counts once"],
+        ["Average transaction quantity", a.atq ? a.atq.toFixed(1) : "–", "Units per selling city", true],
+      ];
+      const avail = [["Out-of-stock rate", pct(a.osa == null ? null : 100 - a.osa), "100% minus weighted OSA"], ["Weighted OSA", pct(a.osa), "Shelf availability, weighted by units sold"]];
+      const rows = PLATFORMS.filter((x) => S.plats.has(x)).map((pl) => ({ pl, a: agg(p.filter((v) => v.plat === pl)) })).filter((r) => r.a.u > 0);
+      const plHtml = rows.map((r) => '<tr><td><img class="plogo-sm" src="' + LOGO[r.pl] + '" alt="">' + r.pl + "</td><td>" + inr(r.a.ns) + "</td><td>" + inr(r.a.gmv) + "</td><td>" + pct(r.a.disc) + "</td><td>" + num(r.a.u) + "</td><td>" + (r.a.asp ? inr(r.a.asp) : "–") + "</td><td>" + num(r.a.city) + '</td><td><span class="sbar"><i style="width:' + Math.max(1, 100 * r.a.ns / a.ns).toFixed(1) + '%"></i></span></td></tr>').join("");
+      page.innerHTML =
+        '<section class="band"><div class="band-head"><h2>Top line</h2></div><div class="cards">' + cards.map((c) => cardHtml(c[0], c[1], c[2], c[3])).join("") + "</div></section>" +
+        '<section class="band"><div class="band-head"><h2>Availability</h2></div><div class="cards cards-3" style="grid-template-columns:repeat(2,minmax(0,1fr));max-width:700px">' + avail.map((c) => cardHtml(c[0], c[1], c[2])).join("") + "</div></section>" +
+        '<section class="band"><div class="band-head"><h2>By platform</h2></div><div class="panel table-wrap"><table class="mock-table"><thead><tr><th>Platform</th><th>Net sales</th><th>GMV at MRP</th><th>Discount</th><th>Units sold</th><th>ASP</th><th>Cities</th><th>Share of net sales</th></tr></thead><tbody>' + plHtml + "</tbody></table></div></section>" +
+        '<section class="band"><div class="band-head"><h2>Supply flow, PO to GRN</h2></div>' +
+          '<div class="supply-note"' + (narrowed ? "" : " hidden") + '>Supply is for all products. The PO and GRN files do not say which brand or category a product belongs to, so the product filter does not apply here.</div>' +
+          '<div class="stub">Supply cards unchanged. Detail tabs, charts and city table also unchanged, and they recalculate for the product filter.</div></section>';
+    }
+
+    // ---------- platform chips and reset ----------
+    function renderPlatforms() {
+      $("plat").innerHTML = PLATFORMS.map((p) => '<button type="button" class="chip' + (S.plats.has(p) ? " on" : "") + '" data-plat="' + p + '">' + p + "</button>").join("");
+      $("plat").querySelectorAll("[data-plat]").forEach((b) => b.addEventListener("click", () => { const p = b.dataset.plat; if (S.plats.has(p)) S.plats.delete(p); else S.plats.add(p); render(); }));
+    }
+    $("reset").addEventListener("click", () => { PLATFORMS.forEach((p) => S.plats.add(p)); V.forEach((v) => { S.brands.add(v.brand); S.cats.add(v.cat); S.vars.add(v.i); }); render(); });
+
+    function render() { renderPlatforms(); refreshBrand(); refreshCat(); refreshVar(); renderSummary(); renderPage(); }
+    render();
+  })();
+  </script>
+</body>
+</html>

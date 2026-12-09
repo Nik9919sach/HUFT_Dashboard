@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>HUFT quick commerce dashboard</title>
+  <meta name="claude:search" content="A quick commerce sales dashboard with filters for date, platform, region, state, city, brand, category and variant. Metric cards, charts and city tables update as filters change. Dark header, white filter card with chips and dropdowns, orange accents.">
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-01d">
+  <link rel="stylesheet" href="styles.css?v=2026-12-09a">
 </head>
 <body>
   <header class="hero">
@@ -85,11 +86,63 @@
         </div>
 
         <button type="button" class="reset" id="reset">Reset</button>
+
+        <!-- Product filter: brand > category > variant (docs/product-filter-plan.md) -->
+        <div class="field-break" role="presentation"><span class="field-label">Product</span> <span class="tag tag-new">New</span></div>
+
+        <div class="field field-multi">
+          <span class="field-label">Brand</span>
+          <details class="multi" id="brand-filter">
+            <summary><span class="multi-label">All brands</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search brand" aria-label="Search brand">
+              <div class="multi-actions">
+                <button type="button" data-action="all">Select all</button>
+                <button type="button" data-action="none">Clear</button>
+              </div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+
+        <div class="field field-multi">
+          <span class="field-label">Category</span>
+          <details class="multi" id="category-filter">
+            <summary><span class="multi-label">All categories</span></summary>
+            <div class="multi-panel">
+              <input type="search" class="multi-search" placeholder="Search category" aria-label="Search category">
+              <div class="multi-actions">
+                <button type="button" data-action="all">Select all</button>
+                <button type="button" data-action="none">Clear</button>
+              </div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
+
+        <div class="field field-multi">
+          <span class="field-label">Variant</span>
+          <details class="multi" id="variant-filter">
+            <summary><span class="multi-label">All variants</span></summary>
+            <div class="multi-panel multi-panel-wide">
+              <input type="search" class="multi-search" placeholder="Search variant, pack size or platform" aria-label="Search variant">
+              <div class="multi-actions">
+                <button type="button" data-action="all">Select all</button>
+                <button type="button" data-action="none">Clear</button>
+              </div>
+              <div class="multi-options"></div>
+            </div>
+          </details>
+        </div>
       </div>
       <div class="filter-summary" id="filter-summary" aria-live="polite"></div>
+      <p class="product-info" id="product-info" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></svg>
+        <span id="product-info-text"></span>
+      </p>
     </section>
 
-    <p class="empty" id="empty" hidden>Pick at least one platform and one location to see numbers.</p>
+    <p class="empty" id="empty" hidden>Pick at least one platform, one location and one product to see numbers.</p>
 
     <!-- ================= Summary: three card rows ================= -->
 
@@ -118,6 +171,7 @@
         <span class="count" id="supply-range"></span>
         <a class="band-link" href="#detail" data-go="supply">Supply detail ↓</a>
       </div>
+      <p class="supply-note" id="supply-product-note" hidden>Supply shows all products. The PO and GRN files don't say which brand or category a product belongs to, so the Brand, Category and Variant filters don't apply here.</p>
       <div class="coming" id="supply-coming" hidden>
         <img class="coming-logo" src="img/blinkit.png" alt="">
         <div>
@@ -315,9 +369,10 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="metrics.js?v=2026-12-01d"></script>
-  <script src="insights.js?v=2026-12-01d"></script>
-  <script src="calendar.js?v=2026-12-01d"></script>
-  <script src="app.js?v=2026-12-01d"></script>
+  <script src="metrics.js?v=2026-12-09a"></script>
+  <script src="insights.js?v=2026-12-09a"></script>
+  <script src="calendar.js?v=2026-12-09a"></script>
+  <script src="category-icons.js?v=2026-12-09a"></script>
+  <script src="app.js?v=2026-12-09a"></script>
 </body>
 </html>

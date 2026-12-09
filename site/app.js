@@ -15,7 +15,9 @@
     records: [], supply: [], supplyPlatforms: [],
     salesDates: [], supplyDates: [], dates: [],
     platforms: [], geo: {}, allCities: [], allStates: [], allRegions: [],
-    picked: { platforms: new Set(), regions: new Set(), states: new Set(), cities: new Set(), from: null, to: null },
+    picked: { platforms: new Set(), regions: new Set(), states: new Set(), cities: new Set(), from: null, to: null,
+      brands: new Set(), categories: new Set(), variants: new Set() },
+    products: [],       // variant list (products.json), biggest net sales first
     showAllCities: false,
     shown: {},          // last value shown per card, for the count-up
     view: null,         // everything the last render worked out (used by pop-ups)
@@ -78,15 +80,52 @@
     const p = state.picked;
     return state.allCities.filter((c) => p.regions.has(regionOf(c)) && p.states.has(stateOf(c)) && p.cities.has(c));
   }
+  // ---------- product helpers (brand > category > variant) ----------
+  // Each list offers only what the lists above it allow, like Region > State > City.
+  // Variant ticks are kept as text (checkbox values); the filter turns them into numbers.
+  const uniq = (list) => Array.from(new Set(list));
+  const liveProducts = () => state.products.filter((x) => state.picked.platforms.has(x.platform));
+  const visibleBrands = () => uniq(liveProducts().map((x) => x.brand));
+  const visibleCategories = () => uniq(liveProducts().filter((x) => state.picked.brands.has(x.brand)).map((x) => x.category));
+  const visibleVariants = () => liveProducts().filter((x) => state.picked.brands.has(x.brand) && state.picked.categories.has(x.category));
+  const pickedVariants = () => visibleVariants().filter((x) => state.picked.variants.has(String(x.product)));
+
+  function productFilter() {
+    const live = liveProducts(), eff = pickedVariants();
+    if (eff.length === live.length) return { products: null };     // everything ticked: no product filter
+    const p = state.picked;
+    const vb = visibleBrands(), vc = visibleCategories();
+    return {
+      products: eff.map((x) => x.product),
+      brands: vb.every((b) => p.brands.has(b)) ? null : vb.filter((b) => p.brands.has(b)),
+      categories: vc.every((c) => p.categories.has(c)) ? null : vc.filter((c) => p.categories.has(c)),
+    };
+  }
+
+  // Plain words for what the product filter shows. Names only for what is narrowed; variants
+  // only when variants are picked. More than 3 names become a count.
+  function productPieces() {
+    const p = state.picked;
+    const vb = visibleBrands(), vc = visibleCategories(), vv = visibleVariants();
+    const b = vb.filter((x) => p.brands.has(x)), c = vc.filter((x) => p.categories.has(x)), v = vv.filter((x) => p.variants.has(String(x.product)));
+    const pieces = [];
+    const names = (list, one, many) => (list.length > 3 ? list.length + " " + many : (list.length === 1 ? one : many) + " " + andList(list));
+    if (b.length && b.length !== vb.length) pieces.push(names(b, "brand", "brands"));
+    if (c.length && c.length !== vc.length) pieces.push(names(c, "category", "categories"));
+    if (v.length && v.length !== vv.length) pieces.push(v.length === 1 ? "variant " + v[0].variant + " " + v[0].size : v.length + " variants");
+    return pieces;
+  }
+  const andList = (list) => (list.length <= 1 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]);
+
   function currentFilters() {
     const eff = effectiveCities();
     const p = state.picked;
-    return {
+    return Object.assign({
       platforms: PLATFORM_ORDER.filter((x) => p.platforms.has(x)),
       cities: eff.length === state.allCities.length ? null : eff,
       from: p.from,
       to: p.to,
-    };
+    }, productFilter());
   }
   const withCities = (filters, cities) => Object.assign({}, filters, {
     cities: filters.cities ? cities.filter((c) => filters.cities.includes(c)) : cities,
@@ -108,8 +147,8 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       const v = state.view;
-      if (!v || v.nothing) { toast("Nothing picked. Pick a platform and a location.", "warn"); return; }
-      toast("Showing " + v.summaryParts.slice(0, -1).join(" · ") + " · " + money(v.top.net_sales) + " net sales");
+      if (!v || v.nothing) { toast("Nothing picked. Pick a platform, a location and a product.", "warn"); return; }
+      toast("Showing " + v.summaryParts.slice(0, -1).concat(v.productPieces).join(" · ") + " · " + money(v.top.net_sales) + " net sales");
     }, 350);
   }
 
@@ -142,6 +181,10 @@
       state.platforms.map((x) =>
         '<button type="button" class="chip chip-logo' + (p.has(x) ? " on" : "") + '" data-v="' + x + '" aria-pressed="' + p.has(x) + '">' +
         logo(x, "chip-img") + x + "</button>").join("");
+    refreshProductLists();   // the product lists only offer variants on the picked platforms
+  }
+  function refreshProductLists() {
+    if (brandMulti) { brandMulti.refresh(); categoryMulti.refresh(); variantMulti.refresh(); }
   }
 
   function renderRegionChips() {
@@ -211,26 +254,30 @@
   }
 
   // Searchable multi-select whose options depend on the levels above.
-  function buildMulti(rootId, getOptions, pickedSet, noun, onToggle) {
+  // Options are text, or { v: value, label: short name, html: what the row shows, search: text to match }.
+  function buildMulti(rootId, getOptions, pickedSet, noun, onToggle, noneText) {
     const root = document.getElementById(rootId);
     const box = root.querySelector(".multi-options");
     const label = root.querySelector(".multi-label");
     const search = root.querySelector(".multi-search");
+    const norm = (x) => (typeof x === "string" ? { v: x, label: x, html: esc(x), search: x } : x);
 
     function refresh() {
-      const options = getOptions();
+      const options = getOptions().map(norm);
       const q = search.value.trim().toLowerCase();
+      const keep = box.scrollTop;
       box.innerHTML = options.length
-        ? options.map((v) =>
-            '<label class="multi-option"' + (q && !v.toLowerCase().includes(q) ? " hidden" : "") + ">" +
-            '<input type="checkbox" value="' + esc(v) + '"' + (pickedSet.has(v) ? " checked" : "") + "> " + esc(v) + "</label>").join("")
-        : '<p class="multi-none">Nothing in the picked regions</p>';
-      const on = options.filter((v) => pickedSet.has(v)).length;
-      if (on === options.length) label.textContent = "All " + noun;
-      else if (on === 0) label.textContent = "None picked";
-      else if (on <= 2) label.textContent = options.filter((v) => pickedSet.has(v)).join(", ");
-      else label.textContent = on + " " + noun;
-      root.classList.toggle("narrowed", on !== options.length);
+        ? options.map((o) =>
+            '<label class="multi-option" data-s="' + esc(o.search.toLowerCase()) + '"' + (q && !o.search.toLowerCase().includes(q) ? " hidden" : "") + ">" +
+            '<input type="checkbox" value="' + esc(o.v) + '"' + (pickedSet.has(o.v) ? " checked" : "") + "> " + o.html + "</label>").join("")
+        : '<p class="multi-none">' + (noneText || "Nothing in the picked regions") + "</p>";
+      box.scrollTop = keep;
+      const on = options.filter((o) => pickedSet.has(o.v));
+      if (on.length === options.length) label.textContent = "All " + noun;
+      else if (on.length === 0) label.textContent = "None picked";
+      else if (on.length <= 2) label.textContent = on.map((o) => o.label).join(", ");
+      else label.textContent = on.length + " " + noun;
+      root.classList.toggle("narrowed", on.length !== options.length);
     }
     box.addEventListener("change", (e) => {
       const cb = e.target;
@@ -255,11 +302,33 @@
     });
     search.addEventListener("input", () => {
       const q = search.value.trim().toLowerCase();
-      box.querySelectorAll(".multi-option").forEach((r) => { r.hidden = q !== "" && !r.textContent.toLowerCase().includes(q); });
+      box.querySelectorAll(".multi-option").forEach((r) => { r.hidden = q !== "" && !r.dataset.s.includes(q); });
     });
     return { refresh, clearSearch: () => { search.value = ""; } };
   }
-  let stateMulti, cityMulti;
+  let stateMulti, cityMulti, brandMulti, categoryMulti, variantMulti;
+
+  // Ticking a brand brings back its categories and variants; ticking a category brings back
+  // its variants (the same way ticking a state brings back its cities).
+  function buildProductMultis() {
+    const p = state.picked;
+    const I = window.HUFT_ICONS;
+    brandMulti = buildMulti("brand-filter", visibleBrands, p.brands, "brands", (b, on) => {
+      if (on) liveProducts().filter((x) => x.brand === b).forEach((x) => { p.categories.add(x.category); p.variants.add(String(x.product)); });
+      categoryMulti.refresh(); variantMulti.refresh();
+    }, "No brands on the picked platforms");
+    categoryMulti = buildMulti("category-filter", () => visibleCategories().map((c) => ({
+      v: c, label: c, search: c, html: (I ? I.categoryIcon(c) : "") + '<span class="opt-name">' + esc(c) + "</span>",
+    })), p.categories, "categories", (c, on) => {
+      if (on) liveProducts().filter((x) => x.category === c && p.brands.has(x.brand)).forEach((x) => p.variants.add(String(x.product)));
+      variantMulti.refresh();
+    }, "No categories in the picked brands");
+    variantMulti = buildMulti("variant-filter", () => visibleVariants().map((x) => ({
+      v: String(x.product), label: x.variant + " " + x.size, search: x.variant + " " + x.size + " " + x.platform + " " + x.category,
+      html: logo(x.platform, "opt-logo") + '<span class="opt-name">' + esc(x.variant) + '</span><span class="opt-note">' + esc(x.size) + "</span>",
+    })), p.variants, "variants", null, "No variants in the picked brands and categories");
+    refreshProductLists();
+  }
 
   document.addEventListener("click", (e) => {
     document.querySelectorAll("details.multi[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
@@ -332,6 +401,12 @@
       about: "GRN date minus HUFT invoice date, averaged over lines with more than 0 days (as in the Excel)." },
   ];
   const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS);
+  // With single variants picked, listing covers only the rows where they sold: tag it as an estimate.
+  function cardDef(def, values) {
+    if (def.key !== "ds_listing_pct" || !values || !values.ds_listing_estimate) return def;
+    return Object.assign({}, def, { estimate: true,
+      about: def.about + " With single variants picked, it covers only the cities where those variants sold, so it is an estimate." });
+  }
   const UNIT_OF = { units_sold: "units sold", units_ordered: "units ordered", units_received: "units received", units_lost: "units lost",
     units_dispatched: "units dispatched", pos_raised: "POs", cities_where_sold: "cities", atq: "units per city", avg_days_dispatch_to_grn: "days" };
   const withUnit = (key, text) => (UNIT_OF[key] && text !== dash ? text + " " + UNIT_OF[key] : text);
@@ -416,7 +491,7 @@
 
   function regionTotals(filters) {
     const byRegion = new Map();
-    M.applyFilters(state.records, filters).forEach((r) => {
+    M.applyFilters(state.records.rows, filters).forEach((r) => {
       const g = regionOf(r.city);
       const t = byRegion.get(g) || { net: 0, units: 0, cities: new Set() };
       t.net += r.net_sales; t.units += r.units; if (r.units > 0) t.cities.add(r.city);
@@ -622,12 +697,16 @@
     parts.push(p.from === p.to ? niceDate(p.from) : niceDate(p.from) + " to " + niceDate(p.to));
     return parts;
   }
-  function renderSummary(filters, parts) {
+  function renderSummary(filters, parts, pieces) {
     const eff = effectiveCities().length;
     document.getElementById("filter-summary").innerHTML = '<span class="summary-label">Showing</span>' +
       parts.map((x) => '<span class="summary-chip">' + esc(x) + "</span>").join("") +
       '<span class="summary-note">' + eff + " of " + state.allCities.length + " cities in scope</span>";
-    document.getElementById("mini-summary").textContent = parts.join("  ·  ");
+    // One plain sentence for the product filter, only when it is narrowed.
+    const sentence = pieces.length ? "Showing data for " + andList(pieces) + "." : "";
+    document.getElementById("product-info").hidden = !sentence;
+    document.getElementById("product-info-text").textContent = sentence;
+    document.getElementById("mini-summary").textContent = parts.concat(pieces).join("  ·  ");
     const pill = document.getElementById("mode-pill");
     pill.innerHTML = filters.platforms.length > 1 ? "Comparing " + filters.platforms.map((x) => logo(x, "pill-logo")).join("") + filters.platforms.length + " platforms"
       : filters.platforms.length === 1 ? logo(filters.platforms[0], "pill-logo") + filters.platforms[0] + " only" : "";
@@ -636,7 +715,8 @@
   // ---------- render ----------
   function render() {
     const filters = currentFilters();
-    const nothing = filters.platforms.length === 0 || (filters.cities && filters.cities.length === 0);
+    const nothing = filters.platforms.length === 0 || (filters.cities && filters.cities.length === 0) ||
+      (filters.products && filters.products.length === 0);
     document.getElementById("empty").hidden = !nothing;
     const top = M.topLine(state.records, filters);
     const perPlatform = filters.platforms.map((p) => ({ platform: p, m: M.topLine(state.records, Object.assign({}, filters, { platforms: [p] })) }));
@@ -650,7 +730,8 @@
     const regions = regionTotals(filters);
     const cityRows = M.cityTable(state.records, filters);
     const parts = summaryParts(filters);
-    state.view = { filters, nothing, top, perPlatform, allSales, supplyPer, supplyTop, regions, cityRows, summaryParts: parts };
+    const pieces = productPieces();
+    state.view = { filters, nothing, top, perPlatform, allSales, supplyPer, supplyTop, regions, cityRows, summaryParts: parts, productPieces: pieces };
 
     // Platform mix: each platform's share of units sold. Headline = the leading platform's share;
     // with one platform picked, its share of HUFT units across all platforms.
@@ -672,10 +753,12 @@
     cards.innerHTML = SALES_CARDS.map((d) => cardHtml(d, top[d.key], compare, context, d.mixCard ? mixUnit : null)).join("");
     animateValues(cards, top);
     const avail = document.getElementById("availability-cards");
-    avail.innerHTML = AVAIL_CARDS.map((d) => cardHtml(d, top[d.key], compare, context)).join("");
+    avail.innerHTML = AVAIL_CARDS.map((d) => cardHtml(cardDef(d, top), top[d.key], compare, context)).join("");
     animateValues(avail, top);
+    // Supply can't follow the product filter: say so while it is narrowed.
+    document.getElementById("supply-product-note").hidden = !filters.products;
 
-    renderSummary(filters, parts);
+    renderSummary(filters, parts, pieces);
     renderInsights(nothing ? [] : window.HUFTInsights.build({
       fmt: FMT, platforms: perPlatform, allTop: allSales, cities: cityRows, regions,
       supply: covered.map((p) => ({ platform: p, m: supplyPer[p] })),
@@ -725,9 +808,10 @@
   };
 
   function openMetricDetail(key) {
-    const def = ALL_CARDS.find((d) => d.key === key);
-    if (!def) return;
     const v = state.view, f = v.filters;
+    const found = ALL_CARDS.find((d) => d.key === key);
+    if (!found) return;
+    const def = cardDef(found, v.top);
     const isSupply = !!def.supply;
     const plats = isSupply ? f.platforms.filter((p) => state.supplyPlatforms.includes(p)) : f.platforms;
     // Platform mix is a split of units sold: break it down as shares of units sold.
@@ -762,7 +846,7 @@
       (cityVals.length ? breakdownRows(cityVals, fmt, share, mk) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>");
     document.getElementById("detail-body").innerHTML =
       '<div class="detail-top">' +
-        '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.join(" · ")) + "</p>" +
+        '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.concat(isSupply ? [] : v.productPieces).join(" · ")) + "</p>" +
         '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
         '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
         '<p class="detail-about">' + def.about + "</p>" +
@@ -872,22 +956,37 @@
 
   // ---------- start ----------
   async function start() {
-    let data, supplyData, geoData;
+    const FILES = ["sales", "products", "listing", "sizes", "supply", "geo"];
+    let files;
     try {
       if (window.HUFT_DATA) {
         // Single-file version (dist/): the data is built into the page, no server needed.
-        ({ sales: data, supply: supplyData, geo: geoData } = window.HUFT_DATA);
+        files = window.HUFT_DATA;
       } else {
-        const res = await Promise.all(["sales", "supply", "geo"].map((n) => fetch("summaries/" + n + ".json", { cache: "no-store" })));
+        const res = await Promise.all(FILES.map((n) => fetch("summaries/" + n + ".json", { cache: "no-store" })));
         if (res.some((r) => !r.ok)) throw new Error("missing file");
-        [data, supplyData, geoData] = await Promise.all(res.map((r) => r.json()));
+        const loaded = await Promise.all(res.map((r) => r.json()));
+        files = {};
+        FILES.forEach((n, i) => { files[n] = loaded[i]; });
       }
+      if (FILES.some((n) => !files[n])) throw new Error("missing file");
     } catch (err) {
       document.querySelector("main").innerHTML =
         '<p class="empty">Couldn\'t load the data files in summaries/. Run <code>python -m pipeline.build</code> from the project root, then reload.</p>';
       return;
     }
-    state.records = M.toRecords(data);
+    const data = files.sales, supplyData = files.supply, geoData = files.geo;
+    state.records = M.makeSales(files);
+    // Variants, biggest net sales first; brands and categories follow the same order.
+    const ns = new Map();
+    state.records.rows.forEach((r) => ns.set(r.product, (ns.get(r.product) || 0) + r.net_sales));
+    const brandNs = new Map(), catNs = new Map();
+    state.records.products.forEach((x) => {
+      brandNs.set(x.brand, (brandNs.get(x.brand) || 0) + (ns.get(x.product) || 0));
+      catNs.set(x.category, (catNs.get(x.category) || 0) + (ns.get(x.product) || 0));
+    });
+    state.products = state.records.products.slice().sort((a, b) =>
+      brandNs.get(b.brand) - brandNs.get(a.brand) || catNs.get(b.category) - catNs.get(a.category) || (ns.get(b.product) || 0) - (ns.get(a.product) || 0));
     state.supply = M.toRecords(supplyData, "po_date");
     state.supplyPlatforms = supplyData.platforms;
     state.salesDates = data.dates;
@@ -895,7 +994,7 @@
     state.dates = Array.from(new Set(data.dates.concat(supplyData.dates))).sort();
     state.platforms = PLATFORM_ORDER.filter((p) => data.platforms.includes(p));
     state.geo = geoData.cities;
-    state.allCities = Array.from(new Set(data.cities.concat(supplyData.cities))).sort();
+    state.allCities = Array.from(new Set(data.cities.concat(files.listing.cities, supplyData.cities))).sort();
     state.allStates = Array.from(new Set(state.allCities.map(stateOf))).sort();
     state.allRegions = REGION_ORDER.filter((r) => state.allCities.some((c) => regionOf(c) === r));
 
@@ -905,6 +1004,7 @@
       state.allRegions.forEach((x) => p.regions.add(x));
       state.allStates.forEach((x) => p.states.add(x));
       state.allCities.forEach((x) => p.cities.add(x));
+      state.products.forEach((x) => { p.brands.add(x.brand); p.categories.add(x.category); p.variants.add(String(x.product)); });
       p.from = state.dates[0];
       p.to = state.dates[state.dates.length - 1];
     }
@@ -925,11 +1025,13 @@
     cityMulti = buildMulti("city-filter", visibleCities, p.cities, "cities");
     stateMulti.refresh();
     cityMulti.refresh();
+    buildProductMultis();
     wireClicks();
 
     document.getElementById("reset").addEventListener("click", () => {
       selectEverything();
       cal.set(p.from, p.to);
+      [brandMulti, categoryMulti, variantMulti].forEach((m) => m.clearSearch());
       renderPlatformChips();
       stateMulti.clearSearch(); cityMulti.clearSearch();
       refreshLocation();

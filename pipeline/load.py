@@ -60,6 +60,18 @@ def huft_product_keys(data_dir):
     return keys
 
 
+def load_huft_master(data_dir):
+    """HUFT's own products from the product master: platform, product ID, brand, title, pack size.
+    Used by the product filter. The category is not in the master; it comes from the offtake files."""
+    master = pd.read_csv(Path(data_dir) / PRODUCT_MASTER, dtype=str)
+    own = master["Own Brand SKU (has Item ID)"].str.strip().str.lower() == "yes"
+    out = master.loc[own, ["Platform", "Product ID", "Brand", "Product Title", "Grammage"]].rename(columns={
+        "Platform": "platform", "Product ID": "product_id", "Brand": "brand", "Product Title": "title", "Grammage": "size"})
+    out["brand"] = out["brand"].fillna("").str.strip()
+    out["size"] = out["size"].fillna("").str.strip()
+    return out.drop_duplicates(["platform", "product_id"]).reset_index(drop=True)
+
+
 def load_huft_offtake(data_dir):
     """HUFT rows only, with clean column names and numbers ready to add up."""
     offtake = load_all_offtake(data_dir)

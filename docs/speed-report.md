@@ -67,3 +67,16 @@ Anything under about 100 ms feels instant to a user. Up to 90 days the page stay
 - The real multi-day Gobble Cube files are still pending (open question 7 in CLAUDE.md). This test uses copies of 1 Oct, so it checks size and speed, not real-world variety.
 - Supply is not part of the stress test. Its file grows with the number of PO dates, not with sales rows, and is small today (16 KB for 47 days of POs).
 - Timings are from one laptop. A slower office machine may take up to twice as long, which still keeps everything up to 90 days under 100 ms.
+
+## 5. Product filter (added 9 Dec 2026)
+
+The Brand, Category and Variant filters need the sales file at variant level, plus two new files (listing and category size). Browser timings, one full redraw (top line, three platform columns, city table, platform table), median of 5 runs, copies of 1 Oct:
+
+| Days | Sales rows | Listing rows | Load (ms) | No product filter (ms) | One brand (ms) | Two variants (ms) |
+|---|---|---|---|---|---|---|
+| 1 | 3,922 | 10,765 | 22 | 23 | 18 | 4 |
+| 30 | 1,17,660 | 3,22,950 | 301 | 485 | 487 | 113 |
+
+Files for one day: sales.json 200 KB, listing.json 224 KB, sizes.json 31 KB, products.json 18 KB.
+
+What this means: today's data responds at once. At 30 days a filter change takes about half a second, slower than the 40 ms in section 3, because the variant-level files are about 3 times bigger than the old city-level file. When the multi-day data arrives, the fix is the same as in section 3: load only the days in the date filter, and keep a city-level copy for views where no product is picked.
