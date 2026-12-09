@@ -147,3 +147,13 @@ docs/data-generator-plan.md   this file
 3. Should the generated set include a few deliberate bad files for the uploader (duplicate day, missing column, empty file, out of order date)? Proposed: yes, in a separate `bad_files/` folder so they never mix with good data.
 4. The "HUFT intents" file: is this the B2B Indent Fill Rate file? Proposed: yes.
 5. Who tells us when the Blinkit facility stock file format is available, so we add it?
+
+## 9. Status (9 Dec 2026)
+
+- Stages 0 to 3 done. 30 days (1 to 30 Oct 2026) generated into `data/generated/`: 1.87 GB, 424 files, about 10 minutes.
+- Files per day: the four offtake files, category size, product master, Blinkit PO dump, Zepto PO, GRN and inventory, Instamart PO, GRN and inventory, and HUFT's B2B indent (xlsx). On Mondays, also the Blinkit fill rate scorecard.
+- Blinkit lines are all or nothing, as in the real file (about 79% full, 20% zero).
+- Regional seasons in `pipeline/generator/config.py`: monsoon grooming in the west tapers through October, and warm products in the north rise into winter.
+- 153 tests pass (the 85 dashboard tests plus 68 generator tests).
+- Not loaded into the dashboard. That waits for the uploader and settings engine.
+- Still open: the Blinkit front end and back end stock file (format not seen yet), the bad-files folder for uploader tests, and a second promo window (today only days 5 and 6 carry a promo).

@@ -65,3 +65,23 @@ def real(name, **kw):
 
 def real_columns(name):
     return list(pd.read_csv(rd.DATA_DIR / name, nrows=0).columns)
+
+INDENT = "B2B Indent Fill Rate - All Platforms.xlsx"
+INDENT_SHEET = "B2B Fill Rate"
+REAL_SCORECARD = "Blinkit PO Fill Rate Scorecard - 19 Oct 2026.csv"
+
+
+def scorecard_name(day_folder):
+    """Weekly Blinkit scorecard, written on Mondays, named like the real file."""
+    import datetime as dt
+    d = dt.date.fromisoformat(day_folder.name)
+    return f"Blinkit PO Fill Rate Scorecard - {d:%d %b %Y}.csv"
+
+
+def read_indent(n):
+    return pd.read_excel(day_dir(n) / INDENT, sheet_name=INDENT_SHEET, dtype=str)
+
+
+def blinkit_full_number(sci):
+    """Blinkit PO numbers are written like 5.19256E+13 in the PO dump, and in full elsewhere."""
+    return str(int(round(float(sci))))

@@ -29,15 +29,19 @@ def _money(values):
 class Sim:
     """PO line history for one platform."""
 
-    def __init__(self, name, templates, qty_col, facility_col, d1, growth, start, seed):
+    def __init__(self, name, templates, qty_col, facility_col, d1, growth, start, seed, sku_col):
         self.name, self.t, self.qty_col, self.facility_col = name, templates, qty_col, facility_col
+        # one PO line per facility and SKU per day: map every real line to its first twin
+        key = templates[facility_col].astype(str) + "|" + templates[sku_col].astype(str).str.upper()
+        first = pd.Series(np.arange(len(templates))).groupby(key.to_numpy()).transform("min").to_numpy()
+        self.canon = first
         self.d1, self.growth, self.start, self.seed = d1, growth, pd.Timestamp(start), seed
         self.cfg = C.PLATFORMS_SUPPLY[name]
         self.tq = np.maximum(_ints(templates[qty_col]), 1)
         self._cache = {}
-        pf = self.cfg["p_fail"]
+        pf, pfull = self.cfg["p_fail"], self.cfg["p_full"]
         # expected share of ordered units that arrive
-        self.eff = (1 - pf) * (C.P_FULL_FILL + (1 - C.P_FULL_FILL) * float(np.mean(C.PARTIAL_FILL_RANGE)))
+        self.eff = (1 - pf) * (pfull + (1 - pfull) * float(np.mean(C.PARTIAL_FILL_RANGE)))
 
     def batch(self, o):
         """PO lines raised on offset o (0 = first day of the run). Same answer every time."""
@@ -51,11 +55,14 @@ class Sim:
         qty = np.maximum(np.round(self.tq[idx] * np.exp(rng.normal(0, 0.25, m))), 1).astype(int)
         k = int(np.searchsorted(np.cumsum(qty), target)) + 1
         idx, qty = idx[:k], qty[:k]
+        # the same facility and SKU picked twice on one day is one PO line with both quantities
+        idx, inverse = np.unique(self.canon[idx], return_inverse=True)
+        qty = np.bincount(inverse, weights=qty).astype(int)
         n = len(idx)
         lead = np.clip(np.round(np.exp(rng.normal(np.log(self.cfg["lead"]), self.cfg["sigma"], n))),
                        3, C.MAX_LEAD_DAYS).astype(int)
         fail = rng.random(n) < self.cfg["p_fail"]
-        full = rng.random(n) < C.P_FULL_FILL
+        full = rng.random(n) < self.cfg["p_full"]
         frac = np.where(full, 1.0, rng.uniform(*C.PARTIAL_FILL_RANGE, n))
         recv = np.where(fail, 0, np.maximum(np.floor(qty * frac), 1)).astype(int)
         facility = self.t[self.facility_col].to_numpy()[idx]
@@ -244,32 +251,40 @@ def _blinkit_stamp(dates, clock):
     return dates.strftime("%Y-%m-%d").to_numpy() + " " + clock + " +0000 UTC"
 
 
-def blinkit_po(sim, o_day):
-    ln = sim.lines(o_day - sim.cfg["po_window"] - C.MAX_LEAD_DAYS, o_day)
-    ln = ln[(ln["o"] <= o_day) & (ln["o"] >= o_day - sim.cfg["po_window"])].reset_index(drop=True)
+def blinkit_lines(sim, first_o, last_o, o_day):
+    """Blinkit PO lines raised between first_o and last_o, as they stand on o_day."""
+    ln = sim.lines(first_o, last_o)
+    ln = ln[ln["o"] <= o_day].reset_index(drop=True)
     age = o_day - ln["o"].to_numpy()
     lead, fail = ln["lead"].to_numpy(), ln["fail"].to_numpy()
-    recv, qty = ln["recv"].to_numpy(), ln["qty"].to_numpy()
     expiry_age = lead + C.BLINKIT_EXPIRY_AFTER_APPT_DAYS
-    # failed lines still get a partial delivery for some, as in the real Expired lines
-    partial = np.where(fail, np.floor(qty * ln["aux"].to_numpy() * 0.6).astype(int), recv)
-    delivered = np.where(age >= lead, partial, 0)
-    expired = (age > expiry_age) & (delivered < qty) & (fail | (recv < qty))
-    fulfilled = (~fail) & (age >= lead)
-    state = np.where(fulfilled, "Fulfilled",
-            np.where(expired | (fail & (age > expiry_age)), "Expired",
+    closed = age >= lead
+    grn = np.where(closed, ln["recv"].to_numpy(), 0)
+    # Real dump: about a third of closed lines show Expired once past expiry, a bit more
+    # often when nothing arrived (27% of Expired lines are zero, 17% of Fulfilled).
+    expired = closed & (age > expiry_age) & (ln["aux"].to_numpy() < np.where(fail, 0.5, 0.37))
+    state = np.where(closed, np.where(expired, "Expired", "Fulfilled"),
             np.where(age < 3, "Unscheduled",
-            np.where((age < 5) & (ln["aux2"].to_numpy() < 0.05), "Partially Scheduled", "Scheduled"))))
-    grn = np.where(np.isin(state, ["Fulfilled", "Expired"]), delivered, 0)
+            np.where((age < 5) & (ln["aux2"].to_numpy() < 0.05), "Partially Scheduled", "Scheduled")))
+    ln["age"], ln["grn"], ln["state"], ln["expiry_age"] = age, grn, state, expiry_age
+    ln["po_sci"] = [f"{(100000 + (int(o) + 100) * 60 + int(r)) * 1e8:.5E}" for o, r in zip(ln["o"], ln["po_rank"])]
+    ln["po_full"] = [str(int(round(float(x)))) for x in ln["po_sci"]]
+    return ln
+
+
+def blinkit_po(sim, o_day):
+    ln = blinkit_lines(sim, o_day - sim.cfg["po_window"], o_day, o_day)
+    lead, qty = ln["lead"].to_numpy(), ln["qty"].to_numpy()
+    state, grn = ln["state"].to_numpy(), ln["grn"].to_numpy()
     out = sim.t.iloc[ln["tpl"].to_numpy()].reset_index(drop=True).copy()
     d = sim.dates(ln["o"])
     appt_clock = out["appointment_date"].str.slice(11, 19).replace("", "08:00:00").to_numpy()
-    out["po_number"] = [f"{(100000 + (int(o) + 100) * 60 + int(r)) * 1e8:.5E}" for o, r in zip(ln["o"], ln["po_rank"])]
+    out["po_number"] = ln["po_sci"].to_numpy()
     out["order_date"] = _blinkit_stamp(d, "00:00:00")
     # Real file: Unscheduled lines have no appointment yet, so the field is blank.
     appt = _blinkit_stamp(d + pd.to_timedelta(lead, unit="D"), appt_clock)
     out["appointment_date"] = np.where(state == "Unscheduled", "", appt)
-    out["expiry_date"] = _blinkit_stamp(d + pd.to_timedelta(expiry_age, unit="D"), "18:29:59")
+    out["expiry_date"] = _blinkit_stamp(d + pd.to_timedelta(ln["expiry_age"].to_numpy(), unit="D"), "18:29:59")
     out["po_state"] = state
     out["units_ordered"] = qty
     out["total_grn_quantity"] = grn
@@ -277,6 +292,61 @@ def blinkit_po(sim, o_day):
     landing = pd.to_numeric(out["landing_rate"], errors="coerce").fillna(0).to_numpy()
     out["total_amount"] = _money(landing * qty)
     return out[list(sim.t.columns)]
+
+
+def _ms(dates):
+    return dates.strftime("%Y-%m-%d 00:00:00.000").to_numpy()
+
+
+def blinkit_scorecard(sim, o_day, card_templates):
+    """Weekly Blinkit PO fill rate scorecard, as of o_day (a Monday)."""
+    ln = blinkit_lines(sim, o_day - C.SCORECARD_FROM_DAYS, o_day - C.SCORECARD_TO_DAYS, o_day)
+    po = sim.t.iloc[ln["tpl"].to_numpy()].reset_index(drop=True)
+    by_item = card_templates.drop_duplicates("item_id").set_index("item_id")
+    fac = card_templates.drop_duplicates("facility_name").set_index("facility_name")
+    items = po["item_id"].to_numpy()
+    rows = [by_item.loc[i] if i in by_item.index else card_templates.iloc[k % len(card_templates)]
+            for k, i in enumerate(items)]
+    out = pd.DataFrame(rows).reset_index(drop=True)
+    out["item_id"] = items
+    facilities = po["facility_name"].to_numpy()
+    out["facility_name"] = facilities
+    out["facility_id"] = [fac.loc[f, "facility_id"] if f in fac.index else out["facility_id"].iloc[k]
+                          for k, f in enumerate(facilities)]
+    out["city"] = [fac.loc[f, "city"] if f in fac.index else out["city"].iloc[k] for k, f in enumerate(facilities)]
+    qty, grn = ln["qty"].to_numpy(), ln["grn"].to_numpy()
+    d = sim.dates(ln["o"])
+    arrival = sim.dates(ln["o"].to_numpy() + ln["lead"].to_numpy())
+    landing = pd.to_numeric(po["landing_rate"], errors="coerce").fillna(0).to_numpy()
+    out["po_number"] = ln["po_full"].to_numpy()
+    out["po_type"] = "Parent_PO"
+    out["po_issue_date"] = _ms(d)
+    out["po_expiry_date"] = _ms(d + pd.to_timedelta(ln["expiry_age"].to_numpy(), unit="D"))
+    out["product_name"] = po["name"].to_numpy()
+    out["po_qty"] = qty
+    out["cost_price"], out["landing_price"] = po["cost_price"].to_numpy(), po["landing_rate"].to_numpy()
+    out["po_value"] = _money(landing * qty)
+    out["po_mrp"] = po["mrp"].to_numpy()
+    got = grn > 0
+    code = out["grn_id"].str.split("/").str[1].fillna("").replace("", "WH").to_numpy()
+    out["grn_id"] = np.where(got, [f"GRN/{c}/D/{p[:6]}/2627/{a:%d%m%Y}/{int(i) % 10**9:09d}"
+                                   for c, p, a, i in zip(code, ln["po_full"], arrival, ln["line_id"])], "")
+    out["grn_qty"] = grn
+    out["grn_value"] = np.where(got, _money(landing * grn), "0.0")
+    out["grn_date"] = np.where(got, _ms(arrival), "")
+    out["grn_landing_price"] = np.where(got, po["landing_rate"].to_numpy(), "")
+    out["grn_mrp"] = np.where(got, po["mrp"].to_numpy(), "")
+    expired = (ln["age"].to_numpy() > ln["expiry_age"].to_numpy())
+    out["po_status"] = np.where(got, "Serviced", np.where(expired, "Expired", "Pending"))
+    po_grn = pd.Series(grn).groupby(out["po_number"].to_numpy()).transform("sum").to_numpy()
+    po_qty = pd.Series(qty).groupby(out["po_number"].to_numpy()).transform("sum").to_numpy()
+    out["item_status"] = np.where(grn == qty, "Item Fully Serviced",
+                         np.where(got, "Item Partially Serviced",
+                         np.where(po_grn > 0, "Item Zero Fill but PO Delivered", "Item Zero Fill - PO Not Delivered")))
+    out["new_po_status"] = np.where(po_grn == 0, "Zero Fill PO",
+                           np.where(po_grn == po_qty, "PO Fully Serviced", "PO Partially Serviced"))
+    out["insert_dt_ist"] = _ms(sim.dates(np.full(len(ln), o_day)))
+    return out[list(card_templates.columns)]
 
 
 # ---------------------------------------------------------------- stock

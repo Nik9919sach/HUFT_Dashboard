@@ -28,6 +28,36 @@ def rng_for(seed, label, day):
     return np.random.default_rng([int(seed), zlib.crc32(label.encode()), int(day)])
 
 
+def season_factor(region, category, date, start):
+    """Demand factor for one region and category on a date, against the first day.
+
+    1.0 when no season in config.SEASONS covers the region and category.
+    """
+    factor = 1.0
+    for season in C.SEASONS:
+        if region in season["regions"] and category in season["categories"]:
+            factor *= _season_level(season, date) / _season_level(season, start)
+    return factor
+
+
+def _season_level(season, date):
+    pts = sorted((pd.Timestamp(k), v) for k, v in season["points"].items())
+    x = [p[0].value for p in pts]
+    y = [p[1] for p in pts]
+    return float(np.interp(pd.Timestamp(date).value, x, y))
+
+
+def season_multiplier(regions, categories, date, start):
+    """season_factor for many rows at once (arrays of region and category)."""
+    out = np.ones(len(regions))
+    regions, categories = np.asarray(regions), np.asarray(categories)
+    for season in C.SEASONS:
+        mask = np.isin(regions, list(season["regions"])) & np.isin(categories, list(season["categories"]))
+        if mask.any():
+            out[mask] *= _season_level(season, date) / _season_level(season, start)
+    return out
+
+
 def market_factor(platform, t, date):
     """Planned demand on day t against the real day: weekday x trend x promo."""
     return (C.WEEKDAY_FACTOR[date.weekday()]
@@ -35,12 +65,16 @@ def market_factor(platform, t, date):
             * ((1.0 + C.PROMO_UNITS_LIFT) if t in C.PROMO_DAYS else 1.0))
 
 
-def category_size_day(df, t, date, seed):
-    """Category size for day t: the real day moved by the market factor and a little noise."""
+def category_size_day(df, t, date, seed, region_of_city=None, start=None):
+    """Category size for day t: the real day moved by the market factor, the regional
+    seasons and a little noise."""
     rng = rng_for(seed, "category-size", t)
     out = df.copy()
     out["Date"] = date.strftime("%Y-%m-%d")
     factor = out["Platform"].map(lambda p: market_factor(p, t, date)).to_numpy()
+    if region_of_city is not None:
+        regions = out["City"].map(region_of_city).fillna("Other").to_numpy()
+        factor = factor * season_multiplier(regions, out["Category"].to_numpy(), date, start)
     noise = np.exp(rng.normal(0, 0.05, len(out)))
     for col in ["Est. Category Size", "Est. Category Size (SP)"]:
         v = pd.to_numeric(out[col], errors="coerce").to_numpy() * factor * noise
@@ -51,9 +85,13 @@ def category_size_day(df, t, date, seed):
 class OfftakeChain:
     """One offtake file followed from day 1 to the last day."""
 
-    def __init__(self, name, path, platform, huft_ids, seed):
+    def __init__(self, name, path, platform, huft_ids, seed, region_of_city=None, start=None):
         self.name, self.platform, self.seed = name, platform, seed
+        self.start = pd.Timestamp(start) if start is not None else None
         self.df = pd.read_csv(path, dtype=str, keep_default_na=False)
+        regions = self.df["City"].map(region_of_city or {}).fillna("Other")
+        self.regions = regions.to_numpy()
+        self.categories = self.df["Category"].to_numpy()
         n = len(self.df)
         self.n = n
         num = {c: pd.to_numeric(self.df[c], errors="coerce").to_numpy(float) for c in NUMERIC}
@@ -132,6 +170,8 @@ class OfftakeChain:
         # sales
         factor = market_factor(self.platform, t, date) * float(np.exp(rng.normal(0, C.PLATFORM_DEMAND_SIGMA)))
         city_factor = np.exp(rng.normal(0, C.CITY_DEMAND_SIGMA, self.n_cities))[self.city_codes]
+        if self.start is not None:
+            city_factor = city_factor * season_multiplier(self.regions, self.categories, date, self.start)
         # Lines that sold on day 1 lose a few days to stock outs, so lift them by the same share.
         base = np.where(self.sold_rows, C.SHRINK_SALE_ROWS * np.nan_to_num(self.qty1) / (1 - C.P_STOCK_OUT), self.eps)
         eligible = self.can_sell & (np.isnan(new) | (new > 0))
