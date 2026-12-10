@@ -92,3 +92,63 @@ One engine run on all 18 real report files for 1 Oct (178 MB), read from a local
 | Nothing new since the last run | 0.5 s |
 
 Downloading from Google Drive adds the transfer time on top (about 180 MB for one day of files).
+
+## 7. Trends with 30 days (added 11 Dec 2026)
+
+Real data this time: all 30 days of Gobble Cube files, 1 to 30 Oct 2026, read from the shared Drive folder `HUFT_Generated_Data` by the engine. Home and Trends were opened in the browser through the dashboard service, which compresses the summary files.
+
+### Loading the 30 days
+
+| Step | Result |
+|---|---|
+| Files loaded in one engine run | 424 (2 and 3 Oct were already in, so they were skipped; no errors) |
+| Whole run | 7 min 18 s, mostly copying the files from Drive |
+| Of which, rebuilding the numbers | 42 s |
+| Sales dates in the summary | 1 Oct to 30 Oct (30 days) |
+
+### Summary files, plain and compressed
+
+| File | Plain | Compressed (what the browser downloads) |
+|---|---|---|
+| sales.json | 9.8 MB | 3.1 MB |
+| listing.json | 7.4 MB | 1.9 MB |
+| sizes.json | 1.3 MB | 0.40 MB |
+| supply.json | 38 KB | 7.7 KB |
+| products.json | 18 KB | 3.3 KB |
+| geo.json | 12 KB | 2.7 KB |
+| Total | 18.5 MB | 5.4 MB |
+
+The service sends them compressed (gzip), and the page loads its data that way.
+
+### Speed in the browser (one laptop)
+
+| What | Time |
+|---|---|
+| Home, first render | 2.7 to 5.6 s (3 loads) |
+| Trends, first draw (Daily) | about 6 s |
+| Trends, switch to Weekly | 1.0 to 1.5 s |
+| Trends, switch to Daily | 4.3 to 7.3 s |
+| Trends, click one platform, Weekly | about 1 s |
+| Home, click one platform | about 0.45 s (back to all: about 1 s) |
+
+The browser pane was hidden during the runs, which can slow timings a little, so read these as rough.
+
+What this means: Trends is slower than the rest of the page at 30 days. Almost all of the time goes in one step, working out the daily sales series from the 1.9 lakh sales rows (about 5.7 s of the Daily draw). Drawing the 20 charts takes about 0.04 s, and the supply series 0.002 s. The time grows with the number of points on the chart, so Weekly (5 points) is about a quarter of Daily (30 points). A fix is to group the rows by day once and reuse that, instead of scanning all rows for each day. This is not done yet. Because of the delay, two page tests (trends-tests and nav-tests) fail on their built in wait times unless the wait is lengthened; with a longer wait they pass (see below).
+
+### What the page shows with 30 days
+
+- Daily: 30 points per chart.
+- Weekly: 5 weeks (28 Sep, 5, 12, 19 and 26 Oct). The first and last are drawn hollow, as part weeks.
+- Monthly: the sales charts show the message that Monthly needs at least 3 months. With All dates, supply (POs from 15 Sep to 30 Oct) covers 2 months, so it shows the same message and does not draw monthly.
+- At 375 px wide the charts fit the screen with no sideways scrolling, and labels, buttons and legends stay readable. At desktop width the filter card and the 8 top line charts read well.
+
+### Checks on the 30 day data
+
+| Check | Result |
+|---|---|
+| Engine tests (tests/engine) | 124 tests, OK |
+| Fast suite (11 test files) | 115 tests, OK |
+| trends-tests.html | 54/55 as is (its 8 s wait runs out); 99/99 with a 40 s wait |
+| nav-tests.html | 35/36 as is (its 6 s wait runs out); 36/36 with a 40 s wait |
+| settings-tests.html | 28/28 |
+| tests.html (1 Oct numbers) | fails, as expected: it compares with the 1 Oct check numbers and the data now has 30 days |
