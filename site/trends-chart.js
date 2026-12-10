@@ -4,8 +4,7 @@
 // with { index }, and every chart shows its marker at that index.
 (function () {
   const NS = "http://www.w3.org/2000/svg";
-  const W = 640, H = 240, ML = 56, MR = 14, MT = 14, MB = 30;
-  const IW = W - ML - MR, IH = H - MT - MB;
+  const ML = 56, MR = 50, MT = 14, MB = 30;
 
   function svgEl(name, attrs, text) {
     const n = document.createElementNS(NS, name);
@@ -31,6 +30,10 @@
     if (el._tchartOff) el._tchartOff();
     el.textContent = "";
     el.classList.add("tchart");
+    // Draw in real pixels (viewBox = the container width now) so 12px labels stay 12px.
+    // If the box is resized later the svg just scales, so it stays correct.
+    const W = Math.max(240, Math.round(el.clientWidth || 640)), H = Math.max(170, Math.round(W * 0.4));
+    const IW = W - ML - MR, IH = H - MT - MB;
     const periods = opts.periods || [], series = opts.series || [], fmt = opts.fmt || String;
     const n = periods.length;
     const all = [];
@@ -46,10 +49,10 @@
       svg.appendChild(svgEl("line", { class: "tchart-grid", x1: ML, x2: W - MR, y1: y(t), y2: y(t) }));
       svg.appendChild(svgEl("text", { class: "tchart-ylabel", x: ML - 8, y: y(t) + 4, "text-anchor": "end" }, fmt(t)));
     });
-    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(IW / 80))));
+    const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(IW / 110))));
     periods.forEach((p, i) => {
       if (i % every === 0) {
-        svg.appendChild(svgEl("text", { class: "tchart-xlabel", x: x(i), y: H - 8, "text-anchor": n > 1 && i === 0 ? "start" : n > 1 && i === n - 1 ? "end" : "middle" }, p.label));
+        svg.appendChild(svgEl("text", { class: "tchart-xlabel", x: x(i), y: H - 8, "text-anchor": "middle" }, p.label));
       }
     });
 
