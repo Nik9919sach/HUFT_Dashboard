@@ -5,7 +5,7 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const el = {
-    offline: $("set-offline"), status: $("set-status"), run: $("set-run"), folders: $("set-folders"),
+    offline: $("set-offline"), banner: $("set-banner"), bannerTitle: $("set-banner-title"), more: $("set-more"), status: $("set-status"), run: $("set-run"), folders: $("set-folders"),
     add: $("set-add"), kind: $("set-kind"), ref: $("set-ref"), label: $("set-label"),
     login: $("set-login"), password: $("set-password"), msg: $("set-msg"),
     loaded: $("set-loaded"), notLoaded: $("set-notloaded"),
@@ -16,7 +16,9 @@
     not_recognised: "Not recognised", ambiguous: "Matches two reports", unsupported: "Not a CSV or Excel file",
     rejected: "Could not load", failed: "Will try again next run",
   };
+  const SHOWN = 30;   // loaded files shown at first; a day of files is about 14 rows
   let last = null;
+  let showAll = false;
   let poll = null;
 
   function node(tag, cls, text) {
@@ -41,7 +43,9 @@
       parts.push("Last run " + when(r.finished || r.started) + ": " + (r.loaded || 0) + " loaded, " + (r.not_loaded || 0) + " not loaded.");
       if (r.error) parts.push("Problem: " + r.error);
     } else parts.push("No run yet.");
-    parts.push("Daily run time " + state.schedule.run_time + ". The schedule is not switched on yet, so use Run now.");
+    parts.push(state.schedule.active
+      ? "Runs every day at " + state.schedule.run_time + "."
+      : "Daily run time " + state.schedule.run_time + ". The schedule is not switched on yet, so use Run now.");
     return parts.join(" ");
   }
 
@@ -80,12 +84,24 @@
     return li;
   }
 
-  function group(section, items, good, emptyText) {
+  function group(section, items, good, emptyText, limit) {
     section.querySelector(".set-count").textContent = String(items.length);
     const list = section.querySelector(".set-list");
     list.replaceChildren();
     if (!items.length) list.append(node("li", "set-empty", emptyText));
-    items.forEach((f, i) => list.append(fileRow(f, good, i)));
+    items.slice(0, limit).forEach((f, i) => list.append(fileRow(f, good, i)));
+  }
+
+  function banner(state) {
+    const bad = state.files.not_loaded.length, ok = state.files.loaded.length;
+    let kind = "is-idle", title = "No run yet";
+    if (!state.folders.length) title = "No folder linked yet";
+    else if (state.running) title = "Updating the dashboard…";
+    else if (state.last_run && state.last_run.error) { kind = "is-bad"; title = "The last run had a problem"; }
+    else if (bad) { kind = "is-bad"; title = bad + (bad === 1 ? " file needs" : " files need") + " attention"; }
+    else if (ok) { kind = "is-ok"; title = "All files loaded"; }
+    el.banner.className = "set-card set-banner " + kind;
+    el.bannerTitle.textContent = title;
   }
 
   function render(state) {
@@ -103,9 +119,13 @@
     state.folders.forEach((f) => el.folders.append(folderRow(f, state.admin)));
 
     const any = state.folders.length > 0;
+    banner(state);
     el.loaded.hidden = el.notLoaded.hidden = !any;
-    group(el.loaded, state.files.loaded, true, "Nothing loaded yet.");
-    group(el.notLoaded, state.files.not_loaded, false, "Nothing set aside. Every file was loaded.");
+    const loaded = state.files.loaded;
+    group(el.loaded, loaded, true, "Nothing loaded yet.", showAll ? loaded.length : SHOWN);
+    el.more.hidden = loaded.length <= SHOWN;
+    el.more.textContent = showAll ? "Show fewer" : "Show all " + loaded.length;
+    group(el.notLoaded, state.files.not_loaded, false, "Nothing set aside. Every file was loaded.", Infinity);
 
     clearTimeout(poll);
     if (state.running) poll = setTimeout(load, 1500);
@@ -113,6 +133,8 @@
 
   function showOffline() {
     el.offline.hidden = false;
+    el.bannerTitle.textContent = "Not connected";
+    el.banner.className = "set-card set-banner is-idle";
     el.status.textContent = "Not connected to the dashboard service.";
     el.login.hidden = el.add.hidden = el.run.hidden = true;
   }
@@ -164,6 +186,8 @@
     el.run.disabled = true;
     if (await send("POST", "/api/settings/run-now", {})) say("Run started.");
   });
+
+  el.more.addEventListener("click", () => { showAll = !showAll; if (last) render(last); });
 
   const onSettings = () => location.hash === "#settings";
   window.addEventListener("hashchange", () => { if (onSettings()) load(); });

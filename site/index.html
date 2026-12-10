@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-10c">
+  <link rel="stylesheet" href="styles.css?v=2026-12-10d">
 </head>
 <body>
   <!-- ---------- sidebar: one link per page (site/nav.js) ---------- -->
@@ -455,11 +455,33 @@
       <div class="set-offline" id="set-offline" hidden>
         The engine is not running, so Settings is read-only. Start the service to link folders.
       </div>
+      <section class="set-card set-banner is-idle" id="set-banner" aria-labelledby="set-banner-title">
+        <div class="set-banner-text">
+          <h2 id="set-banner-title">Loading…</h2>
+          <p class="set-status" id="set-status"></p>
+        </div>
+        <button type="button" class="set-btn set-btn-main" id="set-run" hidden>Run now</button>
+      </section>
+      <ol class="set-steps" aria-label="How daily files reach the dashboard">
+        <li><b>1</b><span>Drop the day's files into the linked Google Drive folder. Folders inside it, such as one per day, are fine. Keep the file names as they are.</span></li>
+        <li><b>2</b><span>The engine reads each file's columns, works out which report it is and loads only what is new.</span></li>
+        <li><b>3</b><span>The dashboard shows the new day. Anything that could not be loaded appears in red below, with the reason.</span></li>
+      </ol>
+      <div class="set-results">
+        <section class="set-card set-group set-bad" id="set-notloaded" aria-labelledby="set-notloaded-title" hidden>
+          <h3 id="set-notloaded-title"><span class="set-mark" aria-hidden="true"></span>Needs attention <span class="set-count">0</span></h3>
+          <ul class="set-list"></ul>
+        </section>
+        <section class="set-card set-group set-good" id="set-loaded" aria-labelledby="set-loaded-title" hidden>
+          <h3 id="set-loaded-title"><span class="set-mark" aria-hidden="true"></span>Loaded <span class="set-count">0</span></h3>
+          <ul class="set-list"></ul>
+          <button type="button" class="set-btn set-btn-quiet set-more" id="set-more" hidden></button>
+        </section>
+      </div>
       <section class="set-card" aria-labelledby="set-folders-title">
         <div class="set-head">
-          <div><h2 id="set-folders-title">Google Drive folders</h2>
-            <p class="set-status" id="set-status">Loading…</p></div>
-          <button type="button" class="set-btn set-btn-main" id="set-run" hidden>Run now</button>
+          <div><h3 id="set-folders-title">Linked folders</h3>
+            <p class="set-note">Set up once. The engine checks these folders on every run.</p></div>
         </div>
         <ul class="set-folders" id="set-folders"></ul>
         <form class="set-add" id="set-add" hidden>
@@ -473,20 +495,10 @@
         <form class="set-login" id="set-login" hidden>
           <label class="set-field"><span>Admin password</span><input id="set-password" type="password" autocomplete="current-password" required></label>
           <button type="submit" class="set-btn">Sign in</button>
-          <span class="set-note">Signing in lets you link folders and start a run. Anyone can see this page.</span>
+          <span class="set-note">Sign in to link folders or start a run. Anyone can see the status above.</span>
         </form>
         <p class="set-msg" id="set-msg" role="status" aria-live="polite"></p>
       </section>
-      <div class="set-results">
-        <section class="set-card set-group set-good" id="set-loaded" aria-labelledby="set-loaded-title" hidden>
-          <h3 id="set-loaded-title"><span class="set-mark" aria-hidden="true"></span>Loaded <span class="set-count">0</span></h3>
-          <ul class="set-list"></ul>
-        </section>
-        <section class="set-card set-group set-bad" id="set-notloaded" aria-labelledby="set-notloaded-title" hidden>
-          <h3 id="set-notloaded-title"><span class="set-mark" aria-hidden="true"></span>Not loaded <span class="set-count">0</span></h3>
-          <ul class="set-list"></ul>
-        </section>
-      </div>
     </main>
   </section>
   </div>
@@ -514,12 +526,12 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="metrics.js?v=2026-12-10c"></script>
-  <script src="insights.js?v=2026-12-10c"></script>
-  <script src="calendar.js?v=2026-12-10c"></script>
-  <script src="category-icons.js?v=2026-12-10c"></script>
-  <script src="app.js?v=2026-12-10c"></script>
-  <script src="nav.js?v=2026-12-10c"></script>
-  <script src="settings.js?v=2026-12-10c"></script>
+  <script src="metrics.js?v=2026-12-10d"></script>
+  <script src="insights.js?v=2026-12-10d"></script>
+  <script src="calendar.js?v=2026-12-10d"></script>
+  <script src="category-icons.js?v=2026-12-10d"></script>
+  <script src="app.js?v=2026-12-10d"></script>
+  <script src="nav.js?v=2026-12-10d"></script>
+  <script src="settings.js?v=2026-12-10d"></script>
 </body>
 </html>

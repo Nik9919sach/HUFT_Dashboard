@@ -45,13 +45,32 @@ The service signs in to Drive with a **service account**: a robot Google account
 
 A folder on the same computer also works (*Folder on this computer*), which is handy for testing without Drive.
 
+## Where the data is kept
+
+The engine keeps its files outside the project folder, in the folder named by `data_dir` in
+`config.toml` (for example `D:/HUFT_data`, or a data disk on HUFT's server). Its run history is
+the `db_path` file, kept in the same place. The project folder holds only the code and the small
+summary files the page reads (`site/summaries/`).
+
+Start the data folder with the base files the pipeline reads: the product master, the city and
+state master, the PO, GRN and inventory dumps, the B2B indent file, the warehouse city map and
+the 1 Oct offtake files. After that the engine adds to it.
+
+The full daily files stay in Google Drive, which is the archive. The engine stores only what the
+dashboard uses. A day of sales is 54 MB as delivered and about 0.8 MB as stored: HUFT's
+products (plus any product the product master does not know yet, so a new HUFT product is never
+lost) and 11 columns, compressed. Customer level columns are never stored.
+
+If a product is later added to the product master as HUFT's, its earlier rows were kept only if
+the master did not list it at all. To pick up older rows for it, upload those days again.
+
 ## Reports it recognises
 
 | Report | Where it goes |
 |---|---|
-| Sales (the four Gobble Cube offtake files) | added to `data/inbox/sales/`, day by day |
-| Category size | added to `data/inbox/category_size/`, day by day |
-| Category offtake and share | added to `data/inbox/category_offtake_share/` (not used by the page yet) |
+| Sales (the four Gobble Cube offtake files) | added to `inbox/sales/`, day by day, slim and compressed (HUFT rows and the columns the page uses) |
+| Category size | added to `inbox/category_size/`, day by day, compressed |
+| Category offtake and share | added to `inbox/category_offtake_share/`, compressed (not used by the page yet) |
 | Product master, city and state list | replace the file in `data/` |
 | Blinkit PO dump, Zepto and Instamart PO, GRN and inventory dumps, B2B indent | replace the file in `data/` (they are running snapshots) |
 | Blinkit PO fill rate scorecards | kept under their own names in `data/` |
@@ -68,7 +87,7 @@ A replaced file is kept in `data/archive/`. A corrected re-upload of a sales or 
 | Could not load | recognised, but has no rows or bad numbers | fix the file and upload it again |
 | Will try again next run | Drive or the disk failed while copying | nothing, the next run retries it |
 
-A file that was not loaded is looked at again only when its content changes. Excel lock files (`~$…`) and subfolders are ignored.
+A file that was not loaded is looked at again only when its content changes. Files in folders inside a linked folder (for example one folder per day) are read too, and are shown with their folder, such as `2026-10-02/Zepto.csv`. Excel lock files (`~$…`) and hidden files and folders are ignored.
 
 ## The 7 AM daily run: written, not switched on
 

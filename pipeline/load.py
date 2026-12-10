@@ -44,11 +44,12 @@ CATEGORY_SIZE_KEY = ["Platform", "Date", "City", "Category"]
 
 
 def _base_and_inbox(data_dir, base_names, inbox_name):
-    """Paths in reading order: the base files that exist, then data/inbox/<inbox_name>/*.csv by name.
-    The Drive engine names inbox files so that name order is the order they were loaded."""
+    """Paths in reading order: the base files that exist, then data/inbox/<inbox_name>/*.csv and
+    *.csv.gz by name. The Drive engine names inbox files so that name order is load order."""
     data_dir = Path(data_dir)
     paths = [data_dir / n for n in base_names if (data_dir / n).exists()]
-    paths += sorted((data_dir / INBOX / inbox_name).glob("*.csv"))
+    inbox = data_dir / INBOX / inbox_name
+    paths += sorted([*inbox.glob("*.csv"), *inbox.glob("*.csv.gz")], key=lambda p: p.name)
     return paths
 
 

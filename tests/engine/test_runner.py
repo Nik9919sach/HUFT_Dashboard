@@ -55,6 +55,17 @@ class TestRunOnce(unittest.TestCase):
     def drop_sales(self, name="QC_Offtake_Fact_Zepto.csv", qty=5, date="2026-10-01"):
         write_csv(self.drop / name, [offtake_row(qty=qty, date=date)])
 
+    def test_files_in_date_subfolders_are_loaded_and_shown_with_their_folder(self):
+        for day in ("2026-10-01", "2026-10-02"):
+            (self.drop / day).mkdir()
+            write_csv(self.drop / day / "QC_Offtake_Fact_Zepto.csv", [offtake_row(qty=5, date=day)])
+        report = self.run_at()
+        self.assertEqual(report.loaded, 2)
+        names = sorted(f["name"] for f in self.led.files_view()["loaded"])
+        self.assertEqual(names, ["2026-10-01/QC_Offtake_Fact_Zepto.csv", "2026-10-02/QC_Offtake_Fact_Zepto.csv"])
+        self.assertEqual(len(list((self.data / "inbox" / "sales").glob("*.csv.gz"))), 2)
+        self.assertEqual(self.run_at(now=T1).loaded, 0)   # nothing new the next day
+
     def test_new_files_are_loaded_and_build_runs_once(self):
         self.drop_sales("a.csv")
         self.drop_sales("b.csv", date="2026-10-02")

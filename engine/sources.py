@@ -4,12 +4,14 @@ LocalFolderSource reads a folder on this machine (used by the tests and for work
 DriveSource reads one Google Drive folder through the Drive API, signed in as a service account
 (or a saved user sign-in) that the folder is shared with.
 
-Only CSV and Excel (.xlsx) files are picked up. Excel lock files (~$name.xlsx), hidden files and
-subfolders are ignored. Google Docs and Sheets files are listed as not supported, so the admin
+Only CSV and Excel (.xlsx) files are picked up, in the folder and in every folder inside it (for
+example one folder per day). A file inside a subfolder is named with its path, such as
+"2026-10-02/Zepto.csv". Excel lock files (~$name.xlsx) and hidden files and folders are ignored. Google Docs and Sheets files are listed as not supported, so the admin
 sees why they were not loaded.
 """
 import hashlib
 import json
+import os
 import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -17,6 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 SUPPORTED_SUFFIXES = (".csv", ".xlsx")
+MAX_DEPTH = 8   # folders inside folders; a guard against loops
 GOOGLE_NATIVE = "application/vnd.google-apps"
 GOOGLE_FOLDER = "application/vnd.google-apps.folder"
 NATIVE_NOTE = "Google Docs and Sheets files are not supported. Upload the file as CSV or Excel."
@@ -60,12 +63,17 @@ class LocalFolderSource:
         if not self.path.is_dir():
             raise SourceError(f"Folder not found: {self.path}")
         out = []
-        for p in sorted(self.path.iterdir()):
-            if p.is_file() and _wanted(p.name):
+        for folder, dirs, names in os.walk(self.path):
+            dirs[:] = sorted(d for d in dirs if not _skipped_name(d))
+            for name in sorted(names):
+                if not _wanted(name):
+                    continue
+                p = Path(folder) / name
+                rel = p.relative_to(self.path).as_posix()
                 stat = p.stat()
                 digest = hashlib.sha256(p.read_bytes()).hexdigest()
                 modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
-                out.append(SourceFile(p.name, p.name, modified, digest, stat.st_size))
+                out.append(SourceFile(rel, rel, modified, digest, stat.st_size))
         return out
 
     def download(self, file, dest):
@@ -101,31 +109,44 @@ class DriveSource:
         return self._service
 
     def list_files(self):
-        query = f"'{self.folder_id}' in parents and trashed=false and mimeType != '{GOOGLE_FOLDER}'"
-        out, token = [], None
+        out, seen = [], set()
         try:
-            while True:
-                page = self._svc().files().list(
-                    q=query, pageSize=1000, pageToken=token, orderBy="modifiedTime",
-                    fields="nextPageToken, files(id, name, mimeType, modifiedTime, md5Checksum, size)",
-                    supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
-                for item in page.get("files", []):
-                    name, mime = item["name"], item.get("mimeType", "")
-                    if _skipped_name(name):
-                        continue
-                    if mime.startswith(GOOGLE_NATIVE):
-                        out.append(SourceFile(item["id"], name, item.get("modifiedTime", ""),
-                                              item.get("modifiedTime", ""), 0, False, NATIVE_NOTE))
-                    elif _wanted(name):
-                        out.append(SourceFile(item["id"], name, item.get("modifiedTime", ""),
-                                              item.get("md5Checksum", ""), int(item.get("size", 0))))
-                token = page.get("nextPageToken")
-                if not token:
-                    return out
+            self._walk(self.folder_id, "", 0, seen, out)
         except SourceError:
             raise
         except Exception as exc:
             raise SourceError(f"Could not read the Drive folder: {exc}") from exc
+        return sorted(out, key=lambda f: (f.modified, f.name))
+
+    def _walk(self, folder_id, prefix, depth, seen, out):
+        if folder_id in seen or depth > MAX_DEPTH:   # a folder that contains itself is read once
+            return
+        seen.add(folder_id)
+        query = f"'{folder_id}' in parents and trashed=false"
+        token, subfolders = None, []
+        while True:
+            page = self._svc().files().list(
+                q=query, pageSize=1000, pageToken=token, orderBy="modifiedTime",
+                fields="nextPageToken, files(id, name, mimeType, modifiedTime, md5Checksum, size)",
+                supportsAllDrives=True, includeItemsFromAllDrives=True).execute()
+            for item in page.get("files", []):
+                name, mime = item["name"], item.get("mimeType", "")
+                if _skipped_name(name):
+                    continue
+                shown = prefix + name
+                if mime == GOOGLE_FOLDER:
+                    subfolders.append((item["id"], shown + "/"))
+                elif mime.startswith(GOOGLE_NATIVE):
+                    out.append(SourceFile(item["id"], shown, item.get("modifiedTime", ""),
+                                          item.get("modifiedTime", ""), 0, False, NATIVE_NOTE))
+                elif _wanted(name):
+                    out.append(SourceFile(item["id"], shown, item.get("modifiedTime", ""),
+                                          item.get("md5Checksum", ""), int(item.get("size", 0))))
+            token = page.get("nextPageToken")
+            if not token:
+                break
+        for sub_id, sub_prefix in subfolders:
+            self._walk(sub_id, sub_prefix, depth + 1, seen, out)
 
     def download(self, file, dest):
         data = self._svc().files().get_media(fileId=file.file_id).execute()

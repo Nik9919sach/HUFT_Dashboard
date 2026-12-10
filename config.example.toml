@@ -12,9 +12,14 @@ secret_key = ""
 # Daily run time, 24 hour clock, local time. The scheduler is not switched on yet;
 # this value is only shown on the Settings page until it is.
 run_time = "07:00"
-data_dir = "data"
+# Where the engine keeps the files it loads and its run history. Keep this OUTSIDE the
+# project folder (for example D:/HUFT_data, or a data disk on the server) so the code stays
+# small. It must start with the base files the pipeline reads (product master, city master,
+# PO, GRN and inventory dumps). Daily sales are stored slim and compressed (about 0.8 MB a
+# day); the full originals stay in Google Drive. Relative paths are read from this file's folder.
+data_dir = "D:/HUFT_data"
 out_dir = "site/summaries"
-db_path = "engine/state.db"
+db_path = "D:/HUFT_data/state.db"
 
 [drive]
 # Google sign-in file for Drive: a service account key (share each Drive folder with its

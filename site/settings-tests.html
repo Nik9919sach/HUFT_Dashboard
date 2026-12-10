@@ -77,6 +77,20 @@
     S.render(Object.assign({}, base, { files: { loaded: [], not_loaded: [{ name: "<img src=x onerror=alert(1)>.csv", report_label: "", outcome: "failed", reason: "<b>x</b>", at: "2026-12-09T07:00:40", folder_label: "F" }] } }));
     check("File names are shown as text, not HTML", $$("#set-notloaded img").length === 0 && /<img/.test($("#set-notloaded").textContent));
 
+    S.render(base);
+    check("Banner says how many files need attention", /1 file needs attention/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-bad"), $("#set-banner-title").textContent);
+    S.render(Object.assign({}, base, { files: { loaded: base.files.loaded, not_loaded: [] } }));
+    check("Banner is green and says all files loaded", /All files loaded/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-ok"));
+    S.render(Object.assign({}, base, { last_run: null, files: { loaded: [], not_loaded: [] } }));
+    check("Banner says no run yet before the first run", /No run yet/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-idle"));
+    check("The three steps are shown", $$(".set-steps li").length === 3 && shown($(".set-steps")));
+    const many = Array.from({ length: 45 }, (_, i) => Object.assign({}, base.files.loaded[0], { name: "2026-10-" + i + "/a.csv" }));
+    S.render(Object.assign({}, base, { files: { loaded: many, not_loaded: [] } }));
+    check("Long loaded list shows 30 rows and a Show all button", $$("#set-loaded li.file-loaded").length === 30 && shown($("#set-more")) && /Show all 45/.test($("#set-more").textContent), $$("#set-loaded li.file-loaded").length);
+    $("#set-more").click();
+    check("Show all reveals every row", $$("#set-loaded li.file-loaded").length === 45 && /Show fewer/.test($("#set-more").textContent));
+    check("Needs attention comes before Loaded", !!($("#set-notloaded").compareDocumentPosition($("#set-loaded")) & 4));
+
     S.showOffline();
     check("Offline message shows when the service is not running", shown($("#set-offline")) && /engine is not running/i.test($("#set-offline").textContent));
 

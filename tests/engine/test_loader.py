@@ -30,7 +30,7 @@ class TestInstall(unittest.TestCase):
         made = [install(self.sales_file(f"{n}.csv"), "sales", f"{n}.csv", self.data, NOW) for n in ("c", "a", "b")]
         inbox = sorted((self.data / "inbox" / "sales").iterdir())
         self.assertEqual(inbox, made)
-        self.assertTrue(all(p.name.endswith(n) for p, n in zip(inbox, ("c.csv", "a.csv", "b.csv"))))
+        self.assertTrue(all(p.name.endswith(n) for p, n in zip(inbox, ("c.csv.gz", "a.csv.gz", "b.csv.gz"))))
 
     def test_category_size_goes_to_its_inbox(self):
         p = self.incoming / "QC_Category_Size.csv"
@@ -83,7 +83,7 @@ class TestInstall(unittest.TestCase):
         p = self.incoming / "sales.xlsx"
         pd.DataFrame([offtake_row()]).to_excel(p, index=False)
         got = install(p, "sales", p.name, self.data, NOW)
-        self.assertEqual(got.suffix, ".csv")
+        self.assertTrue(got.name.endswith(".csv.gz"), got.name)
         self.assertEqual(pd.read_csv(got, dtype=str)["Product ID"].tolist(), ["P1"])
 
     def test_unknown_type_raises(self):

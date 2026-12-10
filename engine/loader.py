@@ -1,8 +1,11 @@
 """Put an accepted file where the pipeline reads it, in a form the pipeline can read.
 
-- Daily reports (sales, category size, category offtake and share) add a new file to
-  data/inbox/<type>/. File names start with a stamp so name order is load order, and the
-  pipeline lets later rows replace earlier rows with the same key.
+- Daily reports (sales, category size, category offtake and share) add a new compressed file
+  (.csv.gz) to data/inbox/<type>/. File names start with a stamp so name order is load order,
+  and the pipeline lets later rows replace earlier rows with the same key.
+- A daily sales file keeps only what the dashboard uses: HUFT's products (and any product the
+  product master does not know yet, so a new HUFT product is never lost) and the columns the
+  pipeline reads. That is about 0.8 MB a day instead of 54 MB. The full file stays in Drive.
 - Snapshot reports (product master, PO, GRN and inventory dumps, B2B indent) replace the file the
   pipeline reads. The old one is kept in data/archive/.
 - Blinkit scorecards are weekly files and keep their own (cleaned) names.
@@ -23,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 
 from engine.signatures import CANONICAL, DATED, REPORT_TYPES
+from pipeline import load as pipeline_load
 
 SALES_NUMBERS = ["Offtake (MRP)", "Offtake (SP)", "Offtake (Qty)"]
 B2B_SHEET = "B2B Fill Rate"
@@ -71,6 +75,29 @@ def _check(frame, report_type):
                 raise LoadError(f"Column '{column}' has values that are not numbers, for example '{raw[bad].iloc[0]}'.")
 
 
+def _slim_sales(frame, data_dir):
+    """Only the columns the dashboard uses, and only rows that are HUFT's or not in the master yet.
+    With no product master to check against, every row is kept."""
+    frame = frame[list(pipeline_load.KEEP_COLUMNS)]
+    master_path = Path(data_dir) / pipeline_load.PRODUCT_MASTER
+    if not master_path.exists():
+        return frame
+    master = pd.read_csv(master_path, dtype=str)
+    key = lambda f: list(zip(f["Platform"].fillna("").str.strip(), f["Product ID"].fillna("").str.strip()))
+    own = master["Own Brand SKU (has Item ID)"].fillna("").str.strip().str.lower() == "yes"
+    known, huft = set(key(master)), set(key(master[own]))
+    keep = [k in huft or k not in known for k in key(frame)]
+    return frame[keep]
+
+
+def _write_compressed(frame, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(target.name + ".part")
+    frame.to_csv(tmp, index=False, encoding="utf-8", compression="gzip")
+    os.replace(tmp, target)
+    return target
+
+
 def _write(src, frame, rewrite, target):
     """Move a file in the target's format into place via a temporary name."""
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -98,7 +125,9 @@ def install(src, report_type, original_name, data_dir, now):
     if report_type in DATED:
         folder = data_dir / "inbox" / report_type
         count = len(list(folder.glob("*"))) if folder.exists() else 0
-        return _write(src, frame, rewrite, folder / f"{stamp}_{count:06d}__{stem}.csv")
+        if report_type == "sales":
+            frame = _slim_sales(frame, data_dir)
+        return _write_compressed(frame, folder / f"{stamp}_{count:06d}__{stem}.csv.gz")
     if report_type in CANONICAL:
         target = data_dir / CANONICAL[report_type]
         if target.exists():
