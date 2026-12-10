@@ -682,3 +682,15 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .set-steps b{flex:none;width:26px;height:26px;border-radius:50%;background:#ff6a1a;color:#fff;display:grid;place-items:center;font-size:.85rem}
 .set-more{margin-top:8px}
 @media (max-width:760px){.set-banner{flex-direction:column;align-items:flex-start}.set-steps{grid-template-columns:1fr}}
+
+/* Trends line chart (trends-chart.js) */
+.tchart { position: relative; }
+.tchart-svg { display: block; width: 100%; height: auto; font-family: var(--font); }
+.tchart-grid { stroke: var(--line); stroke-width: 1; }
+.tchart-ylabel, .tchart-xlabel { font-size: 12px; fill: var(--text-3); }
+.tchart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tchart-pt { stroke-width: 2; }
+.tchart-marker { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
+.tchart-tip { position: absolute; top: 8px; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--white); border-radius: 8px; box-shadow: var(--shadow-lift); padding: 8px 10px; font-size: 12px; color: var(--ink); }
+.tchart-tip-head { font-weight: 500; margin-bottom: 4px; }
+.tchart-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }

@@ -14,6 +14,7 @@
   <ul id="out"></ul>
   <script src="metrics.js"></script>
   <script src="trends-core.js"></script>
+  <script src="trends-chart.js"></script>
   <script>
   (function () {
     const out = document.getElementById("out");
@@ -98,6 +99,45 @@
     }, "po_date");
     const ss = T.supplySeries(supply, { platforms: ["Blinkit", "Zepto"], cities: null }, T.periods(["2026-10-01"], "day", "2026-10-01", "2026-10-01"), ["Zepto", "Instamart"]);
     check("Supply series only uses supplied platforms in the filter", ss.length === 1 && ss[0].top.units_ordered === 100 && Object.keys(ss[0].perPlatform).join() === "Zepto", JSON.stringify(ss[0] && ss[0].top));
+
+    // Line chart
+    const C = window.HUFTChart;
+    check("HUFTChart.line exists", !!C && typeof C.line === "function");
+    if (C && C.line) {
+      const cp = [0, 1, 2, 3, 4].map((i) => ({ key: "k" + i, label: i + " Oct", from: "a", to: "b", part: i === 3 }));
+      const mkOpts = (name) => ({ periods: cp, fmt: (v) => "Rs " + v, series: [
+        { name: name || "Blinkit", color: "#0f8a5f", values: [10, 20, null, 40, 50] },
+        { name: "Zepto", color: "#6b3fd4", values: [5, 6, 7, 8, 9] } ] });
+      const boxes = [document.createElement("div"), document.createElement("div")];
+      boxes.forEach((b) => { document.body.appendChild(b); C.line(b, mkOpts("<img src=x>")); });
+      const b0 = boxes[0];
+      check("Chart draws one path per series", b0.querySelectorAll("path.tchart-line").length === 2);
+      check("Chart draws a point per value (9)", b0.querySelectorAll(".tchart-pt").length === 9, b0.querySelectorAll(".tchart-pt").length);
+      check("One hollow point per series at the part index", b0.querySelectorAll(".tchart-pt.hollow").length === 2 && [...b0.querySelectorAll(".tchart-pt.hollow")].every((c) => c.getAttribute("data-index") === "3"));
+      check("A null value leaves a gap in the line", /M[^M]*M/.test(b0.querySelector("path.tchart-line").getAttribute("d")));
+      check("Series name renders as text, not markup", !b0.querySelector("img") && b0.textContent.indexOf("<img src=x>") >= 0);
+      const mk = (b) => b.querySelector(".tchart-marker");
+      check("Marker starts hidden", boxes.every((b) => mk(b).style.display === "none"));
+      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: 2 } }));
+      check("trends:hover shows the marker on every chart", boxes.every((b) => mk(b).style.display !== "none"));
+      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: null } }));
+      check("trends:hover with no index hides the marker", boxes.every((b) => mk(b).style.display === "none"));
+      const yl = b0.querySelectorAll(".tchart-ylabel");
+      check("3 to 5 y labels, first is zero", yl.length >= 3 && yl.length <= 5 && yl[0].textContent === "Rs 0", yl.length);
+      check("viewBox lets the chart scale", !!b0.querySelector("svg").getAttribute("viewBox"));
+      // Redraw replaces the chart and drops the old listener
+      const old = mk(boxes[1]);
+      C.line(boxes[1], mkOpts());
+      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: 1 } }));
+      check("Redraw leaves one svg", boxes[1].querySelectorAll("svg").length === 1);
+      check("Replaced chart stops listening", old.style.display === "none" && mk(boxes[1]).style.display !== "none");
+      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: null } }));
+      const gone = mk(boxes[0]);
+      boxes[0].remove();
+      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: 1 } }));
+      check("Removed chart stops listening", gone.style.display === "none");
+      boxes[1].remove();
+    }
 
     const passed = results.filter(Boolean).length;
     const label = (passed === results.length ? "PASS " : "FAIL ") + passed + "/" + results.length;
