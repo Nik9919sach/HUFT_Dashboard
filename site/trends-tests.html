@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Trends core tests</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 20px; }
+    .pass { color: #0f8a5f; } .fail { color: #c0392b; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <!-- Serve the project root (python -m http.server) and open /site/trends-tests.html. -->
+  <h1 id="result">Running…</h1>
+  <ul id="out"></ul>
+  <script src="metrics.js"></script>
+  <script src="trends-core.js"></script>
+  <script>
+  (function () {
+    const out = document.getElementById("out");
+    const results = [];
+    const check = (name, ok, detail) => {
+      results.push(ok);
+      out.insertAdjacentHTML("beforeend", '<li class="' + (ok ? "pass" : "fail") + '">' + (ok ? "PASS " : "FAIL ") + name + (ok || detail === undefined ? "" : " (" + detail + ")") + "</li>");
+    };
+    const near = (a, b) => a != null && b != null && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    const M = window.HUFTMetrics, T = window.HUFTTrends;
+
+    // Fixture: 2 platforms x 3 cities, every day from 2026-09-28 to 2026-10-18.
+    // Blinkit sells at a 10% discount in big baskets, Zepto at 40% in small ones, so the
+    // plain mean of the two discounts differs from the discount worked out from totals.
+    // Goa only sells in the first week.
+    const dates = [];
+    for (let ms = Date.UTC(2026, 8, 28); ms <= Date.UTC(2026, 9, 18); ms += 86400000) dates.push(new Date(ms).toISOString().slice(0, 10));
+    const cities = ["Delhi", "Pune", "Goa"];
+    const salesRows = [];
+    dates.forEach((d, i) => cities.forEach((c, j) => {
+      if (c === "Goa" && d > "2026-10-04") return;
+      const bu = 10 + ((i * 3 + j * 5) % 7), zu = 2 + ((i + j) % 3);
+      salesRows.push([d, "Blinkit", c, 1, 1000 * bu, 900 * bu, bu, bu - 2]);
+      salesRows.push([d, "Zepto", c, 1, 100 * zu, 60 * zu, zu, zu - 1]);
+    }));
+    const store = M.makeSales({
+      sales: { columns: ["date", "platform", "city", "product", "gmv", "net_sales", "units", "units_without_discount"], rows: salesRows },
+      products: { columns: ["product", "category", "group", "brand", "platform"], rows: [[1, "Dry food", 1, "HUFT", "Blinkit"]] },
+    });
+    const filters = { platforms: ["Blinkit", "Zepto"], cities: null, products: null };
+    const ALL = ["Blinkit", "Zepto", "Instamart"];
+
+    // Periods
+    const wk = T.periods(dates, "week", "2026-09-30", "2026-10-18");
+    check("Weeks start on Monday", wk.map((p) => p.key).join() === "2026-09-28,2026-10-05,2026-10-12", wk.map((p) => p.key).join());
+    check("First week is part, starts 30 Sep", wk[0].part && wk[0].from === "2026-09-30" && wk[0].to === "2026-10-04", JSON.stringify(wk[0]));
+    check("Last week is whole", !wk[2].part && wk[2].from === "2026-10-12" && wk[2].to === "2026-10-18", JSON.stringify(wk[2]));
+    check("Week label", wk[0].label === "Week of 28 Sep" && wk[1].label === "Week of 5 Oct", wk[0].label);
+    const wkCut = T.periods(dates, "week", "2026-09-30", "2026-10-13");
+    check("A week cut by the end date is part", wkCut.length === 3 && wkCut[2].part && wkCut[2].to === "2026-10-13");
+    const mo = T.periods(dates, "month", "2026-09-28", "2026-10-13");
+    check("Month split gives 2 periods, both part", mo.length === 2 && mo.every((p) => p.part), JSON.stringify(mo));
+    check("Month labels", mo[0].label === "Sep 2026" && mo[1].label === "Oct 2026");
+    check("Month period clipped to range", mo[0].from === "2026-09-28" && mo[0].to === "2026-09-30" && mo[1].from === "2026-10-01" && mo[1].to === "2026-10-13");
+    const dy = T.periods(dates, "day", "2026-10-01", "2026-10-03");
+    check("Day split gives one period per day, none part", dy.length === 3 && dy[0].label === "1 Oct" && dy.every((p) => !p.part));
+    check("Dates outside the data do not make periods", T.periods(dates, "day", "2026-11-01", "2026-11-05").length === 0);
+    check("Range wider than the data is clipped to the data", T.periods(dates, "month", "2026-01-01", "2026-12-31")[0].from === "2026-09-28");
+    const thirty = []; for (let i = 1; i <= 30; i++) thirty.push("2026-10-" + String(i).padStart(2, "0"));
+    check("monthsCovered counts distinct months", T.monthsCovered(["2026-08-19", "2026-09-01", "2026-10-30"]) === 3);
+    check("monthsCovered of 30 October days is 1", T.monthsCovered(thirty) === 1);
+    check("MIN_MONTHS is 3", T.MIN_MONTHS === 3);
+
+    // Sales series
+    const series = T.salesSeries(store, filters, wk, ALL);
+    check("One entry per period", series.length === 3 && series[0].period === wk[0]);
+    series.forEach((s, i) => {
+      const direct = M.topLine(store, Object.assign({}, filters, { from: wk[i].from, to: wk[i].to }));
+      check("Week " + i + " net sales and discount match topLine", near(s.top.net_sales, direct.net_sales) && near(s.top.discount_pct, direct.discount_pct));
+      check("Week " + i + " tree: net sales = AOV x cities, AOV = ASP x ATQ", near(s.top.net_sales, s.top.aov * s.top.cities_where_sold) && near(s.top.aov, s.top.asp * s.top.atq));
+      const rows = salesRows.filter((r) => r[0] >= wk[i].from && r[0] <= wk[i].to);
+      const gmv = rows.reduce((a, r) => a + r[4], 0), net = rows.reduce((a, r) => a + r[5], 0);
+      check("Week " + i + " discount comes from totals", near(s.top.discount_pct, 100 * (1 - net / gmv)));
+      const own = (p) => { const r = rows.filter((x) => x[1] === p); return 100 * (1 - r.reduce((a, x) => a + x[5], 0) / r.reduce((a, x) => a + x[4], 0)); };
+      check("Week " + i + " differs from the plain mean of platform discounts", Math.abs(s.top.discount_pct - (own("Blinkit") + own("Zepto")) / 2) > 1e-3);
+      check("Week " + i + " has a row per picked platform", Object.keys(s.perPlatform).join() === "Blinkit,Zepto" && near(s.perPlatform.Blinkit.units_sold + s.perPlatform.Zepto.units_sold, s.top.units_sold));
+      const mix = M.platformMix(store, Object.assign({}, filters, { from: wk[i].from, to: wk[i].to }), ALL);
+      check("Week " + i + " mix matches platformMix", mix.lead === s.mix.lead && near(mix.headline, s.mix.headline));
+    });
+    const goa = T.salesSeries(store, { platforms: ["Blinkit"], cities: ["Goa"], products: null }, wk, ALL);
+    check("City with no sales in a week gives top null", goa[0].top !== null && goa[1].top === null && goa[2].top === null);
+    check("Null week has empty mix headline", goa[1].mix.headline === null);
+
+    // Supply series
+    const supply = M.toRecords({
+      columns: ["po_date", "platform", "city", "pos_raised", "po_lines", "units_ordered", "units_dispatched", "units_received", "closed_ordered", "closed_received", "units_lost", "days_sum", "days_lines"],
+      rows: [
+        ["2026-10-01", "Zepto", "Delhi", 1, 2, 100, 90, 80, 100, 80, 20, 10, 2],
+        ["2026-10-01", "Blinkit", "Delhi", 1, 2, 500, 400, 300, 500, 300, 200, 10, 2],
+        ["2026-10-01", "Instamart", "Delhi", 1, 2, 70, 60, 50, 70, 50, 20, 10, 2],
+      ],
+    }, "po_date");
+    const ss = T.supplySeries(supply, { platforms: ["Blinkit", "Zepto"], cities: null }, T.periods(["2026-10-01"], "day", "2026-10-01", "2026-10-01"), ["Zepto", "Instamart"]);
+    check("Supply series only uses supplied platforms in the filter", ss.length === 1 && ss[0].top.units_ordered === 100 && Object.keys(ss[0].perPlatform).join() === "Zepto", JSON.stringify(ss[0] && ss[0].top));
+
+    const passed = results.filter(Boolean).length;
+    const label = (passed === results.length ? "PASS " : "FAIL ") + passed + "/" + results.length;
+    document.getElementById("result").textContent = label;
+    document.title = label;
+  })();
+  </script>
+</body>
+</html>
