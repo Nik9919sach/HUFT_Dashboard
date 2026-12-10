@@ -16,7 +16,7 @@
   <script src="trends-core.js"></script>
   <script src="trends-chart.js"></script>
   <script>
-  (function () {
+  (async function () {
     const out = document.getElementById("out");
     const results = [];
     const check = (name, ok, detail) => {
@@ -150,6 +150,135 @@
         check("X labels do not overlap at " + w + "px wide", xs.every((r, i) => i === 0 || r.left >= xs[i - 1].right), xs.map((r) => Math.round(r.left) + "-" + Math.round(r.right)).join());
         box.remove();
       });
+    }
+
+    // ---------- The Trends page in the real dashboard (site/summaries data) ----------
+    // Checks hold for any number of sales days: expected values come from HUFTMetrics on the loaded data.
+    const frame = document.createElement("iframe");
+    frame.style.cssText = "width:1280px;height:900px;border:1px solid #ccc;margin-top:12px";
+    document.body.appendChild(frame);
+    const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
+    frame.src = "index.html?navtest&v=2026-12-11a&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
+    await loaded;
+    const w = frame.contentWindow, d = w.document;
+    const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };
+    const shown = (el) => !!el && el.getClientRects().length > 0;
+    const $ = (s) => d.querySelector(s), $$ = (s) => Array.from(d.querySelectorAll(s));
+    const ready = await until(() => w.HUFT_STATE && w.HUFT_TRENDS && w.HUFT_TRENDS.charts && w.HUFT_TRENDS.charts.net_sales);
+    check("Trends page draws once the data is in", ready);
+    if (ready) {
+      const S = w.HUFT_STATE, TR = w.HUFT_TRENDS, WM = w.HUFTMetrics;
+      const ch = (id) => TR.charts[id];
+      const drawn = (sel) => $$(sel + " .trend-card").filter((c) => shown(c) && c.querySelector("svg")).length;
+      check("Page is built, not marked as being built", !/This page is being built/i.test($("#page-trends").textContent) && !$("#page-trends .soon-card"));
+      check("Header and sub line", /^Trends$/.test($("#title-trends").textContent.trim()) && /How HUFT sales, availability and supply move over time/.test($("#page-trends .hero-sub").textContent));
+      check("Top line has 8 charts", drawn("#trend-top") === 8, drawn("#trend-top"));
+      check("Top line follows Home's card order",
+        $$("#trend-top .trend-card").map((c) => c.dataset.chart).join() === "gmv_mrp,net_sales,units_sold,discount_pct,aov,atq,platform_mix,contribution_pct",
+        $$("#trend-top .trend-card").map((c) => c.dataset.chart).join());
+      check("Net sales tree has 5 charts", drawn("#trend-tree") === 5, drawn("#trend-tree"));
+      check("Tree note says how it adds up", /Net sales = AOV x Orders\. AOV = ASP x ATQ\. Orders are counted as selling cities: there are no order counts in the data\./.test($("#trend-tree").textContent));
+      check("Discount has 1 chart", drawn("#trend-discount") === 1, drawn("#trend-discount"));
+      check("Availability has 3 charts", drawn("#trend-avail") === 3, drawn("#trend-avail"));
+      // Supply draws over its own PO dates: none may fall in the sales dates.
+      const poIn = S.supplyDates.some((x) => x >= TR.state.from && x <= TR.state.to);
+      check("Supply has 3 charts, drawn when POs fall in the dates", $$("#trend-supply .trend-card").length === 3 && drawn("#trend-supply") === (poIn ? 3 : 0) &&
+        (poIn || /No POs in the picked dates/.test($("#trend-supply").textContent)), drawn("#trend-supply"));
+
+      // The shared filter card sits on Trends, without Home's date field.
+      check("Shared filter card is on Trends", !!$("#page-trends .filter-card") && !$("#page-home .filter-card"));
+      check("Home's date field is hidden on Trends", !shown($(".filter-card .field-date")));
+
+      // Default: daily, every sales date.
+      const sd = S.salesDates;
+      check("Default grain is daily over the sales dates", TR.state.grain === "day" && TR.state.from === sd[0] && TR.state.to === sd[sd.length - 1], JSON.stringify(TR.state));
+      check("One point per sales date", ch("net_sales").periods.length === sd.length &&
+        $$('#trend-top [data-chart="net_sales"] .tchart-pt').length === sd.length, ch("net_sales").periods.length);
+      const p0 = ch("net_sales").periods[0];
+      const home0 = WM.topLine(S.records, Object.assign({}, w.HUFT_FILTERS(), { from: p0.from, to: p0.to }));
+      check("First day's net sales match Home for that day", near(ch("net_sales").series[0].values[0], home0.net_sales));
+
+      // Weekly
+      $('#trend-grain [data-grain="week"]').click();
+      check("Weekly redraws by week", await until(() => TR.state.grain === "week" && /^Week of/.test(ch("net_sales").periods[0].label)));
+      const wk0 = ch("net_sales").periods[0];
+      const homeWk = WM.topLine(S.records, Object.assign({}, w.HUFT_FILTERS(), { from: wk0.from, to: wk0.to }));
+      check("First week's net sales equal Home's for that week", near(ch("net_sales").series[0].values[0], homeWk.net_sales), ch("net_sales").series[0].values[0] + " vs " + homeWk.net_sales);
+      check("Tree adds up each week: net = AOV x orders, AOV = ASP x ATQ", ch("tree_net_sales").series[0].values.every((v, i) => {
+        const aov = ch("tree_aov").series[0].values[i], ord = ch("tree_orders").series[0].values[i], asp = ch("tree_asp").series[0].values[i], atq = ch("tree_atq").series[0].values[i];
+        return v == null || (near(v, aov * ord) && near(aov, asp * atq));
+      }));
+      check("Weekly AOV and ATQ say per selling city in the week", /in the week/.test($('[data-chart="tree_aov"]').textContent) && /in the week/.test($('[data-chart="atq"]').textContent));
+      const disc = ch("discount");
+      check("Discount chart: all picked platforms plus one line per platform",
+        disc.series.map((s) => s.name).join() === ["All picked platforms"].concat(S.platforms).join(), disc.series.map((s) => s.name).join());
+      check("Discount for all platforms comes from totals", near(disc.series[0].values[0], 100 * (1 - homeWk.net_sales / homeWk.gmv_mrp)));
+      check("Availability: one line per platform", ["weighted_osa_pct", "out_of_stock_pct", "ds_listing_pct"].every((k) => ch(k).series.map((s) => s.name).join() === S.platforms.join()));
+
+      // Supply: Zepto and Instamart only, with the notes.
+      const supNames = ch("supply_units_ordered").series.map((s) => s.name);
+      check("Supply has no Blinkit line", supNames.indexOf("Blinkit") < 0 && supNames.length === S.supplyPlatforms.length, supNames.join());
+      check("Supply shows the Blinkit note", shown($("#trend-blinkit")) && /Blinkit supply flow is coming in the next update/.test($("#trend-blinkit").textContent));
+      check("Supply says fill rate and units lost count closed POs only", /Fill rate and units lost count closed POs only, so recent periods can look low\./.test($("#trend-supply").textContent));
+
+      // Estimate tags
+      const tagged = (id) => { const t = $('[data-chart="' + id + '"] figcaption .tag'); return shown(t) && /Estimate/.test(t.textContent); };
+      check("Estimate tags on AOV, ATQ, Orders and HUFT share of category sales",
+        ["aov", "atq", "contribution_pct", "tree_aov", "tree_atq", "tree_orders"].every(tagged) && !tagged("net_sales") && !tagged("tree_asp"));
+
+      // Pick only Zepto in the shared filter card.
+      $('#platform-chips .chip[data-v="Blinkit"]').click();
+      $('#platform-chips .chip[data-v="Instamart"]').click();
+      check("Picking only Zepto redraws the charts", await until(() => ch("platform_mix").series.length === 1 && ch("platform_mix").series[0].name === "Zepto"));
+      const zp = ch("platform_mix").periods[0];
+      const zf = Object.assign({}, w.HUFT_FILTERS(), { from: zp.from, to: zp.to });
+      const zUnits = WM.topLine(S.records, zf).units_sold, allUnits = WM.topLine(S.records, Object.assign({}, zf, { platforms: S.platforms })).units_sold;
+      check("Platform mix is Zepto's share of all platforms", near(ch("platform_mix").series[0].values[0], 100 * zUnits / allUnits), ch("platform_mix").series[0].values[0]);
+      check("Net sales follow the filter", near(ch("net_sales").series[0].values[0], WM.topLine(S.records, zf).net_sales));
+      check("Supply shows Zepto only and no Blinkit note", ch("supply_units_ordered").series.map((s) => s.name).join() === "Zepto" && !shown($("#trend-blinkit")));
+      $('#platform-chips .chip[data-v="__all"]').click();
+      if (!$("#blinkit-modal").hidden) $("#modal-ok").click();
+      check("All platforms again", await until(() => ch("platform_mix").series.length === S.platforms.length));
+
+      // Trends' own dates do not touch Home's.
+      const homeFrom = S.picked.from, homeTo = S.picked.to;
+      $('#trend-presets [data-preset="all"]').click();
+      const allDates = S.salesDates.concat(S.supplyDates).sort();
+      check("All dates spans first to last of sales and supply", await until(() => TR.state.from === allDates[0] && TR.state.to === allDates[allDates.length - 1]), JSON.stringify(TR.state));
+      check("Trends' dates leave Home's dates as they were", S.picked.from === homeFrom && S.picked.to === homeTo);
+      check("Supply draws its 3 charts over all dates", drawn("#trend-supply") === 3 && ch("supply_units_ordered").periods.length > 0, drawn("#trend-supply"));
+      // Hover lines up sales and supply charts by period, not by position.
+      const sk = ch("net_sales").periods[0].key, si = ch("supply_units_ordered").periods.findIndex((p) => p.key === sk);
+      d.dispatchEvent(new w.CustomEvent("trends:hover", { detail: { index: 0, key: sk } }));
+      const supMarker = $('[data-chart="supply_units_ordered"] .tchart-marker');
+      const supPt = $('[data-chart="supply_units_ordered"] .tchart-pt[data-index="' + si + '"]');
+      check("Hovering a sales period marks the same period on supply", si >= 0 ? supMarker.style.display !== "none" && supMarker.getAttribute("x1") === supPt.getAttribute("cx") : supMarker.style.display === "none", si);
+      d.dispatchEvent(new w.CustomEvent("trends:hover", { detail: { index: null } }));
+      check("A preset per month in the data", $$("#trend-presets [data-preset^='m-']").length === new Set(allDates.map((x) => x.slice(0, 7))).size &&
+        /October 2026/.test($("#trend-presets").textContent));
+
+      // Monthly gate, per chart group on its own dates.
+      $('#trend-grain [data-grain="month"]').click();
+      await until(() => TR.state.grain === "month");
+      const inRange = (list) => list.filter((x) => x >= TR.state.from && x <= TR.state.to);
+      const salesMonths = T.monthsCovered(inRange(S.salesDates)), supplyMonths = T.monthsCovered(inRange(S.supplyDates));
+      const msg = (n) => "Monthly needs at least 3 months of data. The data covers " + n + (n === 1 ? " month" : " months") + " so far.";
+      ["#trend-top", "#trend-tree", "#trend-discount", "#trend-avail"].forEach((sel) => {
+        const gate = $(sel + " .trend-gate");
+        if (salesMonths < 3) check(sel + ": monthly shows the 3-month message", shown(gate) && gate.textContent.trim() === msg(salesMonths) && drawn(sel) === 0, gate && gate.textContent);
+        else check(sel + ": monthly draws the charts", !shown(gate) && drawn(sel) > 0);
+      });
+      const sgate = $("#trend-supply .trend-gate");
+      if (supplyMonths >= 3) check("Supply draws monthly when its dates span 3 months", !shown(sgate) && drawn("#trend-supply") === 3 && ch("supply_units_ordered").periods.length === supplyMonths, supplyMonths);
+      else check("Supply shows the 3-month message", shown(sgate) && sgate.textContent.trim() === msg(supplyMonths));
+
+      // Going to Home: the filter card goes back with Home's own dates.
+      w.location.hash = "home";
+      check("Filter card goes back to Home", await until(() => !$("#page-home").hidden && !!$("#page-home .filter-card")));
+      check("Home's date field shows again", shown($("#page-home .field-date")));
+      check("Home keeps its own dates", S.picked.from === homeFrom && S.picked.to === homeTo);
+      w.location.hash = "trends";
+      check("Back on Trends, its own choices are kept", await until(() => !!$("#page-trends .filter-card") && TR.state.grain === "month" && TR.state.from === allDates[0]));
     }
 
     const passed = results.filter(Boolean).length;

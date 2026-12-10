@@ -24,7 +24,7 @@
     const until = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };
     const frame = document.getElementById("frame");
     const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
-    frame.src = "index.html?navtest&t=" + Date.now() + "#settings";   // fresh copy, never a cached one
+    frame.src = "index.html?navtest&v=2026-12-11a&t=" + Date.now() + "#settings";   // fresh copy, never a cached one
     await loaded;
     const w = frame.contentWindow, d = w.document;
     check("Settings script is loaded", await until(() => w.HUFT_SETTINGS && typeof w.HUFT_SETTINGS.render === "function"));

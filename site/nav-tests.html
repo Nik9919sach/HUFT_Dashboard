@@ -12,7 +12,7 @@
 <body>
   <h1 id="head">Running…</h1>
   <ul id="out"></ul>
-  <iframe id="frame" src="index.html?navtest&v=2026-12-10b"></iframe>
+  <iframe id="frame" src="index.html?navtest&v=2026-12-11a"></iframe>
   <script>
   // Checks for the sidebar and page switching (site/nav.js). Loads the real dashboard in a frame.
   (async () => {
@@ -45,7 +45,15 @@
     check("Home shows at start, and only Home", visible().join() === "home", visible().join());
     check("Home link is marked as the current page", link("home") && link("home").getAttribute("aria-current") === "page");
     const net = () => Math.round(w.HUFT_STATE.view.top.net_sales);
-    check("Home net sales is the check number 43,11,630", net() === 4311630, net());
+    // With the 1 Oct data, Home must show the golden check numbers. With more days, it must
+    // show what HUFTMetrics works out on the loaded data.
+    const golden = w.HUFT_STATE.salesDates.length === 1;
+    const expected = golden ? { net: 4311630, units: 22586 } : (() => {
+      const t = w.HUFTMetrics.topLine(w.HUFT_STATE.records, w.HUFT_FILTERS());
+      return { net: Math.round(t.net_sales), units: Math.round(t.units_sold) };
+    })();
+    const goldenName = golden ? "the check number " : "HUFTMetrics' ";
+    check("Home net sales is " + goldenName + expected.net, net() === expected.net, net());
 
     for (const p of ["trends", "forecast", "settings"]) {
       link(p).click();
@@ -54,16 +62,17 @@
       check(p + ": address shows #" + p, w.location.hash === "#" + p, w.location.hash);
       check(p + ": link is marked as the current page", link(p).getAttribute("aria-current") === "page" && !link("home").hasAttribute("aria-current"));
       if (p === "settings") check("settings: page is built, not marked as being built", !/being built/i.test(page(p).textContent) && !!page(p).querySelector("#set-status"));
+      else if (p === "trends") check("trends: page is built, not marked as being built", !/This page is being built/i.test(page(p).textContent) && !!page(p).querySelector("#trend-top"));
       else check(p + ": page says it is being built", /being built/i.test(page(p).textContent));
     }
 
     link("home").click();
     check("Back to Home from the sidebar", await until(() => visible().join() === "home"), visible().join());
     await wait(700);
-    check("Home numbers are unchanged after moving between pages", net() === 4311630, net());
+    check("Home numbers are unchanged after moving between pages", net() === expected.net, net());
     // Animations: wait for them to settle, then check where they ended.
     const units = () => d.querySelector('#cards .num[data-key="units_sold"]').textContent;
-    check("Units card ends on 22,586 after the count-up", await until(() => units().replace(/\D/g, "") === "22586"), units());
+    check("Units card ends on " + expected.units + " after the count-up", await until(() => units().replace(/\D/g, "") === String(expected.units)), units());
 
     const pill = d.getElementById("side-pill");
     check("Active marker sits on the Home link", await until(() => Math.abs(pill.offsetTop - link("home").offsetTop) <= 1),
@@ -92,8 +101,9 @@
     check("Tabbing into the rail opens it too", await until(() => sw() >= 220), sw());
     link("trends").dispatchEvent(new w.FocusEvent("focusout", { bubbles: true, relatedTarget: d.body }));
     check("Tabbing out of the rail closes it", await until(() => sw() <= 80), sw());
-    check("Pages being built carry a marker on the rail, Home and Settings do not",
-      ["trends", "forecast"].every((p) => link(p).querySelector(".side-dot")) && !link("home").querySelector(".side-dot") && !link("settings").querySelector(".side-dot"));
+    check("Only Forecast, still being built, carries a marker on the rail",
+      link("forecast").querySelector(".side-dot") && ["home", "trends", "settings"].every((p) => !link(p).querySelector(".side-dot")));
+    check("Trends link is not labelled as being built", !/being built/i.test(link("trends").textContent + link("trends").dataset.label));
     check("No collapse button left over", !d.getElementById("side-collapse"));
 
     // HUFT appears once: the sidebar holds the logo, the page header doesn't repeat it.

@@ -1,7 +1,9 @@
 // A small SVG line chart for the Trends page. No libraries.
-// HUFTChart.line(el, { periods, series: [{ name, color, values }], fmt, unitNote })
+// HUFTChart.line(el, { periods, series: [{ name, color, values }], fmt, axisFmt, unitNote })
+// axisFmt (optional) writes the y axis labels, for example short lakh values; fmt writes the tooltip.
 // Charts share one hover: moving over any chart fires "trends:hover" on document
-// with { index }, and every chart shows its marker at that index.
+// with { index, key }, and every chart shows its marker at the period with that key (charts
+// with different periods, such as sales and supply, line up by period), or at index when no key.
 (function () {
   const NS = "http://www.w3.org/2000/svg";
   const ML = 56, MR = 50, MT = 14, MB = 30;
@@ -32,9 +34,9 @@
     el.classList.add("tchart");
     // Draw in real pixels (viewBox = the container width now) so 12px labels stay 12px.
     // If the box is resized later the svg just scales, so it stays correct.
-    const W = Math.max(240, Math.round(el.clientWidth || 640)), H = Math.max(170, Math.round(W * 0.4));
+    const W = Math.max(240, Math.round(el.clientWidth || 640)), H = Math.max(170, Math.min(320, Math.round(W * 0.4)));   // wide charts stop growing taller
     const IW = W - ML - MR, IH = H - MT - MB;
-    const periods = opts.periods || [], series = opts.series || [], fmt = opts.fmt || String;
+    const periods = opts.periods || [], series = opts.series || [], fmt = opts.fmt || String, axisFmt = opts.axisFmt || fmt;
     const n = periods.length;
     const all = [];
     series.forEach((s) => s.values.forEach((v) => { if (v !== null && v !== undefined) all.push(v); }));
@@ -47,7 +49,7 @@
 
     ax.ticks.forEach((t) => {
       svg.appendChild(svgEl("line", { class: "tchart-grid", x1: ML, x2: W - MR, y1: y(t), y2: y(t) }));
-      svg.appendChild(svgEl("text", { class: "tchart-ylabel", x: ML - 8, y: y(t) + 4, "text-anchor": "end" }, fmt(t)));
+      svg.appendChild(svgEl("text", { class: "tchart-ylabel", x: ML - 8, y: y(t) + 4, "text-anchor": "end" }, axisFmt(t)));
     });
     const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(IW / 110))));
     periods.forEach((p, i) => {
@@ -117,7 +119,9 @@
 
     function onHover(e) {
       if (!svg.isConnected) { off(); return; }
-      const i = e.detail ? e.detail.index : null;
+      const det = e.detail || {};
+      let i = det.index;
+      if (det.key != null && i != null) i = periods.findIndex((p) => p.key === det.key);
       setIndex(i);
       if (i === null || i === undefined || e.detail.source !== el) tip.style.display = "none";
     }
@@ -131,7 +135,7 @@
       const px = ((e.clientX - r.left) / r.width) * W;
       let best = 0;
       for (let i = 1; i < n; i++) if (Math.abs(x(i) - px) < Math.abs(x(best) - px)) best = i;
-      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: best, source: el } }));
+      document.dispatchEvent(new CustomEvent("trends:hover", { detail: { index: best, key: periods[best].key, source: el } }));
       showTip(best);
     });
     svg.addEventListener("mouseleave", () => {

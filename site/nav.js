@@ -63,6 +63,8 @@
       if (t !== token) return;
       PAGES.forEach((q) => { const el = pageEl(q); el.hidden = q !== p; el.classList.remove("leave", "enter"); });
       if (!first) window.scrollTo(0, 0);
+      // Pages that draw at their real width (Trends) listen for this.
+      document.dispatchEvent(new CustomEvent("huft:page", { detail: { page: p } }));
       if (!calm()) { void next.offsetWidth; next.classList.add("enter"); }
       // Home's numbers count up again when you come back to it.
       if (p === "home" && !first && window.HUFT_INTRO) window.HUFT_INTRO();

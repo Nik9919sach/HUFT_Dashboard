@@ -694,3 +694,33 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .tchart-tip { position: absolute; top: 8px; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--white); border-radius: 8px; box-shadow: var(--shadow-lift); padding: 8px 10px; font-size: 12px; color: var(--ink); }
 .tchart-tip-head { font-weight: 500; margin-bottom: 4px; }
 .tchart-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+
+/* ---------- Trends page (site/trends.js) ---------- */
+#page-trends .field-date, #page-trends .filter-summary { display: none; }
+.trend-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; margin-top: 14px; background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; }
+.trend-bar .chips { flex-wrap: wrap; }
+.trend-range { font-size: 12px; color: var(--text-2); margin-left: auto; padding-bottom: 8px; }
+.trend-grid { display: grid; gap: 14px; }
+.trend-grid[hidden], .trend-gate[hidden], .trends-main .chart-empty[hidden] { display: none; }
+.trend-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.trend-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.trend-grid-1 { grid-template-columns: minmax(0, 1fr); }
+.trend-tree-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "net net net net" "aov aov ord ord" "asp atq . ."; }
+.trend-card { padding: 14px 16px 10px; min-width: 0; }
+.trend-card figcaption { display: flex; flex-direction: column; margin-bottom: 6px; }
+.trend-card .chart-title { display: flex; align-items: center; gap: 8px; }
+.trend-card .tag[hidden] { display: none; }
+.trend-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-2); margin-bottom: 4px; }
+.trend-legend > span { display: inline-flex; align-items: center; }
+.trend-legend .dot { margin-right: 5px; }
+.trend-plot { min-width: 0; }
+.trend-gate { padding: 12px 14px; background: var(--white); border-left: 4px solid var(--orange); border-radius: 6px; font-size: 13px; }
+@media (max-width: 1180px) {
+  .trend-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trend-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .trend-grid-4, .trend-grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .trend-tree-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "net" "aov" "ord" "asp" "atq"; }
+  .trend-range { margin-left: 0; }
+}

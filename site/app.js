@@ -147,6 +147,9 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       const v = state.view;
+      // Home's dates are not Trends' dates: on other pages, only warn when nothing is picked.
+      const onHome = !window.HUFT_NAV || window.HUFT_NAV.current() === "home";
+      if (v && !v.nothing && !onHome) return;
       if (!v || v.nothing) { toast("Nothing picked. Pick a platform, a location and a product.", "warn"); return; }
       toast("Showing " + v.summaryParts.slice(0, -1).concat(v.productPieces).join(" · ") + " · " + money(v.top.net_sales) + " net sales");
     }, 350);
@@ -401,6 +404,8 @@
       about: "GRN date minus HUFT invoice date, averaged over lines with more than 0 days (as in the Excel)." },
   ];
   const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS);
+  // Trends (site/trends.js) reuses Home's labels, estimate flags, formats and colours.
+  window.HUFT_UI = { FMT, PLATFORM_COLOR, SALES_CARDS, AVAIL_CARDS, SUPPLY_CARDS, niceDate };
   // With single variants picked, listing covers only the rows where they sold: tag it as an estimate.
   function cardDef(def, values) {
     if (def.key !== "ds_listing_pct" || !values || !values.ds_listing_estimate) return def;
@@ -763,6 +768,7 @@
     renderCityTable(cityRows);
     renderAvailabilityDetail(filters, perPlatform, cityRows);
     renderSupply(filters, supplyPer, supplyTop);
+    if (window.HUFT_TRENDS) window.HUFT_TRENDS.refresh();
   }
 
   // ---------- pop-ups ----------
@@ -1069,6 +1075,8 @@
     window.HUFT_RENDER = render;
     window.HUFT_STATE = state;
     window.HUFT_FILTERS = currentFilters;
+    // Trends waits for this: the data is loaded and the filters are set.
+    document.dispatchEvent(new CustomEvent("huft:data"));
   }
 
   start();

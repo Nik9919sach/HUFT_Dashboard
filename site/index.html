@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-10d">
+  <link rel="stylesheet" href="styles.css?v=2026-12-11a">
 </head>
 <body>
   <!-- ---------- sidebar: one link per page (site/nav.js) ---------- -->
@@ -25,9 +25,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-6h4v6"/></svg>
         <span class="side-label side-fade" style="--i:1">Home</span>
       </a>
-      <a href="#trends" data-page="trends" data-label="Trends (being built)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l5-5 4 4 7-7"/><path d="M15 7h5v5"/></svg><span class="side-dot" aria-hidden="true"></span>
-        <span class="side-label side-fade" style="--i:2">Trends</span><span class="side-soon side-fade" style="--i:2">Being built</span>
+      <a href="#trends" data-page="trends" data-label="Trends">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l5-5 4 4 7-7"/><path d="M15 7h5v5"/></svg>
+        <span class="side-label side-fade" style="--i:2">Trends</span>
       </a>
       <a href="#forecast" data-page="forecast" data-label="Forecast (being built)">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12l6-6"/><path d="M15.5 4.5H19v3.5"/></svg><span class="side-dot" aria-hidden="true"></span>
@@ -385,37 +385,78 @@
   </footer>
   </div>
 
-  <!-- ---------- pages still being built ---------- -->
+  <!-- ---------- page: Trends (site/trends.js) ---------- -->
   <section class="page" id="page-trends" data-page="trends" aria-labelledby="title-trends" hidden>
-    <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
-<h1 id="title-trends">Trends</h1>
-      <p class="hero-sub">HUFT sales over several days, on Blinkit, Zepto and Instamart</p>
+    <header class="hero"><div class="hero-inner"><div class="brand"><div>
+      <h1 id="title-trends">Trends</h1>
+      <p class="hero-sub">How HUFT sales, availability and supply move over time</p>
     </div></div></div></header>
-    <main class="soon-main">
-      <div class="soon-card soon-in" style="--i:0">
-        <div class="soon-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l5-5 4 4 7-7"/><path d="M15 7h5v5"/></svg></div>
-        <div><span class="tag">Being built</span><h2>This page is being built</h2>
-          <p>Trends will show how HUFT sales move from day to day. It opens once the data covers more than one day.</p></div>
-      </div>
-      <div class="soon-grid">
-        <div class="soon-block soon-in" style="--i:1"><h3>What it will show</h3><ul>
-          <li>Net sales, units and discount by day, week and month</li>
-          <li>Each platform and city over time, side by side</li>
-          <li>The same filters as Home, including brand, category and variant</li></ul></div>
-        <div class="soon-block soon-in" style="--i:2"><h3>What it needs</h3><ul>
-          <li>Gobble Cube sales files for more days. Today only 1 Oct 2026 is in the data.</li></ul></div>
-      </div>
-      <figure class="soon-preview soon-in" style="--i:3">
-        <svg class="pv" viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
-          <path class="pv-grid" d="M0 40H600M0 80H600M0 120H600"/>
-          <path class="pv-area" d="M0 128 C60 120 80 70 140 80 S220 132 280 100 S380 30 440 52 S540 84 600 24 V160 H0Z"/>
-          <path class="pv-line" d="M0 128 C60 120 80 70 140 80 S220 132 280 100 S380 30 440 52 S540 84 600 24"/>
-        </svg>
-        <figcaption>Preview of the layout. Not real numbers.</figcaption>
-      </figure>
+    <main class="trends-main">
+      <!-- Home's filter card moves here while Trends is open (its date field is hidden here). -->
+      <div id="trend-filter-slot"></div>
+      <section class="trend-bar" aria-label="Dates and periods on Trends">
+        <div class="field">
+          <span class="field-label">Dates on Trends</span>
+          <div class="chips" id="trend-presets" role="group" aria-label="Dates on Trends"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">Show by</span>
+          <div class="chips" id="trend-grain" role="group" aria-label="Show by">
+            <button type="button" class="chip" data-grain="day">Daily</button>
+            <button type="button" class="chip" data-grain="week">Weekly</button>
+            <button type="button" class="chip" data-grain="month">Monthly</button>
+          </div>
+        </div>
+        <p class="trend-range" id="trend-range"></p>
+      </section>
+      <p class="empty" id="trend-empty" hidden>Pick at least one platform, one location and one product to see numbers.</p>
+
+      <section class="band" id="trend-top" aria-labelledby="trend-top-title">
+        <div class="band-head"><h2 id="trend-top-title">Top line</h2></div>
+        <p class="trend-gate" hidden></p>
+        <div class="trend-grid trend-grid-4"></div>
+        <p class="footnote">Each point is what Home shows with that day, week or month as its date range. A hollow point is a part week or part month. Estimates: the data has no order counts.</p>
+      </section>
+
+      <section class="band" id="trend-tree" aria-labelledby="trend-tree-title">
+        <div class="band-head"><h2 id="trend-tree-title">Net sales tree</h2></div>
+        <p class="trend-gate" hidden></p>
+        <div class="trend-grid trend-tree-grid"></div>
+        <p class="footnote">Net sales = AOV x Orders. AOV = ASP x ATQ. Orders are counted as selling cities: there are no order counts in the data.</p>
+      </section>
+
+      <section class="band" id="trend-discount" aria-labelledby="trend-discount-title">
+        <div class="band-head"><h2 id="trend-discount-title">Discount</h2></div>
+        <p class="trend-gate" hidden></p>
+        <div class="trend-grid trend-grid-1"></div>
+        <p class="footnote">1 minus net sales over GMV at MRP, worked out from totals for each period, never by averaging days or platforms.</p>
+      </section>
+
+      <section class="band" id="trend-avail" aria-labelledby="trend-avail-title">
+        <div class="band-head"><h2 id="trend-avail-title">Availability by platform</h2></div>
+        <p class="trend-gate" hidden></p>
+        <div class="trend-grid trend-grid-3"></div>
+        <p class="footnote">Out-of-stock rate is 100% minus weighted OSA, as on Home.</p>
+      </section>
+
+      <section class="band" id="trend-supply" aria-labelledby="trend-supply-title">
+        <div class="band-head"><h2 id="trend-supply-title">Supply (Zepto and Instamart)</h2></div>
+        <div class="coming" id="trend-blinkit" hidden>
+          <img class="coming-logo" src="img/blinkit.png" alt="">
+          <div>
+            <p class="coming-title">Blinkit supply flow is coming in the next update</p>
+            <p class="coming-text">Blinkit sales and availability are ready above. The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file, which is being built now. Zepto and Instamart supply are shown here.</p>
+          </div>
+        </div>
+        <p class="trend-gate" hidden></p>
+        <p class="chart-empty" id="trend-supply-none" hidden>Pick Zepto or Instamart to see supply.</p>
+        <div class="trend-grid trend-grid-3"></div>
+        <p class="footnote">By PO date. Fill rate and units lost count closed POs only, so recent periods can look low.</p>
+      </section>
     </main>
   </section>
 
+  <!-- ---------- pages still being built ---------- -->
   <section class="page" id="page-forecast" data-page="forecast" aria-labelledby="title-forecast" hidden>
     <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
 <h1 id="title-forecast">Forecast</h1>
@@ -526,12 +567,15 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="metrics.js?v=2026-12-10d"></script>
-  <script src="insights.js?v=2026-12-10d"></script>
-  <script src="calendar.js?v=2026-12-10d"></script>
-  <script src="category-icons.js?v=2026-12-10d"></script>
-  <script src="app.js?v=2026-12-10d"></script>
-  <script src="nav.js?v=2026-12-10d"></script>
-  <script src="settings.js?v=2026-12-10d"></script>
+  <script src="metrics.js?v=2026-12-11a"></script>
+  <script src="insights.js?v=2026-12-11a"></script>
+  <script src="calendar.js?v=2026-12-11a"></script>
+  <script src="category-icons.js?v=2026-12-11a"></script>
+  <script src="app.js?v=2026-12-11a"></script>
+  <script src="trends-core.js?v=2026-12-11a"></script>
+  <script src="trends-chart.js?v=2026-12-11a"></script>
+  <script src="trends.js?v=2026-12-11a"></script>
+  <script src="nav.js?v=2026-12-11a"></script>
+  <script src="settings.js?v=2026-12-11a"></script>
 </body>
 </html>
