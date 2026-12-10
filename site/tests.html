@@ -257,6 +257,20 @@
       allTop: { net_sales: 400 }, cities: [], regions: [], supply: [] });
     check("Insights: single platform shows its share (25.0%)", calm.length === 1 && calm[0].text.includes("25.0%"), JSON.stringify(calm));
 
+    // 12. Platform mix (shared with the Trends page)
+    const mixAll = M.platformMix(rec, { platforms: allP }, allP);
+    const mixSum = Object.keys(mixAll.shares).reduce((s, k) => s + mixAll.shares[k], 0);
+    check("Mix: shares of all three platforms sum to 100", Math.abs(mixSum - 100) < 0.01, "got " + mixSum);
+    check("Mix: several platforms picked gives scope 'picked'", mixAll.scope === "picked", mixAll.scope);
+    check("Mix: headline is the leading platform's share (Blinkit)", mixAll.lead === "Blinkit" && near(mixAll.headline, mixAll.shares.Blinkit), mixAll.lead + " " + mixAll.headline);
+    const zU = M.topLine(rec, { platforms: ["Zepto"] }).units_sold;
+    const allU = M.topLine(rec, { platforms: allP }).units_sold;
+    const mixZ = M.platformMix(rec, { platforms: ["Zepto"] }, allP);
+    check("Mix: one platform = its units over all platforms' units", near(mixZ.shares.Zepto, 100 * zU / allU), "got " + mixZ.shares.Zepto);
+    check("Mix: one platform gives scope 'all', lead and headline set", mixZ.scope === "all" && mixZ.lead === "Zepto" && near(mixZ.headline, mixZ.shares.Zepto));
+    const mixNone = M.platformMix(rec, { platforms: allP, products: [] }, allP);
+    check("Mix: no matching rows gives null headline", mixNone.headline === null && mixNone.lead === null, JSON.stringify(mixNone));
+
     const failed = results.filter((r) => !r.ok);
     document.getElementById("results").innerHTML = results.map((r) =>
       '<li class="' + (r.ok ? "pass" : "fail") + '">' + (r.ok ? "PASS " : "FAIL ") + r.name +

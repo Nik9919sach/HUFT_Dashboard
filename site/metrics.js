@@ -286,6 +286,27 @@
     return out;
   }
 
+  // Platform mix: each platform's share of units sold.
+  // Several platforms picked: shares among the picked ones, headline = the leader's share.
+  // One platform picked: its share of units across allPlatforms (same other filters).
+  function platformMix(records, filters, allPlatforms) {
+    const picked = filters.platforms || [];
+    const per = picked.map((p) => ({ platform: p, units: topLine(records, Object.assign({}, filters, { platforms: [p] })).units_sold }));
+    const shares = {};
+    if (per.length > 1) {
+      const total = per.reduce((s, p) => s + p.units, 0);
+      per.forEach((p) => { shares[p.platform] = total ? 100 * p.units / total : null; });
+      if (!total) return { shares: shares, headline: null, lead: null, scope: "picked" };
+      const lead = per.reduce((a, b) => (b.units > a.units ? b : a));
+      return { shares: shares, headline: shares[lead.platform], lead: lead.platform, scope: "picked" };
+    }
+    const all = topLine(records, Object.assign({}, filters, { platforms: allPlatforms.slice() })).units_sold;
+    const one = per.length ? per[0] : null;
+    const value = one && all ? 100 * one.units / all : null;
+    if (one) shares[one.platform] = value;
+    return { shares: shares, headline: value, lead: value == null ? null : one.platform, scope: "all" };
+  }
+
   global.HUFTMetrics = {
     toRecords: toRecords,
     makeSales: makeSales,
@@ -293,6 +314,7 @@
     totals: totals,
     metricsFromTotals: metricsFromTotals,
     topLine: topLine,
+    platformMix: platformMix,
     platformTable: platformTable,
     cityTable: cityTable,
     supplyTotals: supplyTotals,

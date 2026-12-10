@@ -735,17 +735,13 @@
 
     // Platform mix: each platform's share of units sold. Headline = the leading platform's share;
     // with one platform picked, its share of HUFT units across all platforms.
+    const mix = M.platformMix(state.records, filters, state.platforms);
     const unitsPicked = perPlatform.reduce((s, p) => s + p.m.units_sold, 0);
     perPlatform.forEach((p) => { p.m.platform_mix = unitsPicked ? 100 * p.m.units_sold / unitsPicked : null; });
-    let mixUnit = "";
-    if (perPlatform.length > 1) {
-      const lead = perPlatform.reduce((a, b) => (b.m.units_sold > a.m.units_sold ? b : a));
-      top.platform_mix = lead.m.platform_mix;
-      mixUnit = "on " + lead.platform;
-    } else {
-      top.platform_mix = allSales.units_sold ? 100 * top.units_sold / allSales.units_sold : null;
-      mixUnit = "of HUFT units";
-    }
+    top.platform_mix = mix.headline;
+    const mixUnit = perPlatform.length > 1
+      ? "on " + (mix.lead || perPlatform.reduce((a, b) => (b.m.units_sold > a.m.units_sold ? b : a)).platform)
+      : "of HUFT units";
 
     const compare = filters.platforms.length > 1 ? perPlatform : null;
     const context = filters.platforms.length === 1 && !nothing ? { label: "all platforms", m: allSales } : null;
