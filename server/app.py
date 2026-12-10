@@ -13,6 +13,8 @@ Serves the dashboard pages from site/ and a small settings API:
 
 The daily scheduler (engine/schedule.py) is not started here. "Run now" is the only trigger.
 """
+import gzip
+import os
 import re
 import secrets
 import sys
@@ -20,8 +22,8 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, redirect, request, send_from_directory, session
-from werkzeug.security import check_password_hash
+from flask import Flask, Response, abort, jsonify, redirect, request, send_from_directory, session
+from werkzeug.security import check_password_hash, safe_join
 
 from engine import config as config_module
 from engine.ledger import Ledger
@@ -86,6 +88,8 @@ def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir
     app.secret_key = config.secret_key or secrets.token_hex(32)
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
     site = Path(site_dir or SITE_DIR)
+    gzip_cache = {}  # file path -> ((modified time, size), compressed bytes)
+    gzip_lock = threading.Lock()
 
     def default_source(folder):
         if folder.kind == "drive":
@@ -126,7 +130,31 @@ def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir
 
     @app.get("/site/<path:path>")
     def site_file(path):
+        if path.startswith("summaries/") and path.endswith(".json") and _accepts_gzip():
+            target = safe_join(str(site), path)
+            if target is not None and os.path.isfile(target):
+                return _gzipped_json(Path(target))
         return send_from_directory(site, path)
+
+    def _accepts_gzip():
+        return request.accept_encodings["gzip"] > 0
+
+    def _gzipped_json(target):
+        """Compressed copy of a summary file, rebuilt only when the file changes."""
+        info = target.stat()
+        key = str(target)
+        stamp = (info.st_mtime_ns, info.st_size)
+        with gzip_lock:
+            cached = gzip_cache.get(key)
+            if cached is None or cached[0] != stamp:
+                cached = (stamp, gzip.compress(target.read_bytes(), compresslevel=6, mtime=0))
+                gzip_cache[key] = cached
+        response = Response(cached[1], mimetype="application/json")
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Vary"] = "Accept-Encoding"
+        response.headers["Cache-Control"] = "no-cache"
+        response.last_modified = info.st_mtime
+        return response
 
     @app.post("/api/login")
     def login():

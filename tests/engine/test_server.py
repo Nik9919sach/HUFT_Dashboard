@@ -1,4 +1,6 @@
 """The web service: serves the dashboard and the settings API."""
+import gzip
+import os
 import tempfile
 import threading
 import time
@@ -185,6 +187,63 @@ class TestStaticFiles(ServerTestCase):
                     "/site/..%2Fdata%2FQC_Product_Master.csv", "/site/../config.toml"):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url).status_code, 404)
+
+
+class TestCompressedSummaries(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.site = root / "site"
+        (self.site / "summaries").mkdir(parents=True)
+        self.file = self.site / "summaries" / "sales.json"
+        self.body = b'{"rows": [' + b"1, 2, 3, " * 500 + b"4]}"
+        self.file.write_bytes(self.body)
+        config = Config(
+            admin_password_hash="", secret_key=SECRET,
+            run_time=datetime.strptime("07:00", "%H:%M").time(), data_dir=root / "data",
+            out_dir=root / "out", db_path=root / "state.db", credentials_file=root / "g.json",
+            host="127.0.0.1", port=8050)
+        self.app = create_app(config, build_fn=lambda d, o: None, site_dir=self.site)
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.app.extensions["huft_engine"].ledger.close()
+        self.tmp.cleanup()
+
+    def test_summary_json_sent_compressed_when_asked(self):
+        r = self.client.get("/site/summaries/sales.json", headers={"Accept-Encoding": "gzip, deflate"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.headers["Content-Encoding"], "gzip")
+        self.assertIn("Accept-Encoding", r.headers["Vary"])
+        self.assertTrue(r.headers["Content-Type"].startswith("application/json"))
+        self.assertEqual(gzip.decompress(r.get_data()), self.body)
+        self.assertLess(len(r.get_data()), len(self.body))
+
+    def test_summary_json_plain_when_not_asked(self):
+        r = self.client.get("/site/summaries/sales.json", headers={"Accept-Encoding": "identity"})
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("Content-Encoding", r.headers)
+        self.assertEqual(r.get_data(), self.body)
+        r.close()
+
+    def test_compressed_copy_refreshes_after_rebuild(self):
+        headers = {"Accept-Encoding": "gzip"}
+        first = self.client.get("/site/summaries/sales.json", headers=headers)
+        self.assertEqual(gzip.decompress(first.get_data()), self.body)
+        new_body = b'{"rows": [9, 9, 9]}'
+        old = self.file.stat()
+        self.file.write_bytes(new_body)
+        os.utime(self.file, ns=(old.st_atime_ns, old.st_mtime_ns + 5_000_000_000))
+        second = self.client.get("/site/summaries/sales.json", headers=headers)
+        self.assertEqual(gzip.decompress(second.get_data()), new_body)
+
+    def test_compression_does_not_open_other_paths(self):
+        (self.site.parent / "secret.json").write_text("{}", encoding="utf-8")
+        headers = {"Accept-Encoding": "gzip"}
+        for url in ("/site/summaries/missing.json", "/site/summaries/../../secret.json",
+                    "/site/summaries/..%2F..%2Fsecret.json", "/site/summaries/%2E%2E/%2E%2E/secret.json"):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url, headers=headers).status_code, 404)
 
 
 class TestConfig(unittest.TestCase):
