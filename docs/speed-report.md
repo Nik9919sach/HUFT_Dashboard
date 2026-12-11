@@ -125,7 +125,7 @@ The service sends them compressed (gzip), and the page loads its data that way.
 | What | Time |
 |---|---|
 | Home, first render | 2.7 to 5.6 s (3 loads) |
-| Trends, first draw (Daily) | about 6 s |
+| Trends, first draw (Daily) | about 6 s before the speed fix; 0.59 to 0.66 s after it (see below) |
 | Trends, switch to Weekly | 1.0 to 1.5 s |
 | Trends, switch to Daily | 4.3 to 7.3 s |
 | Trends, click one platform, Weekly | about 1 s |
@@ -153,14 +153,20 @@ Timings on the same 30 days, same laptop, browser pane showing. "Before" was mea
 | Trends, switch to Weekly (whole redraw, first time) | 1.0 to 1.5 s (first table) | about 0.38 s |
 | Trends, switch back to Daily (seen before) | 4.3 to 7.3 s (first table) | about 0.07 s |
 | Trends, switch back to Weekly (seen before) | 1.0 to 1.5 s (first table) | about 0.05 s |
+| Home, first render (all 30 days, plain files) | 2.7 to 5.6 s (first table) | 3.5 to 5.6 s (6 loads) |
+| Trends, first draw (Daily, 30 points), from opening Trends | about 6 s (first table) | 0.59 to 0.66 s (3 loads) |
+| Trends, click one platform (Zepto off), until Trends has redrawn | about 1 s, Weekly (first table) | 1.0 to 1.6 s (6 clicks); of this the Trends redraw is 0.27 to 0.36 s and the rest is Home working out its own page again for all 30 days |
+
+The last three rows were measured after the final review fixes (Home now reuses the numbers it already has for the platform mix, which saves about 0.2 s of each Home render at 30 days). They were taken through the plain static server on port 8000, not the dashboard service, so the page downloads the files uncompressed (18.5 MB); the browser pane was showing. Home's first render is mostly downloading and reading the files. The platform click is now mostly Home: every filter change also works out Home's cards, charts and city table for all 30 days (about 1.1 to 1.3 s), even while Trends is showing.
 
 Weekly is no longer faster than Daily: the time now follows the number of rows in the picked dates, not the number of points, and both cover the same 30 days.
 
 | Check after the fix | Result |
 |---|---|
-| trends-tests.html | 126/126 (99 old checks plus 27 new equality checks) |
+| trends-tests.html | 126/126 (99 old checks plus 27 new equality checks); 140/140 after the final review fixes (product filter equality checks and the no platform check) |
 | nav-tests.html | 36/36 |
 | settings-tests.html | 28/28 |
+| tests.html on the real 1 Oct files (summaries rebuilt, then the 30 days put back) | 187/187 after the final review fixes |
 | tests.html (1 Oct numbers) | 39/187, the same checks fail as before the fix (it compares with the 1 Oct check numbers) |
 
 ### What the page shows with 30 days
