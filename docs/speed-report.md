@@ -186,3 +186,31 @@ Weekly is no longer faster than Daily: the time now follows the number of rows i
 | nav-tests.html | 35/36 as is (its 6 s wait runs out); 36/36 with a 40 s wait |
 | settings-tests.html | 28/28 |
 | tests.html (1 Oct numbers) | fails, as expected: it compares with the 1 Oct check numbers and the data now has 30 days |
+
+## 8. First open: latest day first (added 12 Dec 2026)
+
+Home used to download every day of data (5.2 MB compressed, 18 MB plain) and work it all out before it showed anything. Now the build also writes `summaries/latest/`: the sales, listing and size files cut to the latest sales day (657 KB plain, about 200 KB compressed). Home opens on the latest day, draws from those small files, and loads the full files in the background. Until they arrive, the date field is locked to the latest day with the note "Loading other dates…"; every other filter already works. Home also no longer works out its own numbers while another page is open (it does so when you come back).
+
+The first screen uses the same code and the same formulas as before, so its numbers are the full data's numbers for that day. nav-tests checks this: the latest-day files give exactly the same top line, platform table and city table as the full files, for all platforms, one platform, one city and one variant.
+
+Measured through the dashboard service (compressed files) on this laptop, 30 days loaded:
+
+| Step | Before | After |
+|---|---|---|
+| Data downloaded before Home shows | 5.2 MB | about 200 KB |
+| Home first screen | 3.9 s | 0.57 to 0.59 s |
+| All dates usable (date field unlocks) | 3.9 s | 2.6 to 2.8 s |
+| Trends opened first, first draw | about 4.5 s (estimate: 3.9 s, then the draw) | 3.2 s (it waits for all dates) |
+| One platform click on Trends | 1.0 to 1.6 s | about 0.2 s |
+
+Where the old 3.9 s went: page and scripts 0.4 s, download 0.8 s, reading the files 0.5 s, preparing the rows 0.8 s, building the filters and drawing Home with all 30 days 1.3 s.
+
+On a slower network the gain is larger, because the first screen needs about 200 KB instead of 5.2 MB. Opening Trends first still waits for every day; the planned API work removes that.
+
+| Check | Result |
+|---|---|
+| tests.html on the real 1 Oct files | 187/187 |
+| nav-tests.html | 52/52 on 1 Oct and on 30 days (16 new checks) |
+| trends-tests.html | 140/140 on 30 days |
+| settings-tests.html | 28/28 |
+| Python tests (11 files, outside tests/engine) | 118 tests, OK |

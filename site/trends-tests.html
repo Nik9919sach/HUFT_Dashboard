@@ -12,9 +12,9 @@
   <!-- Serve the project root (python -m http.server) and open /site/trends-tests.html. -->
   <h1 id="result">Running…</h1>
   <ul id="out"></ul>
-  <script src="metrics.js?v=2026-12-11h"></script>
-  <script src="trends-core.js?v=2026-12-11h"></script>
-  <script src="trends-chart.js?v=2026-12-11h"></script>
+  <script src="metrics.js?v=2026-12-12a"></script>
+  <script src="trends-core.js?v=2026-12-12a"></script>
+  <script src="trends-chart.js?v=2026-12-12a"></script>
   <script>
   (async function () {
     const out = document.getElementById("out");
@@ -210,7 +210,7 @@
     frame.style.cssText = "width:1280px;height:900px;border:1px solid #ccc;margin-top:12px";
     document.body.appendChild(frame);
     const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
-    frame.src = "index.html?navtest&v=2026-12-11h&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
+    frame.src = "index.html?navtest&v=2026-12-12a&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
     await loaded;
     const w = frame.contentWindow, d = w.document;
     const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };

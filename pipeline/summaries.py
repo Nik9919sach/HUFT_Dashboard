@@ -194,11 +194,14 @@ def write_atomic(path, text):
             time.sleep(0.1)
 
 
-def write_summary_json(summary, path, date_column="date", coded=None):
+def write_summary_json(summary, path, date_column="date", coded=None, only_date=None, extra=None):
     """Compact file: column names once, then rows as lists, plus the filter lists.
 
     coded: text columns written as a number pointing into data["lists"][column], which
     keeps big files small. The page turns them back into text (metrics.js toRecords).
+    only_date: keep only that day's rows. The lists and filter values still come from the
+    whole summary, so the cut file reads exactly like the full one.
+    extra: more keys to add to the file.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -206,8 +209,9 @@ def write_summary_json(summary, path, date_column="date", coded=None):
     text_columns = {date_column, "platform", "city", "brand", "category"} - set(coded)
     lists = {c: sorted(summary[c].astype(str).unique().tolist()) for c in coded}
     index = {c: {v: i for i, v in enumerate(lists[c])} for c in coded}
+    kept = summary if only_date is None else summary[summary[date_column].astype(str) == only_date]
     rows = []
-    for record in summary.itertuples(index=False):
+    for record in kept.itertuples(index=False):
         row = []
         for column, value in zip(summary.columns, record):
             if column in index:
@@ -226,8 +230,31 @@ def write_summary_json(summary, path, date_column="date", coded=None):
     }
     if coded:
         data["lists"] = lists
+    data.update(extra or {})
     write_atomic(path, json.dumps(data, separators=(",", ":")))
     return path
+
+
+SALES_CODED = ["date", "platform", "city"]
+LISTING_CODED = ["date", "platform", "city", "brand", "category"]
+SIZES_CODED = ["date", "platform", "city", "category"]
+
+
+def write_latest_files(out_dir, sales, listing, sizes):
+    """out_dir/latest/: sales, listing and sizes cut to the latest sales day.
+
+    Home draws its first screen from these small files, then loads the full ones. The
+    sales file also carries each variant's net sales over all days, which the page uses
+    to order the product filter the same way the full data would."""
+    latest_dir = Path(out_dir) / "latest"
+    day = str(sales["date"].astype(str).max())
+    totals = sales.groupby("product")["net_sales"].sum()
+    product_net_sales = {str(int(p)): _number(v) for p, v in totals.items()}
+    write_summary_json(sales, latest_dir / "sales.json", coded=SALES_CODED, only_date=day,
+                       extra={"product_net_sales": product_net_sales})
+    write_summary_json(listing, latest_dir / "listing.json", coded=LISTING_CODED, only_date=day)
+    write_summary_json(sizes, latest_dir / "sizes.json", coded=SIZES_CODED, only_date=day)
+    return latest_dir
 
 
 def write_products_json(products, path):

@@ -140,6 +140,56 @@ class TestJsonFile(unittest.TestCase):
         self.assertEqual(data["cities"], ["Delhi"])
 
 
+class TestLatestDayFiles(unittest.TestCase):
+    """summaries/latest/: the same files cut to the latest sales day, so Home can draw
+    its first screen before the full files arrive."""
+
+    def setUp(self):
+        self.sales = pd.DataFrame({
+            "date": ["2026-10-01", "2026-10-02", "2026-10-02"], "platform": ["Zepto", "Zepto", "Blinkit"],
+            "city": ["Delhi", "Pune", "Delhi"], "product": [7, 7, 9],
+            "gmv": [10.0, 20.0, 30.0], "net_sales": [8.0, 16.0, 24.5], "units": [1.0, 2.0, 3.0],
+        })
+        self.listing = pd.DataFrame({
+            "date": ["2026-10-01", "2026-10-02"], "platform": ["Zepto", "Zepto"], "city": ["Agra", "Pune"],
+            "brand": ["HUFT", "HUFT"], "category": ["Dog", "Dog"], "listing_sum": [50.0, 60.0], "listing_count": [1, 1],
+        })
+        self.sizes = pd.DataFrame({
+            "date": ["2026-10-01", "2026-10-02"], "platform": ["Zepto", "Zepto"], "city": ["Delhi", "Pune"],
+            "category": ["Dog", "Dog"], "category_size_sp": [100.0, 200.0],
+        })
+
+    def _write(self, tmp):
+        out = Path(tmp)
+        s.write_latest_files(out, self.sales, self.listing, self.sizes)
+        return {n: json.loads((out / "latest" / (n + ".json")).read_text(encoding="utf-8"))
+                for n in ("sales", "listing", "sizes")}
+
+    def test_rows_are_only_the_latest_sales_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._write(tmp)
+        for name, data in files.items():
+            dates = {data["lists"]["date"][r[0]] for r in data["rows"]}
+            self.assertEqual(dates, {"2026-10-02"}, name)
+        self.assertEqual(len(files["sales"]["rows"]), 2)
+
+    def test_lists_and_filter_values_match_the_full_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._write(tmp)
+            full = Path(tmp) / "sales.json"
+            s.write_summary_json(self.sales, full, coded=["date", "platform", "city"])
+            whole = json.loads(full.read_text(encoding="utf-8"))
+        latest = files["sales"]
+        for key in ("columns", "dates", "platforms", "cities", "lists"):
+            self.assertEqual(latest[key], whole[key], key)
+        self.assertEqual(files["listing"]["cities"], ["Agra", "Pune"])
+
+    def test_sales_carries_net_sales_per_product_over_all_days(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self._write(tmp)
+        self.assertEqual(files["sales"]["product_net_sales"], {"7": 24, "9": 24.5})
+
+
 @unittest.skipUnless(rd.HAS_DATA, rd.NO_DATA_REASON)
 class TestSalesSummaryOnRealData(unittest.TestCase):
     @classmethod

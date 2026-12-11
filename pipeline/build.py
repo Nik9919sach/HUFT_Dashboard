@@ -9,6 +9,7 @@ Files written to site/summaries/ (plan: docs/product-filter-plan.md):
   sizes.json     category size (SP) per date x platform x city x category, where HUFT sold
   supply.json    one row per PO date x platform x warehouse city
   geo.json       state and region of every city
+  latest/        sales, listing and sizes cut to the latest sales day (Home's first screen)
 """
 import time
 from pathlib import Path
@@ -37,15 +38,19 @@ def build(data_dir, out_dir):
     _report(summaries.write_products_json(product_list, out_dir / "products.json"), len(product_list), "variants")
 
     sales = summaries.build_product_sales_summary(huft, product_list)
-    _report(summaries.write_summary_json(sales, out_dir / "sales.json", coded=["date", "platform", "city"]), len(sales), "rows")
+    _report(summaries.write_summary_json(sales, out_dir / "sales.json", coded=summaries.SALES_CODED), len(sales), "rows")
 
     listing = summaries.build_listing_summary(huft, master)
-    _report(summaries.write_summary_json(listing, out_dir / "listing.json", coded=["date", "platform", "city", "brand", "category"]),
+    _report(summaries.write_summary_json(listing, out_dir / "listing.json", coded=summaries.LISTING_CODED),
             len(listing), "rows")
 
     sizes = summaries.build_category_size_summary(huft, categories)
-    _report(summaries.write_summary_json(sizes, out_dir / "sizes.json", coded=["date", "platform", "city", "category"]),
+    _report(summaries.write_summary_json(sizes, out_dir / "sizes.json", coded=summaries.SIZES_CODED),
             len(sizes), "rows")
+
+    latest_dir = summaries.write_latest_files(out_dir, sales, listing, sizes)
+    kb = sum(f.stat().st_size for f in latest_dir.glob("*.json")) / 1024
+    print(f"Wrote latest/ (the latest sales day, for Home's first screen): {kb:.0f} KB")
 
     lines = supply.supply_lines(data_dir)
     supply_summary = summaries.build_supply_summary(lines)

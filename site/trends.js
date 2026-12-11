@@ -250,6 +250,7 @@
     state.from = sd[0];
     state.to = sd[sd.length - 1];
     ready = true;
+    document.getElementById("trend-loading").hidden = true;
     refresh();
   }
   document.addEventListener("huft:data", init);

@@ -723,6 +723,13 @@
     const nothing = filters.platforms.length === 0 || (filters.cities && filters.cities.length === 0) ||
       (filters.products && filters.products.length === 0);
     document.getElementById("empty").hidden = !nothing;
+    // Another page is open (Trends shares the filter card): skip Home's own numbers. They are
+    // worked out again when the sidebar brings you back to Home (nav.js calls HUFT_INTRO).
+    if (window.HUFT_NAV && window.HUFT_NAV.current() && window.HUFT_NAV.current() !== "home") {
+      state.view = Object.assign({}, state.view, { nothing });
+      if (window.HUFT_TRENDS) window.HUFT_TRENDS.refresh();
+      return;
+    }
     const top = M.topLine(state.records, filters);
     const perPlatform = filters.platforms.map((p) => ({ platform: p, m: M.topLine(state.records, Object.assign({}, filters, { platforms: [p] })) }));
     const allSales = M.topLine(state.records, Object.assign({}, filters, { platforms: state.platforms.slice() }));
@@ -959,17 +966,30 @@
   }
 
   // ---------- start ----------
+  // The big files (sales, listing, sizes) also come cut to the latest sales day in
+  // summaries/latest/. Home draws its first screen from those, then loads the full files
+  // in the background; only picking other dates waits for them.
+  const FILES = ["sales", "products", "listing", "sizes", "supply", "geo"];
+  const BIG = ["sales", "listing", "sizes"];
+  async function fetchJson(paths) {
+    const res = await Promise.all(paths.map((p) => fetch("summaries/" + p + ".json", { cache: "no-store" })));
+    if (res.some((r) => !r.ok)) return null;
+    return Promise.all(res.map((r) => r.json()));
+  }
+  let fullLoaded = false;
+
   async function start() {
-    const FILES = ["sales", "products", "listing", "sizes", "supply", "geo"];
     let files;
     try {
       if (window.HUFT_DATA) {
         // Single-file version (dist/): the data is built into the page, no server needed.
         files = window.HUFT_DATA;
+        fullLoaded = true;
       } else {
-        const res = await Promise.all(FILES.map((n) => fetch("summaries/" + n + ".json", { cache: "no-store" })));
-        if (res.some((r) => !r.ok)) throw new Error("missing file");
-        const loaded = await Promise.all(res.map((r) => r.json()));
+        // First screen from the latest-day files; the full files if those are missing.
+        let loaded = await fetchJson(FILES.map((n) => (BIG.includes(n) ? "latest/" + n : n)));
+        if (!loaded) { loaded = await fetchJson(FILES); fullLoaded = true; }
+        if (!loaded) throw new Error("missing file");
         files = {};
         FILES.forEach((n, i) => { files[n] = loaded[i]; });
       }
@@ -983,7 +1003,8 @@
     state.records = M.makeSales(files);
     // Variants, biggest net sales first; brands and categories follow the same order.
     const ns = new Map();
-    state.records.rows.forEach((r) => ns.set(r.product, (ns.get(r.product) || 0) + r.net_sales));
+    if (data.product_net_sales) Object.keys(data.product_net_sales).forEach((k) => ns.set(Number(k), data.product_net_sales[k]));
+    else state.records.rows.forEach((r) => ns.set(r.product, (ns.get(r.product) || 0) + r.net_sales));
     const brandNs = new Map(), catNs = new Map();
     state.records.products.forEach((x) => {
       brandNs.set(x.brand, (brandNs.get(x.brand) || 0) + (ns.get(x.product) || 0));
@@ -1009,8 +1030,8 @@
       state.allStates.forEach((x) => p.states.add(x));
       state.allCities.forEach((x) => p.cities.add(x));
       state.products.forEach((x) => { p.brands.add(x.brand); p.categories.add(x.category); p.variants.add(String(x.product)); });
-      p.from = state.dates[0];
-      p.to = state.dates[state.dates.length - 1];
+      // Home opens on the latest sales day.
+      p.from = p.to = state.salesDates[state.salesDates.length - 1];
     }
     selectEverything();
 
@@ -1041,7 +1062,7 @@
       refreshLocation();
       state.showAllCities = false;
       render();
-      toast("Filters reset. Showing everything.");
+      toast("Filters reset. Showing the latest day, every platform, location and product.");
     });
     document.getElementById("city-more").addEventListener("click", () => { state.showAllCities = !state.showAllCities; render(); });
 
@@ -1077,8 +1098,37 @@
     window.HUFT_RENDER = render;
     window.HUFT_STATE = state;
     window.HUFT_FILTERS = currentFilters;
-    // Trends waits for this: the data is loaded and the filters are set.
+    if (fullLoaded) dataReady();
+    else loadFullFiles(files);
+  }
+
+  // Trends waits for this: all dates are loaded and the filters are set.
+  function dataReady() {
+    window.HUFT_FULL_MS = performance.now();
     document.dispatchEvent(new CustomEvent("huft:data"));
+  }
+
+  // The full sales, listing and sizes files, after the first screen is up. Until they
+  // arrive the date field is locked to the latest day; every other filter already works.
+  async function loadFullFiles(files) {
+    const field = document.querySelector(".field-date");
+    const note = document.getElementById("date-loading");
+    field.classList.add("is-loading");
+    note.hidden = false;
+    let loaded = null;
+    try { loaded = await fetchJson(BIG); } catch (err) { loaded = null; }
+    if (!loaded) {
+      note.textContent = "Couldn't load the other dates. Reload the page to try again.";
+      return;
+    }
+    const full = Object.assign({}, files);
+    BIG.forEach((n, i) => { full[n] = loaded[i]; });
+    state.records = M.makeSales(full);
+    fullLoaded = true;
+    field.classList.remove("is-loading");
+    note.hidden = true;
+    render();
+    dataReady();
   }
 
   start();

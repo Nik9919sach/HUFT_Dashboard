@@ -20,7 +20,9 @@ T0, T1, T2 = datetime(2026, 12, 9, 7), datetime(2026, 12, 10, 7), datetime(2026,
 
 
 def snapshot(folder):
-    return {p.name: p.read_bytes() for p in sorted(Path(folder).iterdir())}
+    """Every output file, subfolders included (latest/), keyed by its path in the folder."""
+    folder = Path(folder)
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
 @unittest.skipUnless(rd.HAS_SUPPLY_DATA, rd.NO_DATA_REASON)

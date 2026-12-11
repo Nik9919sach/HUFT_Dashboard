@@ -64,6 +64,8 @@ main { max-width: var(--page); margin: 0 auto; padding: 0 24px 48px; }
 .filter-grid { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: flex-end; }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field-date { flex: 0 0 340px; }
+.field-date.is-loading #date-range { pointer-events: none; opacity: 0.6; }
+.date-loading { margin: 6px 0 0; font-size: 12px; color: var(--text-3); }
 .field-chips .chips { flex-wrap: nowrap; }
 .field-multi { flex: 1 1 200px; max-width: 280px; }
 .field-label { font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }

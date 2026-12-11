@@ -12,7 +12,7 @@
 <body>
   <h1 id="head">Running…</h1>
   <ul id="out"></ul>
-  <iframe id="frame" src="index.html?navtest&v=2026-12-11h"></iframe>
+  <iframe id="frame" src="index.html?navtest&v=2026-12-12a"></iframe>
   <script>
   // Checks for the sidebar and page switching (site/nav.js). Loads the real dashboard in a frame.
   (async () => {
@@ -55,6 +55,36 @@
     })();
     const goldenName = golden ? "the check number " : "HUFTMetrics' ";
     check("Home net sales is " + goldenName + expected.net, net() === expected.net, net());
+
+    // First screen: Home opens on the latest sales day, drawn from summaries/latest/. Those
+    // files must give exactly the numbers the full files give for that day.
+    const S = w.HUFT_STATE, M = w.HUFTMetrics, last = S.salesDates[S.salesDates.length - 1];
+    check("Home opens on the latest sales day (" + last + ")", S.picked.from === last && S.picked.to === last, S.picked.from + " to " + S.picked.to);
+    check("All dates load after the first screen", await until(() => w.HUFT_FULL_MS, 30000));
+    check("Date field unlocks once all dates are in", !d.querySelector(".field-date").classList.contains("is-loading") && d.getElementById("date-loading").hidden);
+    const getJson = (p) => fetch("summaries/" + p + ".json?t=" + Date.now()).then((r) => r.json());
+    const [ls, ll, lz, pr, fs, fl, fz] = await Promise.all(["latest/sales", "latest/listing", "latest/sizes", "products", "sales", "listing", "sizes"].map(getJson));
+    const latestStore = M.makeSales({ sales: ls, listing: ll, sizes: lz, products: pr });
+    const fullStore = M.makeSales({ sales: fs, listing: fl, sizes: fz, products: pr });
+    const someCity = S.allCities.find((c) => fullStore.rows.some((r) => r.city === c && r.date === last));
+    const cases = [
+      ["all platforms", { platforms: S.platforms.slice(), cities: null, products: null, brands: null, categories: null }],
+      ["one platform", { platforms: [S.platforms[S.platforms.length - 1]], cities: null, products: null, brands: null, categories: null }],
+      ["one city", { platforms: S.platforms.slice(), cities: [someCity], products: null, brands: null, categories: null }],
+      ["one variant", { platforms: S.platforms.slice(), cities: null, products: [S.products[0].product], brands: null, categories: null }],
+    ];
+    cases.forEach(([label, f0]) => {
+      const f = Object.assign({ from: last, to: last }, f0);
+      ["topLine", "platformTable", "cityTable"].forEach((fn) => {
+        const a = JSON.stringify(M[fn](latestStore, f)), b = JSON.stringify(M[fn](fullStore, f));
+        check("Latest-day files give the full files' " + fn + " (" + label + ")", a === b, a.slice(0, 80) + " vs " + b.slice(0, 80));
+      });
+    });
+    // Product filter order: by net sales over all days, as the full data gives it.
+    const ns = new Map();
+    fullStore.rows.forEach((r) => ns.set(r.product, (ns.get(r.product) || 0) + r.net_sales));
+    const sameNs = Object.keys(ls.product_net_sales).every((k) => Math.abs(ls.product_net_sales[k] - (ns.get(Number(k)) || 0)) < 0.01);
+    check("Latest sales file carries each variant's net sales over all days", sameNs && Object.keys(ls.product_net_sales).length === ns.size);
 
     for (const p of ["trends", "forecast", "settings"]) {
       link(p).click();
