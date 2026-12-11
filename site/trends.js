@@ -193,7 +193,7 @@
     const ctx = {
       picked: f.platforms,
       supplyPicked: supplyPicked,
-      sales: salesPeriods.length ? T.salesSeries(S.records, f, salesPeriods, S.platforms) : [],
+      sales: salesPeriods.length && !nothing ? T.salesSeries(S.records, f, salesPeriods, S.platforms) : [],
       supply: supplyPeriods.length && supplyPicked.length ? T.supplySeries(S.supply, f, supplyPeriods, S.supplyPlatforms) : [],
     };
 
@@ -201,7 +201,8 @@
     GROUPS.forEach((g) => {
       const isSupply = g.kind === "supply";
       const gate = isSupply ? supplyGate : salesGate;
-      const none = isSupply && !supplyPicked.length;
+      // Nothing picked: the "Pick at least one ..." note says so; no empty sales charts under it.
+      const none = isSupply ? !supplyPicked.length : nothing;
       g.gate.hidden = !gate || none;
       g.gate.textContent = gate ? gateText(T.monthsCovered(inRange(isSupply ? S.supplyDates : S.salesDates))) : "";
       if (isSupply) document.getElementById("trend-supply-none").hidden = !none;

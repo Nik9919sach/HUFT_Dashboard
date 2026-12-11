@@ -12,9 +12,9 @@
   <!-- Serve the project root (python -m http.server) and open /site/trends-tests.html. -->
   <h1 id="result">Running…</h1>
   <ul id="out"></ul>
-  <script src="metrics.js?v=2026-12-11g"></script>
-  <script src="trends-core.js?v=2026-12-11g"></script>
-  <script src="trends-chart.js?v=2026-12-11g"></script>
+  <script src="metrics.js?v=2026-12-11h"></script>
+  <script src="trends-core.js?v=2026-12-11h"></script>
+  <script src="trends-chart.js?v=2026-12-11h"></script>
   <script>
   (async function () {
     const out = document.getElementById("out");
@@ -112,6 +112,25 @@
       ["a city", { platforms: ["Blinkit", "Zepto"], cities: ["Goa"], products: null }], ["no platform picked", { platforms: [], cities: null, products: null }],
     ];
     fixtureCases.forEach(([pn, pl]) => fixtureFilters.forEach(([fn, f]) => check("Fast series equals Home exactly: " + pn + ", " + fn, sameAsHome(store, f, pl, ALL, M, T))));
+    // Product filter, built as app.js productFilter builds it: a whole brand (products of that
+    // brand on the picked platforms, brands: [brand], categories: null = all its categories) and a
+    // single variant (products: [one], brands and categories not narrowed). Fixture with 2 brands,
+    // each one group sold on both platforms.
+    const grouped = M.makeSales({
+      sales: { columns: ["date", "platform", "city", "product", "gmv", "net_sales", "units", "units_without_discount"],
+        rows: salesRows.map((r, i) => r.slice(0, 3).concat([(i >> 1) % 3 === 0 ? (r[1] === "Blinkit" ? 3 : 4) : (r[1] === "Blinkit" ? 1 : 2)], r.slice(4))) },
+      products: { columns: ["product", "category", "group", "brand", "platform"],
+        rows: [[1, "Dry food", 1, "HUFT", "Blinkit"], [2, "Dry food", 1, "HUFT", "Zepto"], [3, "Treats", 2, "Sara's", "Blinkit"], [4, "Treats", 2, "Sara's", "Zepto"]] },
+    });
+    const productFilters = [
+      ["whole brand HUFT", Object.assign({}, filters, { products: [1, 2], brands: ["HUFT"], categories: null })],
+      ["one variant", Object.assign({}, filters, { products: [3], brands: null, categories: null })],
+      ["whole brand HUFT, one platform", { platforms: ["Zepto"], cities: null, products: [2], brands: ["HUFT"], categories: null }],
+    ];
+    check("Product fixture: a whole brand is part of the sales, not all of it", M.topLine(grouped, productFilters[0][1]).units_sold > 0 &&
+      M.topLine(grouped, productFilters[0][1]).units_sold < M.topLine(grouped, filters).units_sold);
+    productFilters.forEach(([fn, f]) => [["part and whole weeks", wk], ["daily over the range", T.periods(dates, "day", "2026-09-28", "2026-10-18")]].forEach(([pn, pl]) =>
+      check("Fast series equals Home exactly with a product filter: " + fn + ", " + pn, sameAsHome(grouped, f, pl, ALL, M, T))));
     // Rows not sorted by date: the slice keeps their order, so sums add up the same way.
     const mixed = M.makeSales({
       sales: { columns: ["date", "platform", "city", "product", "gmv", "net_sales", "units", "units_without_discount"], rows: salesRows.slice().reverse().map((r, i) => r.slice(0, 4).concat([r[4] + 0.1 * (i % 7), r[5] + 0.01 * (i % 3), r[6], r[7] + 0.333])) },
@@ -191,7 +210,7 @@
     frame.style.cssText = "width:1280px;height:900px;border:1px solid #ccc;margin-top:12px";
     document.body.appendChild(frame);
     const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
-    frame.src = "index.html?navtest&v=2026-12-11g&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
+    frame.src = "index.html?navtest&v=2026-12-11h&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
     await loaded;
     const w = frame.contentWindow, d = w.document;
     const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };
@@ -245,6 +264,14 @@
       const realFilters = [["all platforms", base], ["one platform", Object.assign({}, base, { platforms: [S.platforms[0]] })],
         ["city " + city, Object.assign({}, base, { cities: [city] })], ["no platform picked", Object.assign({}, base, { platforms: [] })]];
       realCases.forEach(([pn, pl]) => realFilters.forEach(([fn, f]) => check("Loaded data: fast series equals Home exactly, " + pn + ", " + fn, sameAsHome(S.records, f, pl, S.platforms, WM, WT))));
+      // Product filter on the loaded data, built as app.js productFilter builds it.
+      const soldProduct = S.records.rows[0].product, info = S.records.byProduct.get(soldProduct);
+      const brandProducts = S.records.products.filter((p) => p.brand === info.brand && base.platforms.indexOf(p.platform) >= 0).map((p) => p.product);
+      const realProductFilters = [
+        ["whole brand " + info.brand, Object.assign({}, base, { products: brandProducts, brands: [info.brand], categories: null })],
+        ["one variant", Object.assign({}, base, { products: [soldProduct], brands: null, categories: null })],
+      ];
+      realCases.forEach(([pn, pl]) => realProductFilters.forEach(([fn, f]) => check("Loaded data: fast series equals Home exactly with a product filter, " + pn + ", " + fn, sameAsHome(S.records, f, pl, S.platforms, WM, WT))));
 
       // Weekly
       $('#trend-grain [data-grain="week"]').click();
@@ -284,6 +311,11 @@
       check("Platform mix is Zepto's share of all platforms", near(ch("platform_mix").series[0].values[0], 100 * zUnits / allUnits), ch("platform_mix").series[0].values[0]);
       check("Net sales follow the filter", near(ch("net_sales").series[0].values[0], WM.topLine(S.records, zf).net_sales));
       check("Supply shows Zepto only and no Blinkit note", ch("supply_units_ordered").series.map((s) => s.name).join() === "Zepto" && !shown($("#trend-blinkit")));
+      // No platform picked: only the "Pick at least one ..." note, no empty sales charts.
+      $('#platform-chips .chip[data-v="Zepto"]').click();
+      check("No platform picked: the note shows and no sales chart grid is shown", await until(() => shown($("#trend-empty")) &&
+        ["#trend-top", "#trend-tree", "#trend-discount", "#trend-avail"].every((sel) => !shown($(sel + " .trend-grid"))) &&
+        !/No sales in the picked dates/.test($("#page-trends").innerText) && shown($("#trend-supply-none"))));
       $('#platform-chips .chip[data-v="__all"]').click();
       if (!$("#blinkit-modal").hidden) $("#modal-ok").click();
       check("All platforms again", await until(() => ch("platform_mix").series.length === S.platforms.length));
