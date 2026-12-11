@@ -12,9 +12,9 @@
   <!-- Serve the project root (python -m http.server) and open /site/trends-tests.html. -->
   <h1 id="result">Running…</h1>
   <ul id="out"></ul>
-  <script src="metrics.js"></script>
-  <script src="trends-core.js"></script>
-  <script src="trends-chart.js"></script>
+  <script src="metrics.js?v=2026-12-11g"></script>
+  <script src="trends-core.js?v=2026-12-11g"></script>
+  <script src="trends-chart.js?v=2026-12-11g"></script>
   <script>
   (async function () {
     const out = document.getElementById("out");
@@ -88,6 +88,39 @@
     check("City with no sales in a week gives top null", goa[0].top !== null && goa[1].top === null && goa[2].top === null);
     check("Null week has empty mix headline", goa[1].mix.headline === null);
 
+    // Fast path: each period works on its own dates' rows only. Every value must be exactly
+    // what HUFTMetrics gives on the whole store for that period (same numbers, not just close).
+    const sameAsHome = (st, f, periodList, all, Mx, Tx) => {
+      const got = Tx.salesSeries(st, f, periodList, all);
+      return periodList.every((p, i) => {
+        const pf = Object.assign({}, f, { from: p.from, to: p.to });
+        const top = Mx.topLine(st, pf);
+        const per = {};
+        (f.platforms || []).forEach((x) => { per[x] = Mx.topLine(st, Object.assign({}, pf, { platforms: [x] })); });
+        const want = { top: top.units_sold > 0 ? top : null, perPlatform: per, mix: Mx.platformMix(st, pf, all) };
+        const have = { top: got[i].top, perPlatform: got[i].perPlatform, mix: got[i].mix };
+        return JSON.stringify(have) === JSON.stringify(want);
+      });
+    };
+    check("sliceDates exists", typeof M.sliceDates === "function");
+    const dayOne = T.periods(dates, "day", "2026-10-02", "2026-10-02");
+    const fixtureCases = [
+      ["one day", dayOne], ["part and whole weeks", wk], ["daily over the range", T.periods(dates, "day", "2026-09-28", "2026-10-18")],
+    ];
+    const fixtureFilters = [
+      ["both platforms", filters], ["one platform", { platforms: ["Zepto"], cities: null, products: null }],
+      ["a city", { platforms: ["Blinkit", "Zepto"], cities: ["Goa"], products: null }], ["no platform picked", { platforms: [], cities: null, products: null }],
+    ];
+    fixtureCases.forEach(([pn, pl]) => fixtureFilters.forEach(([fn, f]) => check("Fast series equals Home exactly: " + pn + ", " + fn, sameAsHome(store, f, pl, ALL, M, T))));
+    // Rows not sorted by date: the slice keeps their order, so sums add up the same way.
+    const mixed = M.makeSales({
+      sales: { columns: ["date", "platform", "city", "product", "gmv", "net_sales", "units", "units_without_discount"], rows: salesRows.slice().reverse().map((r, i) => r.slice(0, 4).concat([r[4] + 0.1 * (i % 7), r[5] + 0.01 * (i % 3), r[6], r[7] + 0.333])) },
+      products: { columns: ["product", "category", "group", "brand", "platform"], rows: [[1, "Dry food", 1, "HUFT", "Blinkit"]] },
+    });
+    const slice = M.sliceDates(mixed, wk[1].from, wk[1].to).rows, filtered = M.applyFilters(mixed.rows, { from: wk[1].from, to: wk[1].to });
+    check("sliceDates keeps the rows and their order when rows are not sorted by date", slice.length === filtered.length && slice.every((r, i) => r === filtered[i]), slice.length + " vs " + filtered.length);
+    check("Fast series equals Home exactly on rows not sorted by date", sameAsHome(mixed, filters, wk, ALL, M, T) && sameAsHome(mixed, filters, T.periods(dates, "day", "2026-09-28", "2026-10-18"), ALL, M, T));
+
     // Supply series
     const supply = M.toRecords({
       columns: ["po_date", "platform", "city", "pos_raised", "po_lines", "units_ordered", "units_dispatched", "units_received", "closed_ordered", "closed_received", "units_lost", "days_sum", "days_lines"],
@@ -158,13 +191,14 @@
     frame.style.cssText = "width:1280px;height:900px;border:1px solid #ccc;margin-top:12px";
     document.body.appendChild(frame);
     const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
-    frame.src = "index.html?navtest&v=2026-12-11a&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
+    frame.src = "index.html?navtest&v=2026-12-11g&t=" + Date.now() + "#trends";   // fresh copy, never a cached one
     await loaded;
     const w = frame.contentWindow, d = w.document;
     const until = async (fn, ms = 8000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };
     const shown = (el) => !!el && el.getClientRects().length > 0;
     const $ = (s) => d.querySelector(s), $$ = (s) => Array.from(d.querySelectorAll(s));
-    const ready = await until(() => w.HUFT_STATE && w.HUFT_TRENDS && w.HUFT_TRENDS.charts && w.HUFT_TRENDS.charts.net_sales);
+    // Wait for the first draw to finish (generous limit for slow machines and many days of data).
+    const ready = await until(() => w.HUFT_STATE && w.HUFT_TRENDS && w.HUFT_TRENDS.draws > 0 && w.HUFT_TRENDS.charts.net_sales, 30000);
     check("Trends page draws once the data is in", ready);
     if (ready) {
       const S = w.HUFT_STATE, TR = w.HUFT_TRENDS, WM = w.HUFTMetrics;
@@ -197,6 +231,20 @@
       const p0 = ch("net_sales").periods[0];
       const home0 = WM.topLine(S.records, Object.assign({}, w.HUFT_FILTERS(), { from: p0.from, to: p0.to }));
       check("First day's net sales match Home for that day", near(ch("net_sales").series[0].values[0], home0.net_sales));
+
+      // Fast path on the loaded data: day, part week, whole week; all platforms, one platform,
+      // a city, no platform picked. Values must equal Home's exactly.
+      const WT = w.HUFTTrends, base = w.HUFT_FILTERS();
+      const weeks = WT.periods(sd, "week", sd[0], sd[sd.length - 1]);
+      const realCases = [["a day", WT.periods(sd, "day", sd[0], sd[0])]];
+      const partWk = weeks.find((p) => p.part) || (sd.length > 2 ? { key: "p", label: "p", from: sd[1], to: sd[2], part: true } : null);
+      if (partWk) realCases.push(["a part week", [partWk]]);
+      const wholeWk = weeks.find((p) => !p.part);
+      if (wholeWk) realCases.push(["a whole week", [wholeWk]]);
+      const city = S.records.rows[0].city;
+      const realFilters = [["all platforms", base], ["one platform", Object.assign({}, base, { platforms: [S.platforms[0]] })],
+        ["city " + city, Object.assign({}, base, { cities: [city] })], ["no platform picked", Object.assign({}, base, { platforms: [] })]];
+      realCases.forEach(([pn, pl]) => realFilters.forEach(([fn, f]) => check("Loaded data: fast series equals Home exactly, " + pn + ", " + fn, sameAsHome(S.records, f, pl, S.platforms, WM, WT))));
 
       // Weekly
       $('#trend-grain [data-grain="week"]').click();

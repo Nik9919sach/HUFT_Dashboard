@@ -66,7 +66,48 @@
       return true;
     });
   }
+  // ---------- rows by date, for working out many date ranges fast (Trends) ----------
+  // Each list's row numbers grouped by date, built once per list and kept while the list
+  // lives (rows do not change once loaded).
+  const dateIndexes = new WeakMap();
+  function dateIndex(list) {
+    let ix = dateIndexes.get(list);
+    if (!ix) {
+      const byDate = new Map();
+      list.forEach(function (r, i) { let b = byDate.get(r.date); if (!b) byDate.set(r.date, b = []); b.push(i); });
+      ix = Array.from(byDate, function (e) { return { date: e[0], rows: e[1] }; });
+      dateIndexes.set(list, ix);
+    }
+    return ix;
+  }
+  // The rows that applyFilters' date and platform tests keep, in their original order, so
+  // sums add up in the same order and give exactly the same totals.
+  function rowsBetween(list, from, to, platforms) {
+    if (!list) return list;
+    const p = platforms ? new Set(platforms) : null;
+    const picked = dateIndex(list).filter(function (b) { return !(from && b.date < from) && !(to && b.date > to); }).map(function (b) { return b.rows; });
+    let idx = picked.length === 1 ? picked[0] : [].concat.apply([], picked);
+    if (picked.length > 1 && !picked.every(function (b, i) { return i === 0 || picked[i - 1][picked[i - 1].length - 1] < b[0]; })) {
+      idx = idx.slice().sort(function (a, b) { return a - b; });
+    }
+    const out = [];
+    for (let i = 0; i < idx.length; i++) { const r = list[idx[i]]; if (!p || p.has(r.platform)) out.push(r); }
+    return out;
+  }
+  // The same store with only the rows dated inside [from, to] and, when platforms is a list,
+  // on those platforms. Every function here gives the same result on it as on the whole store
+  // with that date range and those platforms: share of units, listing and category size all
+  // use the same dates and platforms already.
+  function sliceDates(storeOrRows, from, to, platforms) {
+    const s = storeOf(storeOrRows);
+    const cut = function (list) { return rowsBetween(list, from, to, platforms); };
+    return Object.assign({}, s, { rows: cut(s.rows), listing: cut(s.listing), sizes: cut(s.sizes) });
+  }
   const withoutProducts = function (filters) { return Object.assign({}, filters, { products: null, brands: undefined, categories: undefined }); };
+
+  // Date, platform, city and category as one key, kept on the row after the first use
+  // (rows do not change once loaded), so views worked out many times do not rebuild it.
+  const sizeKey = function (r) { return r.sizeKey || (r.sizeKey = r.date + "|" + r.platform + "|" + r.city + "|" + r.category); };
 
   // The rows behind a view: sales rows, listing rows (or null: use the sales rows' own
   // listing, an estimate) and category size rows.
@@ -104,8 +145,8 @@
     if (s.sizes) {
       // Category size only where the picked products sold (same platform, city, date, category).
       const sold = new Set();
-      rows.forEach(function (r) { if (r.units > 0) sold.add(r.date + "|" + r.platform + "|" + r.city + "|" + r.category); });
-      sizes = applyFilters(s.sizes, withoutProducts(f)).filter(function (r) { return sold.has(r.date + "|" + r.platform + "|" + r.city + "|" + r.category); });
+      rows.forEach(function (r) { if (r.units > 0) sold.add(sizeKey(r)); });
+      sizes = applyFilters(s.sizes, withoutProducts(f)).filter(function (r) { return sold.has(sizeKey(r)); });
     }
     return { rows: rows, listing: listing, sizes: sizes, listingEstimate: estimate };
   }
@@ -290,8 +331,14 @@
   // Several platforms picked: shares among the picked ones, headline = the leader's share.
   // One platform picked: its share of units across allPlatforms (same other filters).
   function platformMix(records, filters, allPlatforms) {
-    const picked = filters.platforms || [];
-    const per = picked.map((p) => ({ platform: p, units: topLine(records, Object.assign({}, filters, { platforms: [p] })).units_sold }));
+    return platformMixOf(filters.platforms || [],
+      (p) => topLine(records, Object.assign({}, filters, { platforms: [p] })).units_sold,
+      () => topLine(records, Object.assign({}, filters, { platforms: allPlatforms.slice() })).units_sold);
+  }
+  // The same, from units already worked out: unitsOf(platform) gives a picked platform's units
+  // sold, allUnits() the units across allPlatforms (only asked for when one platform is picked).
+  function platformMixOf(picked, unitsOf, allUnits) {
+    const per = picked.map((p) => ({ platform: p, units: unitsOf(p) }));
     const shares = {};
     if (per.length > 1) {
       const total = per.reduce((s, p) => s + p.units, 0);
@@ -300,7 +347,7 @@
       const lead = per.reduce((a, b) => (b.units > a.units ? b : a));
       return { shares: shares, headline: shares[lead.platform], lead: lead.platform, scope: "picked" };
     }
-    const all = topLine(records, Object.assign({}, filters, { platforms: allPlatforms.slice() })).units_sold;
+    const all = allUnits();
     const one = per.length ? per[0] : null;
     const value = one && all ? 100 * one.units / all : null;
     if (one) shares[one.platform] = value;
@@ -311,10 +358,12 @@
     toRecords: toRecords,
     makeSales: makeSales,
     applyFilters: applyFilters,
+    sliceDates: sliceDates,
     totals: totals,
     metricsFromTotals: metricsFromTotals,
     topLine: topLine,
     platformMix: platformMix,
+    platformMixOf: platformMixOf,
     platformTable: platformTable,
     cityTable: cityTable,
     supplyTotals: supplyTotals,

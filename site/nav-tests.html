@@ -12,7 +12,7 @@
 <body>
   <h1 id="head">Running…</h1>
   <ul id="out"></ul>
-  <iframe id="frame" src="index.html?navtest&v=2026-12-11a"></iframe>
+  <iframe id="frame" src="index.html?navtest&v=2026-12-11g"></iframe>
   <script>
   // Checks for the sidebar and page switching (site/nav.js). Loads the real dashboard in a frame.
   (async () => {
@@ -33,7 +33,8 @@
     await new Promise((r) => { frame.onload = r; });
     const w = frame.contentWindow, d = frame.contentDocument;
     try { w.localStorage.removeItem("huft-side-rail"); } catch (e) { /* storage off */ }
-    await until(() => w.HUFT_STATE && w.HUFT_STATE.view);
+    // Wait for Home's first render to finish (generous limit for many days of data).
+    await until(() => w.HUFT_STATE && w.HUFT_STATE.view, 30000);
 
     const page = (p) => d.getElementById("page-" + p);
     const links = Array.from(d.querySelectorAll(".side-nav a[data-page]"));

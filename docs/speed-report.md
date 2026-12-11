@@ -133,7 +133,35 @@ The service sends them compressed (gzip), and the page loads its data that way.
 
 The browser pane was hidden during the runs, which can slow timings a little, so read these as rough.
 
-What this means: Trends is slower than the rest of the page at 30 days. Almost all of the time goes in one step, working out the daily sales series from the 1.9 lakh sales rows (about 5.7 s of the Daily draw). Drawing the 20 charts takes about 0.04 s, and the supply series 0.002 s. The time grows with the number of points on the chart, so Weekly (5 points) is about a quarter of Daily (30 points). A fix is to group the rows by day once and reuse that, instead of scanning all rows for each day. This is not done yet. Because of the delay, two page tests (trends-tests and nav-tests) fail on their built in wait times unless the wait is lengthened; with a longer wait they pass (see below).
+What this means: Trends is slower than the rest of the page at 30 days. Almost all of the time goes in one step, working out the daily sales series from the 1.9 lakh sales rows (about 5.7 s of the Daily draw). Drawing the 20 charts takes about 0.04 s, and the supply series 0.002 s. The time grows with the number of points on the chart, so Weekly (5 points) is about a quarter of Daily (30 points). A fix is to group the rows by day once and reuse that, instead of scanning all rows for each day. Because of the delay, two page tests (trends-tests and nav-tests) failed on their built in wait times unless the wait was lengthened. The fix is now in: see "Trends speed fix" below.
+
+### Trends speed fix (11 Dec 2026)
+
+What changed:
+
+- The sales rows (and the listing and category size rows) are grouped by date once, the first time Trends needs them, and that grouping is kept. Each day, week or month on the chart now works only on its own rows, not on all 1.9 lakh rows.
+- The numbers still come from Home's own functions (topLine and the platform mix rule), so each point is exactly what Home shows for that date range and those filters. A test checks this to the last digit for a day, a part week and a whole week, with all platforms, one platform, one city and no platform picked.
+- Periods already worked out are kept, so going back to a grain or filter seen before draws almost at once.
+- The test pages now wait for the first draw to finish (up to 30 s) instead of a fixed short wait.
+
+Timings on the same 30 days, same laptop, browser pane showing. "Before" was measured in the same way just before the fix, and is slower than the first table above because the laptop was busier that day.
+
+| What | Before | After |
+|---|---|---|
+| Daily sales series (30 points) | 8.7 to 12.4 s | 0.29 to 0.33 s |
+| Weekly sales series (5 points) | 1.9 to 2.8 s | 0.35 to 0.36 s |
+| Trends, switch to Weekly (whole redraw, first time) | 1.0 to 1.5 s (first table) | about 0.38 s |
+| Trends, switch back to Daily (seen before) | 4.3 to 7.3 s (first table) | about 0.07 s |
+| Trends, switch back to Weekly (seen before) | 1.0 to 1.5 s (first table) | about 0.05 s |
+
+Weekly is no longer faster than Daily: the time now follows the number of rows in the picked dates, not the number of points, and both cover the same 30 days.
+
+| Check after the fix | Result |
+|---|---|
+| trends-tests.html | 126/126 (99 old checks plus 27 new equality checks) |
+| nav-tests.html | 36/36 |
+| settings-tests.html | 28/28 |
+| tests.html (1 Oct numbers) | 39/187, the same checks fail as before the fix (it compares with the 1 Oct check numbers) |
 
 ### What the page shows with 30 days
 

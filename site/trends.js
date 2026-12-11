@@ -218,6 +218,7 @@
     if (!ready || page.hidden) return;
     dirty = false;
     draw();
+    api.draws++;
   }
 
   // ---------- the shared filter card ----------
@@ -251,6 +252,8 @@
     refresh();
   }
   document.addEventListener("huft:data", init);
-  window.HUFT_TRENDS = { refresh: refresh, state: state, charts: charts };
+  // draws: how many draws have finished (test pages wait on it).
+  const api = { refresh: refresh, state: state, charts: charts, draws: 0 };
+  window.HUFT_TRENDS = api;
   if (window.HUFT_STATE) init();   // single-file copy: the data was already there
 })();

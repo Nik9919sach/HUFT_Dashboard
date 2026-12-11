@@ -48,15 +48,37 @@
 
   const within = (filters, period) => Object.assign({}, filters, { from: period.from, to: period.to });
 
+  // Periods already worked out are kept per store and filters, so going back to a grain or
+  // filter seen before does no work again (the rows never change once loaded).
+  const seriesCache = new WeakMap();
+  const CACHE_MAX = 2000;
   function salesSeries(store, filters, periodList, allPlatforms) {
-    const M = global.HUFTMetrics;
+    let cache = seriesCache.get(store);
+    if (!cache || cache.size > CACHE_MAX) { cache = new Map(); seriesCache.set(store, cache); }
     return periodList.map((period) => {
-      const f = within(filters, period);
-      const top = M.topLine(store, f);
-      const perPlatform = {};
-      (filters.platforms || []).forEach((p) => { perPlatform[p] = M.topLine(store, Object.assign({}, f, { platforms: [p] })); });
-      return { period: period, top: top.units_sold > 0 ? top : null, perPlatform: perPlatform, mix: M.platformMix(store, f, allPlatforms) };
+      const key = JSON.stringify([within(filters, period), allPlatforms]);
+      if (!cache.has(key)) cache.set(key, salesOfPeriod(store, filters, period, allPlatforms));
+      return Object.assign({ period: period }, cache.get(key));
     });
+  }
+  // Each period works on only its own rows (HUFTMetrics.sliceDates, which groups the rows by
+  // date once and keeps that), so the time follows the rows in the period, not all rows.
+  // The values are the same as HUFTMetrics on the whole store with the period as the date range.
+  function salesOfPeriod(store, filters, period, allPlatforms) {
+    const M = global.HUFTMetrics;
+    const f = within(filters, period);
+    const top = M.topLine(M.sliceDates(store, period.from, period.to, filters.platforms), f);
+    const perPlatform = {};
+    (filters.platforms || []).forEach((p) => {
+      perPlatform[p] = M.topLine(M.sliceDates(store, period.from, period.to, [p]), Object.assign({}, f, { platforms: [p] }));
+    });
+    // Platform mix from the units above (Home's own rule in HUFTMetrics.platformMixOf). One
+    // platform picked: its share of units on every platform, from the sales rows alone.
+    const mix = M.platformMixOf(filters.platforms || [], (p) => perPlatform[p].units_sold, () => {
+      const salesOnly = { rows: M.sliceDates(store.rows || store, period.from, period.to).rows, listing: null, sizes: null };
+      return M.topLine(salesOnly, Object.assign({}, f, { platforms: allPlatforms.slice() })).units_sold;
+    });
+    return { top: top.units_sold > 0 ? top : null, perPlatform: perPlatform, mix: mix };
   }
 
   function supplySeries(records, filters, periodList, supplyPlatforms) {
