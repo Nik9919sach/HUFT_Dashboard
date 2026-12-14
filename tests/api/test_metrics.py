@@ -184,3 +184,38 @@ def test_concurrent_calls_build_the_cube_once(tmp_path, monkeypatch):
     [t.start() for t in ts]
     [t.join() for t in ts]
     assert out == [20] * 6 and len(calls) == 1
+
+
+def test_charts_of_one_click_work_out_the_series_once(tmp_path, monkeypatch):
+    # Trends asks one call per chart; they all need the same per-period series, worked out once.
+    import threading
+    path = small_db.make(tmp_path / "s.db")
+    M.clear_cache()
+    calls = []
+    real = M._sales_series
+
+    def slow(*a):
+        calls.append(1)
+        import time
+        time.sleep(0.2)
+        return real(*a)
+
+    monkeypatch.setattr(M, "_sales_series", slow)
+    ps = M.periods(["2026-10-01", "2026-10-02"], "day", *ALL)
+    out = []
+
+    def work():
+        c = dbmod.open_data_ro(path)
+        out.append(M.sales_series(c, F(), ps, ["Blinkit", "Zepto", "Instamart"], "day")[0]["top"]["units_sold"])
+        c.close()
+
+    ts = [threading.Thread(target=work) for _ in range(6)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    first = out[0]
+    assert out == [first] * 6 and len(calls) == 1
+    # Another pick is worked out afresh.
+    c = dbmod.open_data_ro(path)
+    M.sales_series(c, F(["Zepto"]), ps, ["Blinkit", "Zepto", "Instamart"], "day")
+    c.close()
+    assert len(calls) == 2

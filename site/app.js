@@ -1,7 +1,8 @@
-// Page 1: filters, cards, insights, charts, tables, pop-ups. All maths lives in metrics.js.
+// Page 1: filters, cards, insights, charts, tables, pop-ups. Every number comes from the API
+// (site/api.js, /api/v1/home/...): one call per widget, so one that fails never blanks the page.
 (function () {
   "use strict";
-  const M = window.HUFTMetrics;
+  const API = window.HUFTApi;
   const CITY_ROWS_SHOWN = 25;
   const PLATFORM_ORDER = ["Blinkit", "Zepto", "Instamart"];
   // Bar colours checked for colour blindness (dataviz validator). Logos carry identity.
@@ -12,7 +13,7 @@
   const REGION_COLOR = { North: "#2a78d6", South: "#d3622a", East: "#1b9e8f", West: "#a93fb0", Other: "#8f8f8a" };
 
   const state = {
-    records: [], supply: [], supplyPlatforms: [],
+    supplyPlatforms: [],
     salesDates: [], supplyDates: [], dates: [],
     platforms: [], geo: {}, allCities: [], allStates: [], allRegions: [],
     picked: { platforms: new Set(), regions: new Set(), states: new Set(), cities: new Set(), from: null, to: null,
@@ -151,7 +152,10 @@
       const onHome = !window.HUFT_NAV || window.HUFT_NAV.current() === "home";
       if (v && !v.nothing && !onHome) return;
       if (!v || v.nothing) { toast("Nothing picked. Pick a platform, a location and a product.", "warn"); return; }
-      toast("Showing " + v.summaryParts.slice(0, -1).concat(v.productPieces).join(" · ") + " · " + money(v.top.net_sales) + " net sales");
+      // The net sales come with the cards' answer; say nothing if that call failed or was overtaken.
+      Promise.resolve(v.calls && v.calls.cards).then((d) => {
+        if (d && state.view === v) toast("Showing " + v.summaryParts.slice(0, -1).concat(v.productPieces).join(" · ") + " · " + money(d.top.net_sales) + " net sales");
+      });
     }, 350);
   }
 
@@ -494,30 +498,22 @@
     });
   }
 
-  function regionTotals(filters) {
-    const byRegion = new Map();
-    M.applyFilters(state.records.rows, filters).forEach((r) => {
-      const g = regionOf(r.city);
-      const t = byRegion.get(g) || { net: 0, units: 0, cities: new Set() };
-      t.net += r.net_sales; t.units += r.units; if (r.units > 0) t.cities.add(r.city);
-      byRegion.set(g, t);
-    });
-    return REGION_ORDER.filter((g) => byRegion.has(g) && byRegion.get(g).net > 0)
-      .map((g) => ({ region: g, net: byRegion.get(g).net, units: byRegion.get(g).units, cities: byRegion.get(g).cities.size }))
-      .sort((a, b) => b.net - a.net);
-  }
-
-  function renderCharts(filters, perPlatform, regions, cityRows) {
-    const total = perPlatform.reduce((s, p) => s + p.m.net_sales, 0);
+  // ---------- charts (one widget each) ----------
+  function drawPlatformChart(d) {
+    const rows = d.rows;
+    const total = rows.reduce((s, p) => s + p.m.net_sales, 0);
     const onlyPlat = state.picked.platforms.size === 1;
-    hbars("chart-platform", perPlatform.filter((p) => p.m.net_sales > 0).map((p) => ({
+    hbars("chart-platform", rows.map((p) => ({
       label: p.platform, value: p.m.net_sales, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
       text: '<b class="pct-main">' + pct(total ? 100 * p.m.net_sales / total : null) + '</b> <span class="muted">' + money(p.m.net_sales) + "</span>",
       tip: tipRows(logo(p.platform) + p.platform, [["Net sales", money(p.m.net_sales)], ["Units sold", withUnit("units_sold", whole(p.m.units_sold))],
         ["Discount", pct(p.m.discount_pct)], ["Cities where sold", whole(p.m.cities_where_sold)]],
         onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
-    })), (d) => setOnlyPlatform(d.label));
-
+    })), (x) => setOnlyPlatform(x.label));
+  }
+  function drawRegionChart(d) {
+    const regions = d.rows;
+    state.view.regions = regions;
     const rTotal = regions.reduce((s, r) => s + r.net, 0);
     const onlyRegion = state.picked.regions.size === 1;
     hbars("chart-region", regions.map((r) => ({
@@ -525,14 +521,15 @@
       text: '<b class="pct-main">' + pct(rTotal ? 100 * r.net / rTotal : null) + '</b> <span class="muted">' + money(r.net) + "</span>",
       tip: tipRows(r.region, [["Net sales", money(r.net)], ["Units sold", withUnit("units_sold", whole(r.units))], ["Cities where sold", whole(r.cities)]],
         onlyRegion ? "Click to see all regions" : "Click to show " + r.region + " only"),
-    })), (d) => setOnlyRegion(d.label));
-
-    hbars("chart-cities", cityRows.slice(0, 10).map((c) => ({
+    })), (x) => setOnlyRegion(x.label));
+  }
+  function drawTopCities(d) {
+    hbars("chart-cities", d.rows.map((c) => ({
       label: c.city, value: c.net_sales, color: REGION_COLOR[regionOf(c.city)], badge: swatch(REGION_COLOR[regionOf(c.city)]),
       text: '<b class="pct-main">' + pct(c.share_of_net_sales_pct) + '</b> <span class="muted">' + money(c.net_sales) + "</span>",
       tip: tipRows(esc(c.city), [["State", esc(stateOf(c.city))], ["Net sales", money(c.net_sales)], ["Share of net sales", pct(c.share_of_net_sales_pct)],
         ["Units sold", withUnit("units_sold", whole(c.units_sold))], ["Platforms", c.platforms.join(", ")]], "Click for this city's detail"),
-    })), (d) => openCityDetail(d.label));
+    })), (x) => openCityDetail(x.label));
   }
 
   // ---------- city table ----------
@@ -598,35 +595,34 @@
   // ---------- availability detail ----------
   const OOS_ROWS_SHOWN = 15;
   const OOS_MIN_UNITS = 20;
-  function renderAvailabilityDetail(filters, perPlatform, cityRows) {
+  function drawAvailPlatforms(d) {
     const onlyPlat = state.picked.platforms.size === 1;
-    const plats = perPlatform.filter((p) => p.m.out_of_stock_pct != null).sort((a, b) => b.m.out_of_stock_pct - a.m.out_of_stock_pct);
+    const plats = d.rows.filter((p) => p.m.out_of_stock_pct != null).sort((a, b) => b.m.out_of_stock_pct - a.m.out_of_stock_pct);
     hbars("chart-oos-platform", plats.map((p) => ({
       label: p.platform, value: p.m.out_of_stock_pct, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
       text: '<b class="pct-main">' + pct(p.m.out_of_stock_pct) + "</b>",
       tip: tipRows(logo(p.platform) + p.platform, [["Out-of-stock rate", pct(p.m.out_of_stock_pct)], ["Weighted OSA", pct(p.m.weighted_osa_pct)],
         ["Dark store listing", pct(p.m.ds_listing_pct)]], onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
-    })), (d) => setOnlyPlatform(d.label));
-
-    const regionRows = REGION_ORDER.filter((r) => state.picked.regions.has(r)).map((r) => ({
-      region: r, m: M.topLine(state.records, withCities(filters, citiesInRegion(r))) })).filter((x) => x.m.out_of_stock_pct != null)
-      .sort((a, b) => b.m.out_of_stock_pct - a.m.out_of_stock_pct);
+    })), (x) => setOnlyPlatform(x.label));
+    hbars("chart-listing-platform", d.rows.filter((p) => p.m.ds_listing_pct != null).sort((a, b) => b.m.ds_listing_pct - a.m.ds_listing_pct).map((p) => ({
+      label: p.platform, value: p.m.ds_listing_pct, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
+      text: '<b class="pct-main">' + pct(p.m.ds_listing_pct) + "</b>",
+      tip: tipRows(logo(p.platform) + p.platform, [["Dark store listing", pct(p.m.ds_listing_pct)]], onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
+    })), (x) => setOnlyPlatform(x.label));
+  }
+  function drawOosRegions(d) {
     const onlyRegion = state.picked.regions.size === 1;
-    hbars("chart-oos-region", regionRows.map((x) => ({
+    hbars("chart-oos-region", d.rows.map((x) => ({
       label: x.region, value: x.m.out_of_stock_pct, color: REGION_COLOR[x.region], badge: swatch(REGION_COLOR[x.region]), active: onlyRegion,
       text: '<b class="pct-main">' + pct(x.m.out_of_stock_pct) + "</b>",
       tip: tipRows(x.region, [["Out-of-stock rate", pct(x.m.out_of_stock_pct)], ["Weighted OSA", pct(x.m.weighted_osa_pct)],
         ["Units sold", withUnit("units_sold", whole(x.m.units_sold))]], onlyRegion ? "Click to see all regions" : "Click to show " + x.region + " only"),
-    })), (d) => setOnlyRegion(d.label));
-
-    hbars("chart-listing-platform", perPlatform.filter((p) => p.m.ds_listing_pct != null).sort((a, b) => b.m.ds_listing_pct - a.m.ds_listing_pct).map((p) => ({
-      label: p.platform, value: p.m.ds_listing_pct, color: PLATFORM_COLOR[p.platform], badge: logo(p.platform), active: onlyPlat,
-      text: '<b class="pct-main">' + pct(p.m.ds_listing_pct) + "</b>",
-      tip: tipRows(logo(p.platform) + p.platform, [["Dark store listing", pct(p.m.ds_listing_pct)]], onlyPlat ? "Click to see all platforms" : "Click to show " + p.platform + " only"),
-    })), (d) => setOnlyPlatform(d.label));
-
-    // Cities with at least OOS_MIN_UNITS sold: tiny cities with 1 or 2 units swing to 100% and hide the real gaps.
-    const rows = cityRows.filter((c) => c.out_of_stock_pct != null && c.units_sold >= OOS_MIN_UNITS).sort((a, b) => b.out_of_stock_pct - a.out_of_stock_pct);
+    })), (x) => setOnlyRegion(x.label));
+  }
+  // Cities with at least 20 units sold (the server's rule): tiny cities with 1 or 2 units swing to 100% and hide the real gaps.
+  function drawOosTable(d) {
+    state.oosRows = d.rows;
+    const rows = d.rows;
     const shown = state.showAllOos ? rows : rows.slice(0, OOS_ROWS_SHOWN);
     const maxOos = rows.length ? rows[0].out_of_stock_pct : 0;
     document.querySelector("#oos-table tbody").innerHTML = shown.map((m, i) =>
@@ -636,16 +632,19 @@
       '</td><td><div class="bar-cell"><span class="bar bar-warn"><span style="width:' + (maxOos ? 100 * m.out_of_stock_pct / maxOos : 0).toFixed(1) +
       '%"></span></span><span class="bar-num">' + pct(m.out_of_stock_pct) + "</span></div></td><td>" + pct(m.weighted_osa_pct) + "</td><td>" + pct(m.ds_listing_pct) +
       "</td><td>" + whole(m.units_sold) + "</td><td>" + money(m.net_sales) + "</td></tr>").join("");
-    document.getElementById("oos-count").textContent = rows.length + " cities with " + OOS_MIN_UNITS + "+ units sold · click a row for detail";
+    document.getElementById("oos-count").textContent = rows.length + " cities with " + d.min_units + "+ units sold · click a row for detail";
     const more = document.getElementById("oos-more");
     more.hidden = rows.length <= OOS_ROWS_SHOWN;
     more.textContent = state.showAllOos ? "Show top " + OOS_ROWS_SHOWN : "Show all " + rows.length + " cities";
   }
 
   // ---------- supply ----------
-  function renderSupply(filters, supplyPer, supplyTop) {
-    const covered = filters.platforms.filter((p) => state.supplyPlatforms.includes(p));
-    document.getElementById("supply-coming").hidden = !filters.platforms.includes("Blinkit");
+  function drawSupply(d) {
+    const covered = d.covered, supplyTop = d.top;
+    state.view.supplyTop = supplyTop;
+    const supplyPer = {};
+    d.per_platform.forEach((x) => { supplyPer[x.platform] = x.m; });
+    document.getElementById("supply-coming").hidden = !d.blinkit_picked;
     // HUFT's indent file covers POs dated 13 to 26 Oct only. Where nothing was
     // dispatched but units were received, there is no dispatch record: show "–", not 0.
     const noIndent = (m) => (m.units_dispatched === 0 && m.units_received > 0 ? Object.assign({}, m, { units_dispatched: null }) : m);
@@ -664,8 +663,20 @@
       (100 * v / max).toFixed(1) + '%"></span></span><span class="funnel-num">' + whole(v) + " units</span></div>").join("") +
       '<p class="funnel-note">Received is ' + pct(m.units_ordered ? 100 * m.units_received / m.units_ordered : null) + " of ordered. Dispatch is recorded only for POs dated 13 to 26 Oct.</p>";
 
-    // Warehouse cities, by units ordered.
-    const wh = M.supplyCityTable(state.supply, Object.assign({}, filters, { platforms: covered }));
+    const tbl = document.getElementById("supply-table");
+    tbl.closest(".table-wrap").hidden = !covered.length;
+    tbl.querySelector("tbody").innerHTML = covered.map((p) => {
+      const r = noIndent(supplyPer[p]);
+      return "<tr><td>" + logo(p) + p + "</td><td>" + whole(r.pos_raised) + "</td><td>" + whole(r.units_ordered) + "</td><td>" + whole(r.units_dispatched) +
+        "</td><td>" + whole(r.units_received) + "</td><td>" + pct(r.grn_fill_rate_pct) + "</td><td>" + whole(r.units_lost) + "</td><td>" + one(r.avg_days_dispatch_to_grn) + "</td></tr>";
+    }).join("");
+    document.getElementById("supply-range").textContent = d.po_dates
+      ? "POs dated " + niceDate(d.po_dates[0]) + " to " + niceDate(d.po_dates[1]) : "No POs in the picked dates";
+  }
+  // Warehouse cities, by units ordered (its own widget).
+  function drawWarehouses(d) {
+    const covered = state.view.filters.platforms.filter((p) => state.supplyPlatforms.includes(p));
+    const wh = d.rows;
     const whShown = state.showAllWh ? wh : wh.slice(0, 15);
     document.querySelector("#wh-table tbody").innerHTML = whShown.map((c, i) =>
       '<tr class="clickable" tabindex="0" data-city="' + esc(c.city) + '"><td>' + (i + 1) + "</td><td>" + esc(c.city) + "</td><td>" +
@@ -674,16 +685,6 @@
       pct(c.grn_fill_rate_pct) + "</td><td>" + whole(c.units_lost) + "</td><td>" + one(c.avg_days_dispatch_to_grn) + "</td></tr>").join("");
     document.getElementById("wh-table").closest(".table-wrap").hidden = !covered.length;
     document.getElementById("wh-count").textContent = covered.length ? wh.length + " warehouse cities" + (wh.length > 15 ? " · top 15 shown" : "") : "";
-    const tbl = document.getElementById("supply-table");
-    tbl.closest(".table-wrap").hidden = !covered.length;
-    tbl.querySelector("tbody").innerHTML = covered.map((p) => {
-      const r = noIndent(supplyPer[p]);
-      return "<tr><td>" + logo(p) + p + "</td><td>" + whole(r.pos_raised) + "</td><td>" + whole(r.units_ordered) + "</td><td>" + whole(r.units_dispatched) +
-        "</td><td>" + whole(r.units_received) + "</td><td>" + pct(r.grn_fill_rate_pct) + "</td><td>" + whole(r.units_lost) + "</td><td>" + one(r.avg_days_dispatch_to_grn) + "</td></tr>";
-    }).join("");
-    const inRange = state.supplyDates.filter((d) => (!filters.from || d >= filters.from) && (!filters.to || d <= filters.to));
-    document.getElementById("supply-range").textContent = inRange.length
-      ? "POs dated " + niceDate(inRange[0]) + " to " + niceDate(inRange[inRange.length - 1]) : "No POs in the picked dates";
   }
 
   // ---------- summary line ----------
@@ -717,66 +718,130 @@
       : filters.platforms.length === 1 ? logo(filters.platforms[0], "pill-logo") + filters.platforms[0] + " only" : "";
   }
 
+  // ---------- widgets ----------
+  // Each widget: its own call, its own loading state, its own error state (design section 6).
+  // All calls of a click go out together; each draws the moment its answer arrives. A newer
+  // click cancels the older one's calls. A widget that fails after a success keeps its old
+  // numbers, tagged with the time they were last updated, and offers Retry.
+  const WIDGETS = [
+    { id: "cards", path: "/home/cards/sales", box: "cards", draw: drawSalesCards },
+    { id: "avail", path: "/home/cards/availability", box: "availability-cards", draw: drawAvailCards },
+    { id: "supply", path: "/home/cards/supply", box: "supply-cards", draw: drawSupply },
+    { id: "insights", path: "/home/insights", box: "insights", draw: (d) => renderInsights(d.items) },
+    { id: "chart-platform", path: "/home/charts/platforms", box: "chart-platform", draw: drawPlatformChart },
+    { id: "chart-region", path: "/home/charts/regions", box: "chart-region", draw: drawRegionChart },
+    { id: "chart-cities", path: "/home/charts/top-cities", box: "chart-cities", draw: drawTopCities },
+    { id: "city-table", path: "/home/city-table", box: "city-table", draw: (d) => { state.view.cityRows = d.rows; renderCityTable(d.rows); } },
+    { id: "avail-platform", path: "/home/availability/by-platform", box: "chart-oos-platform", draw: drawAvailPlatforms },
+    { id: "avail-region", path: "/home/availability/by-region", box: "chart-oos-region", draw: drawOosRegions },
+    { id: "avail-cities", path: "/home/availability/low-cities", box: "oos-table", draw: drawOosTable },
+    { id: "warehouses", path: "/home/supply/by-warehouse", box: "wh-table", draw: drawWarehouses },
+  ];
+  const lastGood = {};
+  let clickCtl = null;
+  const hhmm = (t) => new Date(t).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+
+  // The note above a widget (an error or "old numbers"), with a Retry button.
+  function widgetNote(w, html) {
+    const box = document.getElementById(w.box);
+    const anchor = box.closest(".table-wrap") || box;
+    let note = anchor.previousElementSibling && anchor.previousElementSibling.classList.contains("w-note") ? anchor.previousElementSibling : null;
+    if (!html) { if (note) note.remove(); return; }
+    if (!note) {
+      note = document.createElement("p");
+      note.className = "w-note";
+      note.setAttribute("role", "status");
+      anchor.parentNode.insertBefore(note, anchor);
+    }
+    note.innerHTML = html + ' <button type="button" class="w-retry">Retry</button>';
+    note.querySelector(".w-retry").addEventListener("click", () => runWidget(w, state.view.body, clickCtl ? clickCtl.signal : undefined));
+  }
+  async function runWidget(w, body, signal) {
+    const box = document.getElementById(w.box);
+    box.classList.add("w-loading");
+    box.setAttribute("aria-busy", "true");
+    try {
+      const data = await API.post(w.path, body, signal);
+      if (signal && signal.aborted) return null;
+      w.draw(data);
+      lastGood[w.id] = Date.now();
+      widgetNote(w, null);
+      box.classList.remove("w-stale");
+      return data;
+    } catch (err) {
+      if ((signal && signal.aborted) || err.name === "AbortError") return null;
+      const why = err.status === 401 ? "Signed out." : err.status === 422 ? esc(err.message) : "Couldn't load.";
+      if (lastGood[w.id]) {
+        box.classList.add("w-stale");
+        widgetNote(w, why + " Showing numbers from " + hhmm(lastGood[w.id]) + ", which may not match the filters.");
+      } else {
+        widgetNote(w, why);
+      }
+      return null;
+    } finally {
+      if (!(signal && signal.aborted)) { box.classList.remove("w-loading"); box.removeAttribute("aria-busy"); }
+    }
+  }
+  function runWidgets(body) {
+    if (clickCtl) clickCtl.abort();
+    const ctl = clickCtl = new AbortController();
+    const out = {};
+    WIDGETS.forEach((w) => { out[w.id] = runWidget(w, body, ctl.signal); });
+    return out;
+  }
+  // The filter body every widget sends (the API's filter format).
+  function requestBody(filters) {
+    return { from: filters.from, to: filters.to, platforms: filters.platforms, cities: filters.cities,
+      brands: filters.products ? filters.brands : null, categories: filters.products ? filters.categories : null,
+      products: filters.products ? filters.products.map(String) : null };
+  }
+
+  function drawSalesCards(d) {
+    const v = state.view, filters = v.filters;
+    const top = d.top, perPlatform = d.per_platform, allSales = d.all_platforms, mix = d.mix;
+    v.top = top; v.perPlatform = perPlatform; v.allSales = allSales;
+    // Platform mix: each platform's share of units sold. Headline = the leading platform's share;
+    // with one platform picked, its share of HUFT units across all platforms.
+    const mixUnit = perPlatform.length > 1 ? "on " + (mix.lead || perPlatform[0].platform) : "of HUFT units";
+    const compare = filters.platforms.length > 1 ? perPlatform : null;
+    const context = filters.platforms.length === 1 && !v.nothing ? { label: "all platforms", m: allSales } : null;
+    const cards = document.getElementById("cards");
+    cards.innerHTML = SALES_CARDS.map((x) => cardHtml(x, top[x.key], compare, context, x.mixCard ? mixUnit : null)).join("");
+    animateValues(cards, top);
+  }
+  function drawAvailCards(d) {
+    const v = state.view, filters = v.filters;
+    v.avail = d.top;
+    const compare = filters.platforms.length > 1 ? d.per_platform : null;
+    const context = filters.platforms.length === 1 && !v.nothing ? { label: "all platforms", m: d.all_platforms } : null;
+    const avail = document.getElementById("availability-cards");
+    avail.innerHTML = AVAIL_CARDS.map((x) => cardHtml(cardDef(x, d.top), d.top[x.key], compare, context)).join("");
+    animateValues(avail, d.top);
+  }
+
   // ---------- render ----------
   function render() {
     const filters = currentFilters();
     const nothing = filters.platforms.length === 0 || (filters.cities && filters.cities.length === 0) ||
       (filters.products && filters.products.length === 0);
     document.getElementById("empty").hidden = !nothing;
+    const parts = summaryParts(filters);
+    const pieces = productPieces();
+    const body = requestBody(filters);
     // Another page is open (Trends shares the filter card): skip Home's own numbers. They are
-    // worked out again when the sidebar brings you back to Home (nav.js calls HUFT_INTRO).
+    // asked for again when the sidebar brings you back to Home (nav.js calls HUFT_INTRO).
     if (window.HUFT_NAV && window.HUFT_NAV.current() && window.HUFT_NAV.current() !== "home") {
-      state.view = Object.assign({}, state.view, { nothing });
+      state.view = Object.assign({}, state.view, { filters, nothing, summaryParts: parts, productPieces: pieces, body, stale: true });
       if (window.HUFT_TRENDS) window.HUFT_TRENDS.refresh();
       return;
     }
-    const top = M.topLine(state.records, filters);
-    const perPlatform = filters.platforms.map((p) => ({ platform: p, m: M.topLine(state.records, Object.assign({}, filters, { platforms: [p] })) }));
-    const allSales = M.topLine(state.records, Object.assign({}, filters, { platforms: state.platforms.slice() }));
-    const supplyPer = {};
-    filters.platforms.forEach((p) => {
-      if (state.supplyPlatforms.includes(p)) supplyPer[p] = M.supplyTopLine(state.supply, Object.assign({}, filters, { platforms: [p] }));
-    });
-    const covered = filters.platforms.filter((p) => state.supplyPlatforms.includes(p));
-    const supplyTop = M.supplyTopLine(state.supply, Object.assign({}, filters, { platforms: covered }));
-    const regions = regionTotals(filters);
-    const cityRows = M.cityTable(state.records, filters);
-    const parts = summaryParts(filters);
-    const pieces = productPieces();
-    state.view = { filters, nothing, top, perPlatform, allSales, supplyPer, supplyTop, regions, cityRows, summaryParts: parts, productPieces: pieces };
-
-    // Platform mix: each platform's share of units sold. Headline = the leading platform's share;
-    // with one platform picked, its share of HUFT units across all platforms.
-    // Worked out from the topLines above (same rule as M.platformMix, without running them again).
-    const unitsByPlatform = {};
-    perPlatform.forEach((p) => { unitsByPlatform[p.platform] = p.m.units_sold; });
-    const mix = M.platformMixOf(filters.platforms, (p) => unitsByPlatform[p], () => allSales.units_sold);
-    const unitsPicked = perPlatform.reduce((s, p) => s + p.m.units_sold, 0);
-    perPlatform.forEach((p) => { p.m.platform_mix = unitsPicked ? 100 * p.m.units_sold / unitsPicked : null; });
-    top.platform_mix = mix.headline;
-    // mix.lead is set whenever the picked platforms sold anything; with no units, name the first one.
-    const mixUnit = perPlatform.length > 1 ? "on " + (mix.lead || perPlatform[0].platform) : "of HUFT units";
-
-    const compare = filters.platforms.length > 1 ? perPlatform : null;
-    const context = filters.platforms.length === 1 && !nothing ? { label: "all platforms", m: allSales } : null;
-    const cards = document.getElementById("cards");
-    cards.innerHTML = SALES_CARDS.map((d) => cardHtml(d, top[d.key], compare, context, d.mixCard ? mixUnit : null)).join("");
-    animateValues(cards, top);
-    const avail = document.getElementById("availability-cards");
-    avail.innerHTML = AVAIL_CARDS.map((d) => cardHtml(cardDef(d, top), top[d.key], compare, context)).join("");
-    animateValues(avail, top);
+    const prev = state.view || {};
+    state.view = { filters, nothing, summaryParts: parts, productPieces: pieces, body,
+      top: prev.top, avail: prev.avail, cityRows: prev.cityRows || [], insights: prev.insights || [] };
     // Supply can't follow the product filter: say so while it is narrowed.
     document.getElementById("supply-product-note").hidden = !filters.products;
-
     renderSummary(filters, parts, pieces);
-    renderInsights(nothing ? [] : window.HUFTInsights.build({
-      fmt: FMT, platforms: perPlatform, allTop: allSales, cities: cityRows, regions,
-      supply: covered.map((p) => ({ platform: p, m: supplyPer[p] })),
-    }));
-    renderCharts(filters, perPlatform, regions, cityRows);
-    renderCityTable(cityRows);
-    renderAvailabilityDetail(filters, perPlatform, cityRows);
-    renderSupply(filters, supplyPer, supplyTop);
+    state.view.calls = runWidgets(body);
     if (window.HUFT_TRENDS) window.HUFT_TRENDS.refresh();
   }
 
@@ -818,65 +883,54 @@
     return '<p class="detail-sub"><span>' + title + "</span>" + (cols ? '<span class="cols">' + cols + "</span>" : "") + "</p>";
   };
 
-  function openMetricDetail(key) {
+  async function openMetricDetail(key) {
     const v = state.view, f = v.filters;
     const found = ALL_CARDS.find((d) => d.key === key);
     if (!found) return;
-    const def = cardDef(found, v.top);
+    const def = cardDef(found, v.avail);
     const isSupply = !!def.supply;
-    const plats = isSupply ? f.platforms.filter((p) => state.supplyPlatforms.includes(p)) : f.platforms;
     // Platform mix is a split of units sold: break it down as shares of units sold.
     const mk = def.mixCard ? "units_sold" : key;
     const share = def.split === "share" || !!def.mixCard;
     const fmt = def.mixCard ? FMT.whole : FMT[def.fmt];
-    const metricFor = (filters) => (isSupply ? M.supplyTopLine(state.supply, filters) : M.topLine(state.records, filters))[mk];
-    const value = isSupply ? v.supplyTop[key] : v.top[key];
     const unit = def.mixCard ? "" : (def.unit || "");
-
-    const byPlatform = plats.map((p) => ({ name: p, badge: logo(p), color: PLATFORM_COLOR[p], v: metricFor(Object.assign({}, f, { platforms: [p] })) }));
-    const byRegion = REGION_ORDER.filter((r) => state.picked.regions.has(r)).map((r) => ({
-      name: r, badge: swatch(REGION_COLOR[r]), color: REGION_COLOR[r],
-      v: metricFor(Object.assign(withCities(f, citiesInRegion(r)), { platforms: plats })),
-    })).filter((r) => r.v != null && r.v !== 0);
-
-    let cityRows;
-    if (isSupply) {
-      const byCity = new Map();
-      M.applyFilters(state.supply, Object.assign({}, f, { platforms: plats })).forEach((r) => byCity.set(r.city, (byCity.get(r.city) || 0) + r.units_ordered));
-      cityRows = Array.from(byCity.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([c]) => c);
-    } else {
-      cityRows = v.cityRows.slice(0, 6).map((c) => c.city);
-    }
-    const cityVals = cityRows.map((c) => ({ name: c, badge: swatch(REGION_COLOR[regionOf(c)]), color: REGION_COLOR[regionOf(c)],
-      v: metricFor(Object.assign({}, f, { platforms: plats, cities: [c] })) }));
-
+    const head = (value) => '<div class="detail-top">' +
+        '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.concat(isSupply ? [] : v.productPieces).join(" · ")) + "</p>" +
+        '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
+        '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
+        '<p class="detail-about">' + def.about + "</p>" +
+      "</div>";
+    const bodyEl = document.getElementById("detail-body");
+    bodyEl.innerHTML = head(null) + '<p class="chart-empty">Loading…</p>';
+    openModal("detail-modal");
+    let d;
+    try { d = await API.post("/home/detail/metric/" + encodeURIComponent(key), v.body); }
+    catch (err) { bodyEl.innerHTML = head(null) + '<p class="chart-empty">Couldn\'t load the detail. Close and try again.</p>'; return; }
+    const byPlatform = d.by_platform.map((x) => ({ name: x.name, badge: logo(x.name), color: PLATFORM_COLOR[x.name], v: x.v }));
+    const byRegion = d.by_region.map((x) => ({ name: x.name, badge: swatch(REGION_COLOR[x.name]), color: REGION_COLOR[x.name], v: x.v }));
+    const cityVals = d.top_cities.map((x) => ({ name: x.name, badge: swatch(REGION_COLOR[regionOf(x.name)]), color: REGION_COLOR[regionOf(x.name)], v: x.v }));
     const blocks = [];
     if (byPlatform.length > 1) blocks.push('<div class="detail-block">' + subHead("By platform", share, mk) + breakdownRows(byPlatform, fmt, share, mk) + "</div>");
     if (byRegion.length > 1) blocks.push('<div class="detail-block">' + subHead("By region", share, mk) + breakdownRows(byRegion, fmt, share, mk) + "</div>");
     blocks.push('<div class="detail-block detail-wide">' + subHead(isSupply ? "Top warehouse cities by units ordered" : "Top cities by net sales", share, mk) +
       (cityVals.length ? breakdownRows(cityVals, fmt, share, mk) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>");
-    document.getElementById("detail-body").innerHTML =
-      '<div class="detail-top">' +
-        '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.concat(isSupply ? [] : v.productPieces).join(" · ")) + "</p>" +
-        '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
-        '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
-        '<p class="detail-about">' + def.about + "</p>" +
-      "</div>" +
+    bodyEl.innerHTML = head(d.value) +
       '<div class="detail-scroll"><div class="detail-grid">' + blocks.join("") + "</div>" +
         (share ? '<p class="detail-note">Shares are of the rows in each list. "Top cities" shares are of those cities only.</p>' : "") +
         (isSupply && f.platforms.includes("Blinkit") ? '<p class="detail-note">' + logo("Blinkit") + "Blinkit supply is coming in the next update, so it's not in these numbers.</p>" : "") +
       "</div>";
-    openModal("detail-modal");
   }
 
-  function openCityDetail(city) {
-    const f = state.view.filters;
-    const cf = Object.assign({}, f, { cities: [city] });
-    const all = M.topLine(state.records, cf);
-    const per = f.platforms.map((p) => ({ p, m: M.topLine(state.records, Object.assign({}, cf, { platforms: [p] })) })).filter((x) => x.m.units_sold > 0);
-    const sup = f.platforms.filter((p) => state.supplyPlatforms.includes(p))
-      .map((p) => ({ p, m: M.supplyTopLine(state.supply, Object.assign({}, cf, { platforms: [p] })) })).filter((x) => x.m.po_lines > 0);
-    const row = state.view.cityRows.find((c) => c.city === city);
+  async function openCityDetail(city) {
+    const bodyEl = document.getElementById("detail-body");
+    bodyEl.innerHTML = '<div class="detail-top"><div class="detail-head">' + icon("pin") + '<div><h3 id="detail-title">' + esc(city) + '</h3></div></div></div><p class="chart-empty">Loading…</p>';
+    openModal("detail-modal");
+    let d;
+    try { d = await API.post("/home/detail/city/" + encodeURIComponent(city), state.view.body); }
+    catch (err) { bodyEl.innerHTML = '<p class="chart-empty">Couldn\'t load ' + esc(city) + '. Close and try again.</p>'; return; }
+    const all = d.all, row = d.row;
+    const per = d.per_platform.map((x) => ({ p: x.platform, m: x.m }));
+    const sup = d.supply.map((x) => ({ p: x.platform, m: x.m }));
     const head = (cols) => "<tr><th>Platform</th>" + cols.map((c) => "<th>" + c + "</th>").join("") + "</tr>";
     document.getElementById("detail-body").innerHTML =
       '<div class="detail-top">' +
@@ -943,7 +997,7 @@
       a.addEventListener("click", (e) => { e.preventDefault(); openTab(a.dataset.go, true); });
     });
     openTab("sales", false);
-    document.getElementById("oos-more").addEventListener("click", () => { state.showAllOos = !state.showAllOos; render(); });
+    document.getElementById("oos-more").addEventListener("click", () => { state.showAllOos = !state.showAllOos; drawOosTable({ rows: state.oosRows || [], min_units: 20 }); });
     const ins = document.getElementById("insights");
     const onIns = (e) => {
       const el = e.target.closest(".insight.clickable");
@@ -966,60 +1020,48 @@
   }
 
   // ---------- start ----------
-  // The big files (sales, listing, sizes) also come cut to the latest sales day in
-  // summaries/latest/. Home draws its first screen from those, then loads the full files
-  // in the background; only picking other dates waits for them.
-  const FILES = ["sales", "products", "listing", "sizes", "supply", "geo"];
-  const BIG = ["sales", "listing", "sizes"];
-  async function fetchJson(paths) {
-    const res = await Promise.all(paths.map((p) => fetch("summaries/" + p + ".json", { cache: "no-store" })));
-    if (res.some((r) => !r.ok)) return null;
-    return Promise.all(res.map((r) => r.json()));
+  // Sign in, then the four option lists (platforms, dates, locations, products). Each is kept
+  // in the browser: if one call fails the page opens with the saved copy and says so.
+  async function meta(name) {
+    const keyName = "huft-meta-" + name;
+    try {
+      const d = await API.get("/meta/" + name);
+      try { localStorage.setItem(keyName, JSON.stringify(d)); } catch (e) { /* storage full or off */ }
+      return d;
+    } catch (err) {
+      const saved = localStorage.getItem(keyName);
+      if (!saved) throw err;
+      state.metaStale = true;
+      return JSON.parse(saved);
+    }
   }
-  let fullLoaded = false;
 
   async function start() {
-    let files;
+    let plats, dates, locs, prods;
     try {
-      if (window.HUFT_DATA) {
-        // Single-file version (dist/): the data is built into the page, no server needed.
-        files = window.HUFT_DATA;
-        fullLoaded = true;
-      } else {
-        // First screen from the latest-day files; the full files if those are missing.
-        let loaded = await fetchJson(FILES.map((n) => (BIG.includes(n) ? "latest/" + n : n)));
-        if (!loaded) { loaded = await fetchJson(FILES); fullLoaded = true; }
-        if (!loaded) throw new Error("missing file");
-        files = {};
-        FILES.forEach((n, i) => { files[n] = loaded[i]; });
-      }
-      if (FILES.some((n) => !files[n])) throw new Error("missing file");
+      await API.ready();
+      [plats, dates, locs, prods] = await Promise.all(["platforms", "dates", "locations", "products"].map(meta));
     } catch (err) {
       document.querySelector("main").innerHTML =
-        '<p class="empty">Couldn\'t load the data files in summaries/. Run <code>python -m pipeline.build</code> from the project root, then reload.</p>';
+        '<p class="empty">Couldn\'t reach the dashboard service. Check that it is running (<code>python -m api.serve</code>), then reload.</p>';
       return;
     }
-    const data = files.sales, supplyData = files.supply, geoData = files.geo;
-    state.records = M.makeSales(files);
     // Variants, biggest net sales first; brands and categories follow the same order.
-    const ns = new Map();
-    if (data.product_net_sales) Object.keys(data.product_net_sales).forEach((k) => ns.set(Number(k), data.product_net_sales[k]));
-    else state.records.rows.forEach((r) => ns.set(r.product, (ns.get(r.product) || 0) + r.net_sales));
+    const ns = new Map(prods.rows.map((x) => [x.product, x.net_sales]));
     const brandNs = new Map(), catNs = new Map();
-    state.records.products.forEach((x) => {
+    prods.rows.forEach((x) => {
       brandNs.set(x.brand, (brandNs.get(x.brand) || 0) + (ns.get(x.product) || 0));
       catNs.set(x.category, (catNs.get(x.category) || 0) + (ns.get(x.product) || 0));
     });
-    state.products = state.records.products.slice().sort((a, b) =>
+    state.products = prods.rows.slice().sort((a, b) =>
       brandNs.get(b.brand) - brandNs.get(a.brand) || catNs.get(b.category) - catNs.get(a.category) || (ns.get(b.product) || 0) - (ns.get(a.product) || 0));
-    state.supply = M.toRecords(supplyData, "po_date");
-    state.supplyPlatforms = supplyData.platforms;
-    state.salesDates = data.dates;
-    state.supplyDates = supplyData.dates;
-    state.dates = Array.from(new Set(data.dates.concat(supplyData.dates))).sort();
-    state.platforms = PLATFORM_ORDER.filter((p) => data.platforms.includes(p));
-    state.geo = geoData.cities;
-    state.allCities = Array.from(new Set(data.cities.concat(files.listing.cities, supplyData.cities))).sort();
+    state.supplyPlatforms = plats.supply_platforms;
+    state.salesDates = dates.sales;
+    state.supplyDates = dates.supply;
+    state.dates = Array.from(new Set(dates.sales.concat(dates.supply))).sort();
+    state.platforms = PLATFORM_ORDER.filter((p) => plats.platforms.includes(p));
+    state.geo = locs.cities;
+    state.allCities = locs.all_cities.slice();
     state.allStates = Array.from(new Set(state.allCities.map(stateOf))).sort();
     state.allRegions = REGION_ORDER.filter((r) => state.allCities.some((c) => regionOf(c) === r));
 
@@ -1037,7 +1079,8 @@
 
     const sd = state.salesDates;
     document.getElementById("meta-sales").textContent = "Sales: " + (sd.length === 1 ? niceDate(sd[0]) + " only" : niceDate(sd[0]) + " to " + niceDate(sd[sd.length - 1]));
-    document.getElementById("meta-po").textContent = "POs: " + niceDate(state.supplyDates[0]) + " to " + niceDate(state.supplyDates[state.supplyDates.length - 1]);
+    document.getElementById("meta-po").textContent = "POs: " + niceDate(state.supplyDates[0]) + " to " + niceDate(state.supplyDates[state.supplyDates.length - 1]) +
+      (state.metaStale ? " · options may be out of date" : "");
 
     setupCalendar();
     renderPlatformChips();
@@ -1064,7 +1107,7 @@
       render();
       toast("Filters reset. Showing the latest day, every platform, location and product.");
     });
-    document.getElementById("city-more").addEventListener("click", () => { state.showAllCities = !state.showAllCities; render(); });
+    document.getElementById("city-more").addEventListener("click", () => { state.showAllCities = !state.showAllCities; renderCityTable(state.view.cityRows || []); });
 
     // Slim bar with the current filters once the filter card scrolls out of view.
     const bar = document.getElementById("mini-bar");
@@ -1098,37 +1141,18 @@
     window.HUFT_RENDER = render;
     window.HUFT_STATE = state;
     window.HUFT_FILTERS = currentFilters;
-    if (fullLoaded) dataReady();
-    else loadFullFiles(files);
+    window.HUFT_REQUEST = requestBody;
+    dataReady();
+    // Signed in again after a session ended: ask for every widget again with the same filters.
+    document.addEventListener("huft:signedin", () => render());
+    const out = document.getElementById("side-signout");
+    if (out) out.addEventListener("click", () => API.signOut());
   }
 
-  // Trends waits for this: all dates are loaded and the filters are set.
+  // Trends waits for this: the option lists are loaded and the filters are set.
   function dataReady() {
     window.HUFT_FULL_MS = performance.now();
     document.dispatchEvent(new CustomEvent("huft:data"));
-  }
-
-  // The full sales, listing and sizes files, after the first screen is up. Until they
-  // arrive the date field is locked to the latest day; every other filter already works.
-  async function loadFullFiles(files) {
-    const field = document.querySelector(".field-date");
-    const note = document.getElementById("date-loading");
-    field.classList.add("is-loading");
-    note.hidden = false;
-    let loaded = null;
-    try { loaded = await fetchJson(BIG); } catch (err) { loaded = null; }
-    if (!loaded) {
-      note.textContent = "Couldn't load the other dates. Reload the page to try again.";
-      return;
-    }
-    const full = Object.assign({}, files);
-    BIG.forEach((n, i) => { full[n] = loaded[i]; });
-    state.records = M.makeSales(full);
-    fullLoaded = true;
-    field.classList.remove("is-loading");
-    note.hidden = true;
-    render();
-    dataReady();
   }
 
   start();

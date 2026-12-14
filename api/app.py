@@ -2,17 +2,21 @@
 import logging
 
 from cryptography.fernet import Fernet
-from flask import Flask, g, request
+from flask import Flask, abort, g, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from . import db as dbmod
-from . import routes
+from . import routes, widgets
 from .auth.ratelimit import RateLimiter
 from .auth.tokens import Sealer
 from .config import Config
 from .envelope import ApiError, fail, new_request
 
 log = logging.getLogger("huft.api")
+HIDDEN = {"summaries", "mockups"}
+CSP = ("default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; "
+       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
 def create_app(cfg: Config) -> Flask:
@@ -26,16 +30,34 @@ def create_app(cfg: Config) -> Flask:
 
     @app.teardown_request
     def _end(_exc):
-        c = g.pop("auth", None)
-        if c is not None:
-            c.close()
+        for name in ("auth", "data"):
+            c = g.pop(name, None)
+            if c is not None:
+                c.close()
 
     @app.after_request
     def _headers(resp):
         resp.headers["X-Content-Type-Options"] = "nosniff"
         if request.path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
+        else:
+            resp.headers["Content-Security-Policy"] = CSP
+            resp.headers["X-Frame-Options"] = "DENY"
+            resp.headers["Referrer-Policy"] = "same-origin"
         return resp
+
+    if cfg.site_dir:
+        # The page, from the same address as the API (the sign-in cookie is same-site only).
+        # Never the raw summary files or mock-up data: every number goes through the API.
+        @app.get("/")
+        def _index():
+            return send_from_directory(cfg.site_dir, "index.html")
+
+        @app.get("/<path:path>")
+        def _site(path):
+            if path.split("/", 1)[0] in HIDDEN or path.startswith("api/"):
+                abort(404)
+            return send_from_directory(cfg.site_dir, path)
 
     @app.errorhandler(ApiError)
     def _api_error(e):
@@ -52,4 +74,5 @@ def create_app(cfg: Config) -> Flask:
         return fail(500, "INTERNAL", "Something went wrong on the server. Quote the request id.")
 
     routes.register(app)
+    widgets.register(app)
     return app

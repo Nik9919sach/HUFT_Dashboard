@@ -726,3 +726,28 @@ body.shot .side, body.shot .side-menu { display: none !important; }
   .trend-tree-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "net" "aov" "ord" "asp" "atq"; }
   .trend-range { margin-left: 0; }
 }
+
+/* ---------- sign-in and widget states (site/api.js, app.js widget runner) ---------- */
+.login-backdrop { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: var(--ink-2); }
+.login-backdrop[hidden] { display: none; }
+.login-card { width: 100%; max-width: 360px; background: var(--white); border-radius: 14px; padding: 28px 26px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); }
+.login-logo { height: 34px; }
+.login-card h2 { font-size: 18px; margin: 14px 0 16px; }
+.login-card form { display: flex; flex-direction: column; gap: 6px; }
+.login-card label { font-size: 13px; color: #555; margin-top: 6px; }
+.login-card input { font: inherit; padding: 9px 11px; border: 1px solid #d6d6d6; border-radius: 8px; }
+.login-card input:focus { border-color: var(--orange); outline: none; box-shadow: 0 0 0 3px var(--orange-tint); }
+.login-btn { margin-top: 14px; font: inherit; font-weight: 500; color: var(--white); background: var(--orange); border: 0; border-radius: 8px; padding: 10px; cursor: pointer; }
+.login-btn:disabled { opacity: 0.6; cursor: wait; }
+.login-msg { color: #b3261e; font-size: 13px; margin: 6px 0 0; }
+.login-note { font-size: 13px; color: #555; margin: 0 0 4px; }
+.side-signout { position: relative; z-index: 2; display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 14px; border-radius: 10px;
+  color: #a9a9a9; font: inherit; font-size: 14px; white-space: nowrap; background: none; border: 0; cursor: pointer; width: 100%; text-align: left; }
+.side-signout:hover { color: var(--white); }
+.side-signout svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.side-signout small { color: #777; margin-left: 4px; }
+.w-loading { opacity: 0.55; transition: opacity 0.15s; }
+.w-stale { opacity: 0.7; }
+.w-note { font-size: 13px; color: #7a4a12; background: #fff7e6; border: 1px solid #f3d9a4; border-radius: 8px; padding: 6px 10px; margin: 6px 0; }
+.w-retry { font: inherit; font-size: 12px; margin-left: 6px; color: var(--orange); background: none; border: 1px solid currentColor; border-radius: 6px; padding: 1px 8px; cursor: pointer; }

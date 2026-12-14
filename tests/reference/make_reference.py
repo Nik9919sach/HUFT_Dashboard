@@ -1,6 +1,7 @@
 """Phase 0: save the current JavaScript's answers as the reference the API must match.
 
-Run from the project root (needs site/summaries/ built and Playwright with Chromium):
+Run from the project root (needs site/summaries/ built, Git, and Playwright with Chromium).
+The page's code is taken from REFERENCE_COMMIT; the data from the current site/summaries/:
     python -m tests.reference.make_reference
 
 It opens the real page in a headless browser, waits for all dates to load, then runs
@@ -11,13 +12,20 @@ Delete nothing by hand: re-running overwrites it.
 """
 import functools
 import http.server
+import io
 import json
+import subprocess
+import tarfile
+import tempfile
 import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "site"
 OUT = Path(__file__).with_name("reference.json")
+# The page now asks the API for its numbers, so the reference comes from the last commit
+# whose page still worked them out in the browser (site/metrics.js, insights.js, trends.js).
+REFERENCE_COMMIT = "4d26e14"
 
 JS = r"""
 (specs) => {
@@ -88,7 +96,9 @@ JS = r"""
     const cityTop = cityRows.slice(0, 6).map((c) => ({ city: c.city, m: M.topLine(S.records, Object.assign({}, f, { cities: [c.city] })) }));
     const supplyCities = M.supplyCityTable(S.supply, Object.assign({}, f, { platforms: covered }));
     const supplyRegionTop = REGIONS.map((r) => ({ region: r, m: M.supplyTopLine(S.supply, Object.assign(withCities(f, citiesInRegion(r)), { platforms: covered })) }));
-    const insights = I.build({ fmt: UI.FMT, platforms: perPlatform, allTop: allSales, cities: cityRows, regions,
+    // As app.js render(): nothing picked shows no insights.
+    const nothing = f.platforms.length === 0 || (f.cities && f.cities.length === 0) || (f.products && f.products.length === 0);
+    const insights = nothing ? [] : I.build({ fmt: UI.FMT, platforms: perPlatform, allTop: allSales, cities: cityRows, regions,
       supply: covered.map((p) => ({ platform: p, m: supplyPer[p] })) });
     return { top, perPlatform, allSales, mix, supplyPer, supplyTop, covered, cityRows, regions, regionTop, cityTop,
       platformTable: M.platformTable(S.records, f), supplyPlatformTable: M.supplyPlatformTable(S.supply, Object.assign({}, f, { platforms: covered })),
@@ -202,10 +212,23 @@ def specs():
 def main():
     from playwright.sync_api import sync_playwright
 
+    tmp = tempfile.TemporaryDirectory()
+    tar = subprocess.run(["git", "archive", "--format=tar", REFERENCE_COMMIT, "site"],
+                         cwd=ROOT, check=True, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(tar)) as t:
+        t.extractall(tmp.name, filter="data")
+    old_site = Path(tmp.name) / "site"
+
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
             pass
-    handler = functools.partial(Quiet, directory=str(SITE))
+
+        def translate_path(self, path):
+            # Data files come from the real site/summaries/ (gitignored, not in the archive).
+            if path.split("?")[0].startswith("/summaries/"):
+                self.directory = str(SITE)
+            return super().translate_path(path)
+    handler = functools.partial(Quiet, directory=str(old_site))
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/index.html"
@@ -219,6 +242,7 @@ def main():
         result = page.evaluate(JS, specs())
         browser.close()
     server.shutdown()
+    tmp.cleanup()
     if errors:
         raise SystemExit("page errors: " + "; ".join(errors))
     OUT.write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")

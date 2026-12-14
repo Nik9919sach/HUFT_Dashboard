@@ -18,11 +18,16 @@ class Config:
     max_failures: int = 5             # wrong passwords before lockout
     failure_window: int = 15 * 60     # ...within this many seconds; lockout lasts as long
     min_password: int = 10
+    host: str = "127.0.0.1"           # 127.0.0.1 = this computer only
+    port: int = 8060
+    site_dir: str | None = None       # the page's folder (site/), served from the same address as the API
     clock: Callable[[], float] = field(default=time.time)
 
 
 def load(path: str) -> Config:
     with open(path, "rb") as f:
         raw = tomllib.load(f)
+    # config.toml also holds the engine's own sections; the API reads its [api] section.
+    raw = dict(raw["api"]) if "api" in raw else raw
     raw["secret_key"] = raw["secret_key"].encode()
     return Config(**raw)

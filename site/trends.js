@@ -1,11 +1,12 @@
 // Trends page: Home's numbers as lines over days, weeks or months.
 // The platform, location and product filters are Home's own filter card, moved onto this page
 // while it is open. The dates are Trends' own and never change Home's.
-// Every value comes from HUFTMetrics through HUFTTrends (trends-core.js), so a period's value is
-// what Home shows with that period as its date range. Drawing: HUFTChart (trends-chart.js).
+// Every value comes from the API, one call per chart (/api/v1/trends/...), worked out by the same
+// formulas as Home over each period, so a period's value is what Home shows with that period as
+// its date range. A chart that fails shows Retry; the others still draw. Drawing: HUFTChart.
 (function () {
   "use strict";
-  const T = window.HUFTTrends, C = window.HUFTChart, UI = window.HUFT_UI;
+  const T = window.HUFTTrends, C = window.HUFTChart, UI = window.HUFT_UI, API = window.HUFTApi;
   const { money, whole, one, pct } = UI.FMT;
   const COLOR = UI.PLATFORM_COLOR;
   const ALL_COLOR = "#2b2b2b";
@@ -31,20 +32,19 @@
     return a >= 1e7 ? prefix + frac.format(v / 1e7) + " Cr" : a >= 1e5 ? prefix + frac.format(v / 1e5) + " L" : small(v);
   };
   const AXIS_OF = new Map([[money, short("₹", money)], [count, short("", count)]]);
-  const val = (m, key) => (m && m[key] != null && isFinite(m[key]) ? m[key] : null);
   const minus = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) - n * DAY_MS).toISOString().slice(0, 10);
   const perCity = () => "per selling city" + (state.grain === "day" ? "" : " in the " + state.grain);
   const availCard = (key) => UI.AVAIL_CARDS.find((d) => d.key === key);
 
-  // ---------- series ----------
+  // ---------- series, from one chart's answer r ----------
   // One line for the picked platforms together (named after the platform when only one is picked).
-  function together(ctx, key) {
+  const clean = (list) => (list || []).map((v) => (v != null && isFinite(v) ? v : null));
+  function together(ctx, r) {
     const solo = ctx.picked.length === 1;
-    return [{ name: solo ? ctx.picked[0] : "All picked platforms", color: solo ? COLOR[ctx.picked[0]] : ALL_COLOR,
-      values: ctx.sales.map((s) => val(s.top, key)) }];
+    return [{ name: solo ? ctx.picked[0] : "All picked platforms", color: solo ? COLOR[ctx.picked[0]] : ALL_COLOR, values: clean(r.all) }];
   }
-  const byPlatform = (ctx, key) => ctx.picked.map((p) => ({ name: p, color: COLOR[p], values: ctx.sales.map((s) => val(s.perPlatform[p], key)) }));
-  const bySupplyPlatform = (ctx, key) => ctx.supplyPicked.map((p) => ({ name: p, color: COLOR[p], values: ctx.supply.map((s) => val(s.perPlatform[p], key)) }));
+  const byPlatform = (ctx, r) => ctx.picked.map((p) => ({ name: p, color: COLOR[p], values: clean(r.by_platform[p]) }));
+  const bySupplyPlatform = (ctx, r) => r.platforms.map((p) => ({ name: p, color: COLOR[p], values: clean(r.by_platform[p]) }));
 
   // ---------- chart list, per section ----------
   const fromCard = (def, extra) => Object.assign({ id: def.key, label: def.label, estimate: !!def.estimate, fmt: FMT_OF[def.fmt] }, extra);
@@ -60,34 +60,32 @@
   };
   const GROUPS = [
     { id: "trend-top", kind: "sales", charts: UI.SALES_CARDS.map((d) => fromCard(d, {
-      sub: TOP_SUB[d.key],
-      series: d.key === "platform_mix"
-        ? (ctx) => ctx.picked.map((p) => ({ name: p, color: COLOR[p], values: ctx.sales.map((s) => (s.mix.shares[p] == null ? null : s.mix.shares[p])) }))
-        : (ctx) => together(ctx, d.key),
+      sub: TOP_SUB[d.key], call: "sales/" + d.key,
+      series: d.key === "platform_mix" ? byPlatform : together,
     })) },
     { id: "trend-tree", kind: "sales", charts: [
-      { id: "tree_net_sales", area: "net", label: "Net sales", fmt: money, sub: () => "₹ = AOV x Orders", series: (ctx) => together(ctx, "net_sales") },
-      { id: "tree_aov", area: "aov", label: "AOV", estimate: true, fmt: money, sub: () => "₹ " + perCity() + " = ASP x ATQ", series: (ctx) => together(ctx, "aov") },
+      { id: "tree_net_sales", area: "net", label: "Net sales", fmt: money, sub: () => "₹ = AOV x Orders", call: "sales/net_sales", series: together },
+      { id: "tree_aov", area: "aov", label: "AOV", estimate: true, fmt: money, sub: () => "₹ " + perCity() + " = ASP x ATQ", call: "sales/aov", series: together },
       { id: "tree_orders", area: "ord", label: "Orders", estimate: true, fmt: count,
-        sub: () => "Selling cities" + (state.grain === "day" ? "" : " in the " + state.grain), series: (ctx) => together(ctx, "cities_where_sold") },
-      { id: "tree_asp", area: "asp", label: "ASP", fmt: money, sub: () => "₹ per unit sold", series: (ctx) => together(ctx, "asp") },
-      { id: "tree_atq", area: "atq", label: "ATQ", estimate: true, fmt: one, sub: () => "Units " + perCity(), series: (ctx) => together(ctx, "atq") },
+        sub: () => "Selling cities" + (state.grain === "day" ? "" : " in the " + state.grain), call: "sales/cities_where_sold", series: together },
+      { id: "tree_asp", area: "asp", label: "ASP", fmt: money, sub: () => "₹ per unit sold", call: "sales/asp", series: together },
+      { id: "tree_atq", area: "atq", label: "ATQ", estimate: true, fmt: one, sub: () => "Units " + perCity(), call: "sales/atq", series: together },
     ] },
     { id: "trend-discount", kind: "sales", charts: [
       { id: "discount", label: "Discount", fmt: pct, sub: (ctx) => (ctx.picked.length > 1 ? "% off MRP, all picked platforms and each platform" : "% off MRP"),
-        series: (ctx) => (ctx.picked.length > 1 ? together(ctx, "discount_pct").concat(byPlatform(ctx, "discount_pct")) : byPlatform(ctx, "discount_pct")) },
+        call: "sales/discount_pct", series: (ctx, r) => (ctx.picked.length > 1 ? together(ctx, r).concat(byPlatform(ctx, r)) : byPlatform(ctx, r)) },
     ] },
     { id: "trend-avail", kind: "sales", charts: [
       { id: "weighted_osa_pct", sub: () => "% of shelf time in stock, weighted by units sold" },
       { id: "out_of_stock_pct", sub: () => "100% minus weighted OSA. Lower is better" },
       { id: "ds_listing_pct", sub: () => "Average share of dark stores listing HUFT",
         // With single variants picked, listing covers only the cities where they sold (as on Home).
-        estimate: (ctx) => ctx.sales.some((s) => ctx.picked.some((p) => s.perPlatform[p] && s.perPlatform[p].ds_listing_estimate)) },
-    ].map((c) => Object.assign({ label: availCard(c.id).label, fmt: pct, series: (ctx) => byPlatform(ctx, c.id) }, c)) },
+        estimate: (ctx, r) => !!r.estimate },
+    ].map((c) => Object.assign({ label: availCard(c.id).label, fmt: pct, call: "availability/" + c.id, series: byPlatform }, c)) },
     { id: "trend-supply", kind: "supply", charts: [
-      { id: "supply_units_ordered", label: "Units ordered", fmt: count, sub: () => "Units on the platform POs", series: (ctx) => bySupplyPlatform(ctx, "units_ordered") },
-      { id: "supply_grn_fill_rate_pct", label: "Received rate (GRN fill rate)", fmt: pct, sub: () => "% of ordered units received, closed POs", series: (ctx) => bySupplyPlatform(ctx, "grn_fill_rate_pct") },
-      { id: "supply_units_lost", label: "Units lost", fmt: count, sub: () => "Ordered minus received, closed POs", series: (ctx) => bySupplyPlatform(ctx, "units_lost") },
+      { id: "supply_units_ordered", label: "Units ordered", fmt: count, sub: () => "Units on the platform POs", call: "supply/units_ordered", series: bySupplyPlatform },
+      { id: "supply_grn_fill_rate_pct", label: "Received rate (GRN fill rate)", fmt: pct, sub: () => "% of ordered units received, closed POs", call: "supply/grn_fill_rate_pct", series: bySupplyPlatform },
+      { id: "supply_units_lost", label: "Units lost", fmt: count, sub: () => "Ordered minus received, closed POs", call: "supply/units_lost", series: bySupplyPlatform },
     ] },
   ];
 
@@ -162,11 +160,13 @@
     return "Monthly needs at least " + T.MIN_MONTHS + " months of data. The data covers " + months + (months === 1 ? " month" : " months") + " so far.";
   }
 
-  function drawChart(c, ctx, periods, emptyText) {
-    const opts = { periods: periods, series: c.series(ctx), fmt: c.fmt, axisFmt: AXIS_OF.get(c.fmt) || c.fmt };
+  function drawChart(c, ctx, r, emptyText) {
+    const periods = r.periods;
+    const opts = { periods: periods, series: c.series(ctx, r), fmt: c.fmt, axisFmt: AXIS_OF.get(c.fmt) || c.fmt };
     charts[c.id] = opts;
+    c.plot.classList.remove("w-loading");
     c.sub_el.textContent = c.sub(ctx);
-    c.tag.hidden = !(typeof c.estimate === "function" ? c.estimate(ctx) : c.estimate);
+    c.tag.hidden = !(typeof c.estimate === "function" ? c.estimate(ctx, r) : c.estimate);
     c.legend.innerHTML = opts.series.map((s) => '<span><span class="dot" style="background:' + s.color + '"></span>' + esc(s.name) + "</span>").join("");
     if (!periods.length || !opts.series.length) {
       if (c.plot._tchartOff) c.plot._tchartOff();
@@ -175,7 +175,17 @@
     }
     C.line(c.plot, opts);
   }
+  function chartFailed(c, err, retry) {
+    if (c.plot._tchartOff) c.plot._tchartOff();
+    c.plot.classList.remove("w-loading");
+    c.plot.innerHTML = '<p class="chart-empty">Couldn\'t load' + (err && err.status === 422 ? ": " + esc(err.message) : "") +
+      '. <button type="button" class="w-retry">Retry</button></p>';
+    c.plot.querySelector(".w-retry").addEventListener("click", retry);
+  }
 
+  // One call per chart; charts that show the same numbers share a call. A newer draw cancels
+  // the calls of the one before. Resolves when every chart has drawn or failed.
+  let drawCtl = null;
   function draw() {
     const S = window.HUFT_STATE;
     const f = window.HUFT_FILTERS();
@@ -187,15 +197,17 @@
     const inRange = (list) => list.filter((d) => d >= state.from && d <= state.to);
     const gated = (dates) => state.grain === "month" && T.monthsCovered(inRange(dates)) < T.MIN_MONTHS;
     const salesGate = gated(S.salesDates), supplyGate = gated(S.supplyDates);
-    const salesPeriods = salesGate ? [] : T.periods(S.salesDates, state.grain, state.from, state.to);
-    const supplyPeriods = supplyGate ? [] : T.periods(S.supplyDates, state.grain, state.from, state.to);
     const supplyPicked = f.platforms.filter((p) => S.supplyPlatforms.indexOf(p) >= 0);
-    const ctx = {
-      picked: f.platforms,
-      supplyPicked: supplyPicked,
-      sales: salesPeriods.length && !nothing ? T.salesSeries(S.records, f, salesPeriods, S.platforms) : [],
-      supply: supplyPeriods.length && supplyPicked.length ? T.supplySeries(S.supply, f, supplyPeriods, S.supplyPlatforms) : [],
+    const ctx = { picked: f.platforms, supplyPicked: supplyPicked };
+    const body = Object.assign(window.HUFT_REQUEST(f), { from: state.from, to: state.to, grain: state.grain });
+    if (drawCtl) drawCtl.abort();
+    const ctl = drawCtl = new AbortController();
+    const asked = new Map();
+    const ask = (path) => {
+      if (!asked.has(path)) asked.set(path, API.post("/trends/" + path, body, ctl.signal));
+      return asked.get(path);
     };
+    const jobs = [];
 
     document.getElementById("trend-blinkit").hidden = f.platforms.indexOf("Blinkit") < 0;
     GROUPS.forEach((g) => {
@@ -208,9 +220,15 @@
       if (isSupply) document.getElementById("trend-supply-none").hidden = !none;
       g.grid.hidden = gate || none;
       if (gate || none) return;
-      g.charts.forEach((c) => drawChart(c, ctx, isSupply ? supplyPeriods : salesPeriods,
-        isSupply ? "No POs in the picked dates. Try All dates." : "No sales in the picked dates."));
+      const empty = isSupply ? "No POs in the picked dates. Try All dates." : "No sales in the picked dates.";
+      g.charts.forEach((c) => {
+        c.plot.classList.add("w-loading");
+        const run = (p) => p.then((r) => { if (!ctl.signal.aborted) drawChart(c, ctx, r, empty); },
+          (err) => { if (!ctl.signal.aborted && err.name !== "AbortError") chartFailed(c, err, () => run(API.post("/trends/" + c.call, body, ctl.signal))); });
+        jobs.push(run(ask(c.call)));
+      });
     });
+    return Promise.allSettled(jobs);
   }
 
   // Draw only while the page shows: the charts draw at their real width.
@@ -218,8 +236,7 @@
     dirty = true;
     if (!ready || page.hidden) return;
     dirty = false;
-    draw();
-    api.draws++;
+    draw().then(() => { api.draws++; });
   }
 
   // ---------- the shared filter card ----------

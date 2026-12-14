@@ -198,16 +198,14 @@ def _data_version(conn):
 _BUILDING = {}
 
 
-def cube(conn, f):
-    """The cube for f's dates and product pick. When the widgets of one click ask together, one
-    builds it and the others wait for it (no stampede of identical queries)."""
-    key = (_data_version(conn), f.date_from, f.date_to, f.products,
-           f.brands if f.products is not None else None, f.categories if f.products is not None else None)
+def _single_flight(store, size, key, build):
+    """Cached build: when the widgets of one click ask together, one builds and the others
+    wait for it (no stampede of identical work). store is an LRU of `size` entries."""
     while True:
         with _CUBES_LOCK:
-            if key in _CUBES:
-                _CUBES.move_to_end(key)
-                return _CUBES[key]
+            if key in store:
+                store.move_to_end(key)
+                return store[key]
             ev = _BUILDING.get(key)
             mine = ev is None
             if mine:
@@ -216,21 +214,34 @@ def cube(conn, f):
             ev.wait(60)
             continue            # built (now cached), or the builder failed and this call tries itself
         try:
-            c = _build_cube(conn, f)
+            value = build()
             with _CUBES_LOCK:
-                _CUBES[key] = c
-                while len(_CUBES) > CUBE_CACHE_SIZE:
-                    _CUBES.popitem(last=False)
-            return c
+                store[key] = value
+                while len(store) > size:
+                    store.popitem(last=False)
+            return value
         finally:
             with _CUBES_LOCK:
                 _BUILDING.pop(key, None)
             ev.set()
 
 
+def cube(conn, f):
+    """The cube for f's dates and product pick, built once per data version."""
+    key = ("cube", _data_version(conn), f.date_from, f.date_to, f.products,
+           f.brands if f.products is not None else None, f.categories if f.products is not None else None)
+    return _single_flight(_CUBES, CUBE_CACHE_SIZE, key, lambda: _build_cube(conn, f))
+
+
+# Trends: every chart of one click needs the same per-period series; it is worked out once.
+_SERIES = collections.OrderedDict()
+SERIES_CACHE_SIZE = 16
+
+
 def clear_cache():
     with _CUBES_LOCK:
         _CUBES.clear()
+        _SERIES.clear()
 
 
 def _build_cube(conn, f):
@@ -585,9 +596,16 @@ def months_covered(dates):
 
 def sales_series(conn, f, ps, every_platform, grain):
     """Per period: top (None when nothing sold), each picked platform's topLine, platform mix.
-    The same numbers as topLine with the period as the date range (trends-core.js)."""
+    The same numbers as topLine with the period as the date range (trends-core.js).
+    Cached per data version and pick: callers must not change what it returns."""
     if not ps:
         return []
+    key = ("series", _data_version(conn), f, tuple((p["key"], p["from"], p["to"]) for p in ps),
+           tuple(every_platform), grain)
+    return _single_flight(_SERIES, SERIES_CACHE_SIZE, key, lambda: _sales_series(conn, f, ps, every_platform, grain))
+
+
+def _sales_series(conn, f, ps, every_platform, grain):
     f = normalise(conn, f)
     g = with_(f, date_from=ps[0]["from"], date_to=ps[-1]["to"])
     cb = cube(conn, g)

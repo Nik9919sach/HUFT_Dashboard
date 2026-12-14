@@ -8,9 +8,33 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-12a">
+  <link rel="stylesheet" href="styles.css?v=2026-12-14a">
 </head>
 <body>
+  <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
+  <div class="login-backdrop" id="login" hidden>
+    <div class="login-card" role="dialog" aria-modal="true" aria-labelledby="login-title">
+      <img class="login-logo" src="img/huft.svg" alt="">
+      <h2 id="login-title">Sign in to the HUFT dashboard</h2>
+      <form id="login-form" autocomplete="on">
+        <label for="login-user">Username</label>
+        <input id="login-user" name="username" autocomplete="username" required>
+        <label for="login-pass">Password</label>
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required>
+        <p class="login-msg" id="login-msg" role="alert" hidden></p>
+        <button type="submit" class="login-btn">Sign in</button>
+      </form>
+      <form id="password-form" hidden>
+        <p class="login-note">Please pick a new password before you go on (at least 10 characters).</p>
+        <label for="pw-old">Password you were given</label>
+        <input id="pw-old" type="password" autocomplete="current-password" required>
+        <label for="pw-new">New password</label>
+        <input id="pw-new" type="password" autocomplete="new-password" minlength="10" required>
+        <p class="login-msg" id="password-msg" role="alert" hidden></p>
+        <button type="submit" class="login-btn">Save and continue</button>
+      </form>
+    </div>
+  </div>
   <!-- ---------- sidebar: one link per page (site/nav.js) ---------- -->
   <div class="shell">
   <aside class="side" id="side" aria-label="Pages">
@@ -38,6 +62,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h3M12 17h8"/><circle cx="15.5" cy="7" r="2.3"/><circle cx="9.5" cy="17" r="2.3"/></svg>
         <span class="side-label side-fade" style="--i:4">Settings</span>
       </a>
+      <button type="button" class="side-signout" id="side-signout" title="Sign out">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h5v16h-5"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h10"/></svg>
+        <span class="side-label side-fade" style="--i:5">Sign out <small id="side-user"></small></span>
+      </button>
     </nav>
   </aside>
   <div class="side-scrim" id="side-scrim"></div>
@@ -569,15 +597,14 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="metrics.js?v=2026-12-12a"></script>
-  <script src="insights.js?v=2026-12-12a"></script>
-  <script src="calendar.js?v=2026-12-12a"></script>
-  <script src="category-icons.js?v=2026-12-12a"></script>
-  <script src="app.js?v=2026-12-12a"></script>
-  <script src="trends-core.js?v=2026-12-12a"></script>
-  <script src="trends-chart.js?v=2026-12-12a"></script>
-  <script src="trends.js?v=2026-12-12a"></script>
-  <script src="nav.js?v=2026-12-12a"></script>
-  <script src="settings.js?v=2026-12-12a"></script>
+  <script src="api.js?v=2026-12-14a"></script>
+  <script src="calendar.js?v=2026-12-14a"></script>
+  <script src="category-icons.js?v=2026-12-14a"></script>
+  <script src="app.js?v=2026-12-14a"></script>
+  <script src="trends-core.js?v=2026-12-14a"></script>
+  <script src="trends-chart.js?v=2026-12-14a"></script>
+  <script src="trends.js?v=2026-12-14a"></script>
+  <script src="nav.js?v=2026-12-14a"></script>
+  <script src="settings.js?v=2026-12-14a"></script>
 </body>
 </html>

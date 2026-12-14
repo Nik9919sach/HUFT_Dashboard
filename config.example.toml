@@ -30,3 +30,18 @@ credentials_file = "secrets/google-credentials.json"
 # 127.0.0.1 = this computer only. 0.0.0.0 = anyone on the same network.
 host = "127.0.0.1"
 port = 8050
+
+[api]
+# The dashboard service (python -m api.serve): the page and /api/v1 from one address.
+# Build the data file with:  python -m api.build_db site/summaries D:/HUFT_data/huft.db
+# First admin:               python -m api.create_admin <config.toml> <username>
+# Key that seals the sign-in cookie. Make one with:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+data_db = "D:/HUFT_data/huft.db"
+auth_db = "D:/HUFT_data/auth.db"
+secret_key = "PUT-A-GENERATED-KEY-HERE"
+secure_cookie = true      # set false only for plain-HTTP testing on localhost
+host = "127.0.0.1"
+port = 8060
+rate_per_min = 300
+login_per_min = 60
