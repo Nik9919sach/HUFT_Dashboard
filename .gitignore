@@ -25,3 +25,10 @@ site/mockups/drill-data.js
 config.toml
 secrets/
 engine/*.db
+
+# SQLite API
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+tests/reference/*.json
