@@ -3,36 +3,52 @@ import sqlite3
 import threading
 from pathlib import Path
 
-DATA_VERSION = 1
+DATA_VERSION = 2
 
+# Fact tables are stored in key order (WITHOUT ROWID), so a date range is read in one sweep.
+# rollup_*_day: the same rows added up to date x platform x city (no product), rebuilt with their
+# day by api/loader.py. The API reads them whenever no product is picked.
 DATA_SCHEMA = """
 CREATE TABLE IF NOT EXISTS fact_sales(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, product TEXT NOT NULL,
   gmv REAL, net_sales REAL, units INTEGER, units_without_discount REAL,
-  osa_x_units REAL, osa_units INTEGER, listing_sum REAL, listing_count INTEGER);
-CREATE INDEX IF NOT EXISTS ix_sales_dpc ON fact_sales(date, platform, city);
+  osa_x_units REAL, osa_units INTEGER, listing_sum REAL, listing_count INTEGER,
+  PRIMARY KEY(date, platform, city, product)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_sales_ppd ON fact_sales(platform, product, date);
 CREATE TABLE IF NOT EXISTS fact_listing(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, brand TEXT NOT NULL,
-  category TEXT NOT NULL, listing_sum REAL, listing_count INTEGER);
-CREATE INDEX IF NOT EXISTS ix_listing ON fact_listing(date, platform, city, brand, category);
+  category TEXT NOT NULL, listing_sum REAL, listing_count INTEGER,
+  PRIMARY KEY(date, platform, city, brand, category)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fact_size(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, category TEXT NOT NULL,
-  category_size_sp REAL);
-CREATE INDEX IF NOT EXISTS ix_size ON fact_size(date, platform, city, category);
+  category_size_sp REAL, PRIMARY KEY(date, platform, city, category)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fact_supply(
   po_date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL,
   pos_raised INTEGER, po_lines INTEGER, units_ordered INTEGER, units_dispatched INTEGER,
   units_received INTEGER, closed_ordered INTEGER, closed_received INTEGER,
-  units_lost INTEGER, days_sum REAL, days_lines INTEGER);
-CREATE INDEX IF NOT EXISTS ix_supply ON fact_supply(po_date, platform, city);
+  units_lost INTEGER, days_sum REAL, days_lines INTEGER,
+  PRIMARY KEY(po_date, platform, city)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rollup_sales_day(
+  date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL,
+  gmv REAL, net_sales REAL, units INTEGER, units_without_discount REAL,
+  osa_x_units REAL, osa_units INTEGER, listing_sum REAL, listing_count INTEGER,
+  PRIMARY KEY(date, platform, city)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rollup_listing_day(
+  date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, listing_sum REAL, listing_count INTEGER,
+  PRIMARY KEY(date, platform, city)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rollup_size_day(
+  date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, category_size_sp REAL,
+  PRIMARY KEY(date, platform, city)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS dim_product(
   platform TEXT NOT NULL, variant TEXT NOT NULL, variant_no TEXT, brand TEXT, category TEXT,
-  variant_name TEXT, grp TEXT, PRIMARY KEY(platform, variant));
+  variant_name TEXT, size TEXT, grp TEXT, PRIMARY KEY(platform, variant));
+CREATE INDEX IF NOT EXISTS ix_product_grp ON dim_product(grp);
 CREATE TABLE IF NOT EXISTS dim_city(
   city TEXT PRIMARY KEY, state TEXT, region TEXT, latitude REAL, longitude REAL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
+DATA_TABLES = ("fact_sales", "fact_listing", "fact_size", "fact_supply", "rollup_sales_day",
+               "rollup_listing_day", "rollup_size_day", "dim_product", "dim_city")
 
 AUTH_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -70,6 +86,11 @@ def open_data_ro(path):
 
 
 def init_data_schema(conn):
+    old = conn.execute("PRAGMA user_version").fetchone()[0]
+    if 0 < old < DATA_VERSION:
+        # Older layout: the data is rebuilt from the summary files (api/build_db.py), so drop and recreate.
+        for t in DATA_TABLES:
+            conn.execute(f"DROP TABLE IF EXISTS {t}")
     conn.executescript(DATA_SCHEMA)
     conn.execute(f"PRAGMA user_version={DATA_VERSION}")
 

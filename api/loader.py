@@ -15,6 +15,20 @@ TABLES = {
 }
 
 
+SALES_ROLLUP_COLS = ("gmv", "net_sales", "units", "units_without_discount", "osa_x_units", "osa_units",
+                     "listing_sum", "listing_count")
+# Rebuilt for the same day, in the same transaction, whenever a fact day is replaced.
+ROLLUPS = {
+    "fact_sales": ("rollup_sales_day",
+                   "SELECT date, platform, city, " + ", ".join(f"TOTAL({c})" for c in SALES_ROLLUP_COLS)
+                   + " FROM fact_sales WHERE date=? GROUP BY date, platform, city"),
+    "fact_listing": ("rollup_listing_day", "SELECT date, platform, city, TOTAL(listing_sum), TOTAL(listing_count) "
+                     "FROM fact_listing WHERE date=? GROUP BY date, platform, city"),
+    "fact_size": ("rollup_size_day", "SELECT date, platform, city, TOTAL(category_size_sp) "
+                  "FROM fact_size WHERE date=? GROUP BY date, platform, city"),
+}
+
+
 def data_version(conn):
     row = conn.execute("SELECT value FROM meta WHERE key='data_version'").fetchone()
     return int(row[0]) if row else 0
@@ -34,6 +48,10 @@ def replace_day(conn, table, day, rows):
     try:
         conn.execute(f"DELETE FROM {table} WHERE {day_col}=?", (day,))
         conn.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({marks})", rows)
+        if table in ROLLUPS:
+            rollup, select = ROLLUPS[table]
+            conn.execute(f"DELETE FROM {rollup} WHERE date=?", (day,))
+            conn.execute(f"INSERT INTO {rollup} {select}", (day,))
         if table == "fact_sales":
             lo, hi = conn.execute("SELECT MIN(date), MAX(date) FROM fact_sales").fetchone()
             _set(conn, "min_date", lo)
