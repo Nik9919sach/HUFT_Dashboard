@@ -1,0 +1,8 @@
+# Copy to config.toml (kept out of Git). Generate the key with:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+data_db = "D:/HUFT_data/huft.db"
+auth_db = "D:/HUFT_data/auth.db"
+secret_key = "PUT-A-GENERATED-KEY-HERE"
+secure_cookie = true      # set false only for plain-HTTP testing on localhost
+rate_per_min = 300
+login_per_min = 60

@@ -2,3 +2,11 @@
 data/
 *.csv
 *.xlsx
+
+config.toml
+__pycache__/
+.pytest_cache/
+.venv/
+*.db
+*.db-wal
+*.db-shm
