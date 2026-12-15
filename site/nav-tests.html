@@ -93,7 +93,7 @@
       check(p + ": address shows #" + p, w.location.hash === "#" + p, w.location.hash);
       check(p + ": link is marked as the current page", link(p).getAttribute("aria-current") === "page" && !link("home").hasAttribute("aria-current"));
       if (p === "settings") check("settings: page is built, not marked as being built", !/being built/i.test(page(p).textContent) && !!page(p).querySelector("#set-status"));
-      else if (p === "trends") check("trends: page is built, not marked as being built", !/This page is being built/i.test(page(p).textContent) && !!page(p).querySelector("#trend-top"));
+      else if (p === "trends") check("trends: page is built, not marked as being built", !/This page is being built/i.test(page(p).textContent) && !!page(p).querySelector("#trend-summary"));
       else check(p + ": page says it is being built", /being built/i.test(page(p).textContent));
     }
 

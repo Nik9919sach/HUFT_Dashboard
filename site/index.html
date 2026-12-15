@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-15a">
+  <link rel="stylesheet" href="styles.css?v=2026-12-15b">
 </head>
 <body>
   <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
@@ -425,8 +425,8 @@
       <div id="trend-filter-slot"></div>
       <section class="trend-bar" aria-label="Dates and periods on Trends">
         <div class="field">
-          <span class="field-label">Dates on Trends</span>
-          <div class="chips" id="trend-presets" role="group" aria-label="Dates on Trends"></div>
+          <span class="field-label">Period</span>
+          <div class="chips" id="trend-presets" role="group" aria-label="Period on Trends"></div>
         </div>
         <div class="field">
           <span class="field-label">Show by</span>
@@ -437,22 +437,20 @@
           </div>
         </div>
         <p class="trend-range" id="trend-range"></p>
-        <div class="field trend-zoom-field" id="trend-zoom-field" hidden>
-          <span class="field-label">Zoom <span class="trend-zoom-hint">drag the handles to look closer; every chart follows</span></span>
-          <div class="trend-zoom-row">
-            <div class="trend-zoom" id="trend-zoom" aria-label="Zoom: net sales over the picked dates"></div>
-            <button type="button" class="chip" id="trend-zoom-reset" disabled>Show all</button>
-          </div>
-        </div>
       </section>
       <p class="empty" id="trend-loading">Loading all dates…</p>
       <p class="empty" id="trend-empty" hidden>Pick at least one platform, one location and one product to see numbers.</p>
 
-      <section class="band" id="trend-top" aria-labelledby="trend-top-title">
-        <div class="band-head"><h2 id="trend-top-title">Top line</h2></div>
+      <section class="band" id="trend-summary" aria-labelledby="trend-summary-title">
+        <div class="band-head"><h2 id="trend-summary-title">Top line</h2><span class="trend-hint">Click a card to see it by period</span></div>
+        <div class="kpi-strip" id="trend-kpis"></div>
+        <div id="trend-drill"></div>
         <p class="trend-gate" hidden></p>
-        <div class="trend-grid trend-grid-2"></div>
-        <p class="footnote">Each point is what Home shows with that day, week or month as its date range. Hover a chart to see that period on every chart; click a platform to hide or show its line; Table shows the exact numbers. A hollow point is a part week or part month. Estimates: the data has no order counts.</p>
+        <div class="trend-main" id="trend-main">
+          <div class="trend-main-chart" id="trend-main-chart"></div>
+          <div class="trend-main-ring" id="trend-main-ring"></div>
+        </div>
+        <p class="footnote">Card numbers are what Home shows for the same dates and filters. Each bar is what Home shows with that day, week or month as its date range. The 7-day average is worked out on the page from the daily bars. Hover a chart to see that period on every chart; Table shows the exact numbers. Estimates: the data has no order counts.</p>
       </section>
 
       <section class="band" id="trend-tree" aria-labelledby="trend-tree-title">
@@ -609,7 +607,7 @@
   <script src="category-icons.js?v=2026-12-14a"></script>
   <script src="app.js?v=2026-12-14a"></script>
   <script src="trends-core.js?v=2026-12-14a"></script>
-  <script src="trends.js?v=2026-12-15a"></script>
+  <script src="trends.js?v=2026-12-15b"></script>
   <script src="nav.js?v=2026-12-14a"></script>
   <script src="settings.js?v=2026-12-14a"></script>
 </body>
