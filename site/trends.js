@@ -3,10 +3,16 @@
 // while it is open. The dates are Trends' own and never change Home's.
 // Every value comes from the API, one call per chart (/api/v1/trends/...), worked out by the same
 // formulas as Home over each period, so a period's value is what Home shows with that period as
-// its date range. A chart that fails shows Retry; the others still draw. Drawing: HUFTChart.
+// its date range. A chart that fails shows Retry; the others still draw.
+// Drawing: trends-view.js (React + Recharts from site/vendor/), loaded the first time Trends opens,
+// so Home never waits for it. Zoom (the brush in the Trends bar) only picks which periods show:
+// it asks the server nothing and changes no value.
 (function () {
   "use strict";
-  const T = window.HUFTTrends, C = window.HUFTChart, UI = window.HUFT_UI, API = window.HUFTApi;
+  const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
+  const VERSION = "2026-12-15a";
+  const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
+    "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
   const COLOR = UI.PLATFORM_COLOR;
   const ALL_COLOR = "#2b2b2b";
@@ -18,9 +24,10 @@
   const card = document.querySelector(".filter-card");
   const home = { parent: card.parentNode, next: card.nextSibling };
 
-  const state = { grain: "day", from: null, to: null, preset: "sales" };
-  const charts = {};          // chart id -> what was last drawn ({ periods, series, fmt })
-  let ready = false, dirty = true, drawnWidth = 0;
+  // zoom: null (every period) or { from, to } period keys, set by the brush.
+  const state = { grain: "day", from: null, to: null, preset: "sales", zoom: null };
+  const views = {};           // chart id -> what its card shows (see trends-view.js Card)
+  let ready = false, dirty = true;
 
   // Counts can get axis ticks like 0.5 when they are small: show those as they are.
   const frac = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
@@ -92,22 +99,33 @@
   // ---------- page structure (built once) ----------
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   GROUPS.forEach((g) => {
-    const sec = document.getElementById(g.id);
-    g.el = sec;
-    g.grid = sec.querySelector(".trend-grid");
-    g.gate = sec.querySelector(".trend-gate");
-    g.grid.innerHTML = g.charts.map((c) =>
-      '<figure class="panel trend-card" data-chart="' + c.id + '"' + (c.area ? ' style="grid-area:' + c.area + '"' : "") + ">" +
-      '<figcaption><span class="chart-title">' + esc(c.label) + ' <span class="tag" hidden>Estimate</span></span><span class="chart-sub"></span></figcaption>' +
-      '<div class="trend-legend"></div><div class="trend-plot"></div></figure>').join("");
-    g.charts.forEach((c) => {
-      const fig = g.grid.querySelector('[data-chart="' + c.id + '"]');
-      c.tag = fig.querySelector(".tag");
-      c.sub_el = fig.querySelector(".chart-sub");
-      c.legend = fig.querySelector(".trend-legend");
-      c.plot = fig.querySelector(".trend-plot");
-    });
+    g.el = document.getElementById(g.id);
+    g.grid = g.el.querySelector(".trend-grid");
+    g.gate = g.el.querySelector(".trend-gate");
   });
+
+  // The drawing code, once: scripts added in order (async=false keeps that order).
+  let vendor = null;
+  function loadView() {
+    if (!vendor) vendor = Promise.all(VENDOR.map((src) => new Promise((ok, fail) => {
+      const el = document.createElement("script");
+      el.src = src; el.async = false;
+      el.onload = ok; el.onerror = () => fail(new Error("Couldn't load " + src));
+      document.head.appendChild(el);
+    })));
+    return vendor;
+  }
+  const V = () => window.HUFTTrendView;
+  // Paint at most once a frame per section; a card redraws only when its own view changed
+  // (each change makes a new view object, and cards are memoised on it).
+  const queued = new Set();
+  let frame = 0;
+  function paintNow(g) { V().grid(g.grid, { views: g.charts.map((c) => views[c.id]), zoom: state.zoom, grain: state.grain }); }
+  function paint(g) {
+    queued.add(g);
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; const list = Array.from(queued); queued.clear(); list.forEach(paintNow); });
+  }
+  const paintAll = () => GROUPS.forEach((g) => { if (!g.grid.hidden) paint(g); });
 
   // ---------- date presets and grain ----------
   function presets() {
@@ -155,41 +173,57 @@
     refresh();
   });
 
+  // ---------- zoom ----------
+  // The strip shows the picked platforms' net sales (the same call as the Net sales chart).
+  const zoomBox = document.getElementById("trend-zoom"), zoomField = document.getElementById("trend-zoom-field");
+  let zoomData = null, zoomVersion = 0;
+  function setZoom(fromKey, toKey) {
+    const keys = zoomData ? zoomData.periods.map((p) => p.key) : [];
+    const whole = !keys.length || (fromKey <= keys[0] && toKey >= keys[keys.length - 1]);
+    state.zoom = whole ? null : { from: fromKey, to: toKey };
+    document.getElementById("trend-zoom-reset").disabled = !state.zoom;
+    paintAll();
+  }
+  function paintZoom(bump) {
+    if (bump) zoomVersion++;
+    const ok = zoomData && zoomData.periods.length > 2;
+    zoomField.hidden = !ok;
+    if (!ok) return V().zoom(zoomBox, null);
+    const keys = zoomData.periods.map((p) => p.key);
+    const a = state.zoom ? Math.max(0, keys.findIndex((k) => k >= state.zoom.from)) : 0;
+    let b = keys.length - 1;
+    if (state.zoom) while (b > 0 && keys[b] > state.zoom.to) b--;
+    V().zoom(zoomBox, { version: zoomVersion, periods: zoomData.periods, values: zoomData.values, range: [a, b],
+      onRange: (i, j) => setZoom(keys[i], keys[j]) });
+  }
+  document.getElementById("trend-zoom-reset").addEventListener("click", () => { setZoom("", "\uffff"); paintZoom(true); });
+
   // ---------- drawing ----------
   function gateText(months) {
     return "Monthly needs at least " + T.MIN_MONTHS + " months of data. The data covers " + months + (months === 1 ? " month" : " months") + " so far.";
   }
 
-  function drawChart(c, ctx, r, emptyText) {
-    const periods = r.periods;
-    const opts = { periods: periods, series: c.series(ctx, r), fmt: c.fmt, axisFmt: AXIS_OF.get(c.fmt) || c.fmt };
-    charts[c.id] = opts;
-    c.plot.classList.remove("w-loading");
-    c.sub_el.textContent = c.sub(ctx);
-    c.tag.hidden = !(typeof c.estimate === "function" ? c.estimate(ctx, r) : c.estimate);
-    c.legend.innerHTML = opts.series.map((s) => '<span><span class="dot" style="background:' + s.color + '"></span>' + esc(s.name) + "</span>").join("");
-    if (!periods.length || !opts.series.length) {
-      if (c.plot._tchartOff) c.plot._tchartOff();
-      c.plot.innerHTML = '<p class="chart-empty">' + emptyText + "</p>";
-      return;
-    }
-    C.line(c.plot, opts);
+  function viewOf(c, ctx) {
+    return Object.assign({}, views[c.id], { id: c.id, label: c.label, area: c.area, sub: c.sub(ctx) });
   }
-  function chartFailed(c, err, retry) {
-    if (c.plot._tchartOff) c.plot._tchartOff();
-    c.plot.classList.remove("w-loading");
-    c.plot.innerHTML = '<p class="chart-empty">Couldn\'t load' + (err && err.status === 422 ? ": " + esc(err.message) : "") +
-      '. <button type="button" class="w-retry">Retry</button></p>';
-    c.plot.querySelector(".w-retry").addEventListener("click", retry);
+  function drawChart(c, ctx, r, emptyText) {
+    views[c.id] = Object.assign(viewOf(c, ctx), {
+      status: "ok", stale: false, error: null, periods: r.periods, series: c.series(ctx, r),
+      estimate: typeof c.estimate === "function" ? c.estimate(ctx, r) : !!c.estimate,
+      fmt: c.fmt, axisFmt: AXIS_OF.get(c.fmt) || c.fmt, emptyText: emptyText,
+    });
+  }
+  function chartFailed(c, ctx, err, retry) {
+    views[c.id] = Object.assign(viewOf(c, ctx), { status: "error", stale: false,
+      error: err && err.status === 422 ? err.message : null, onRetry: retry });
   }
 
   // One call per chart; charts that show the same numbers share a call. A newer draw cancels
   // the calls of the one before. Resolves when every chart has drawn or failed.
   let drawCtl = null;
-  function draw() {
+  async function draw() {
     const S = window.HUFT_STATE;
     const f = window.HUFT_FILTERS();
-    drawnWidth = page.clientWidth;
     renderControls();
     const nothing = f.platforms.length === 0 || (f.cities && f.cities.length === 0) || (f.products && f.products.length === 0);
     document.getElementById("trend-empty").hidden = !nothing;
@@ -200,6 +234,7 @@
     const supplyPicked = f.platforms.filter((p) => S.supplyPlatforms.indexOf(p) >= 0);
     const ctx = { picked: f.platforms, supplyPicked: supplyPicked };
     const body = Object.assign(window.HUFT_REQUEST(f), { from: state.from, to: state.to, grain: state.grain });
+    api.lastBody = body;
     if (drawCtl) drawCtl.abort();
     const ctl = drawCtl = new AbortController();
     const asked = new Map();
@@ -207,6 +242,18 @@
       if (!asked.has(path)) asked.set(path, API.post("/trends/" + path, body, ctl.signal));
       return asked.get(path);
     };
+    ask("sales/net_sales");      // the zoom strip's numbers too: ask before the drawing code loads
+    try { await loadView(); } catch (err) {
+      vendor = null;
+      document.getElementById("trend-loading").hidden = false;
+      document.getElementById("trend-loading").textContent = "Couldn't load the charts. Reload the page to try again.";
+      return [];
+    }
+    if (ctl.signal.aborted) return [];
+    state.zoom = null;
+    document.getElementById("trend-zoom-reset").disabled = true;
+    zoomData = null;
+    paintZoom(true);
     const jobs = [];
 
     document.getElementById("trend-blinkit").hidden = f.platforms.indexOf("Blinkit") < 0;
@@ -221,10 +268,20 @@
       g.grid.hidden = gate || none;
       if (gate || none) return;
       const empty = isSupply ? "No POs in the picked dates. Try All dates." : "No sales in the picked dates.";
+      // While the new numbers load, the old picture stays, faded (no jump, no flash).
+      g.charts.forEach((c) => { views[c.id] = Object.assign(viewOf(c, ctx), { status: "loading", stale: !!views[c.id] && !!views[c.id].series }); });
+      paint(g);
       g.charts.forEach((c) => {
-        c.plot.classList.add("w-loading");
-        const run = (p) => p.then((r) => { if (!ctl.signal.aborted) drawChart(c, ctx, r, empty); },
-          (err) => { if (!ctl.signal.aborted && err.name !== "AbortError") chartFailed(c, err, () => run(API.post("/trends/" + c.call, body, ctl.signal))); });
+        const run = (p) => p.then((r) => {
+          if (ctl.signal.aborted) return;
+          drawChart(c, ctx, r, empty);
+          paint(g);
+          if (c.call === "sales/net_sales" && c.id === "net_sales") { zoomData = { periods: r.periods, values: together(ctx, r)[0].values }; paintZoom(true); }
+        }, (err) => {
+          if (ctl.signal.aborted || err.name === "AbortError") return;
+          chartFailed(c, ctx, err, () => { views[c.id] = Object.assign({}, views[c.id], { status: "loading" }); paint(g); run(API.post("/trends/" + c.call, body, ctl.signal)); });
+          paint(g);
+        });
         jobs.push(run(ask(c.call)));
       });
     });
@@ -248,17 +305,8 @@
     const on = e.detail.page === "trends";
     placeCard(on);
     if (on && dirty) refresh();
-    else if (on) redrawIfResized();
   });
-
-  // The window changed size: draw the same charts again at the new width.
-  function redrawIfResized() {
-    if (!ready || page.hidden || page.clientWidth === drawnWidth) return;
-    drawnWidth = page.clientWidth;
-    GROUPS.forEach((g) => { if (!g.grid.hidden) g.charts.forEach((c) => { if (c.plot.querySelector("svg")) C.line(c.plot, charts[c.id]); }); });
-  }
-  let resizeTimer = 0;
-  window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(redrawIfResized, 150); });
+  // Resizing needs nothing here: every chart follows its card's width (ResponsiveContainer).
 
   // ---------- start: once Home has loaded the data ----------
   function init() {
@@ -269,10 +317,15 @@
     ready = true;
     document.getElementById("trend-loading").hidden = true;
     refresh();
+    // Home has drawn: fetch the chart code while the browser is idle, so opening Trends doesn't wait for it.
+    const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
+    idle(() => loadView().catch(() => { vendor = null; }), { timeout: 4000 });
   }
   document.addEventListener("huft:data", init);
   // draws: how many draws have finished (test pages wait on it).
-  const api = { refresh: refresh, state: state, charts: charts, draws: 0 };
+  // zoom(fromKey, toKey): what dragging the brush does. lastBody: the body of the last calls.
+  const api = { refresh: refresh, state: state, views: views, draws: 0, lastBody: null,
+    zoom: (a, b) => { setZoom(a, b); paintZoom(true); } };
   window.HUFT_TRENDS = api;
   if (window.HUFT_STATE) init();   // single-file copy: the data was already there
 })();

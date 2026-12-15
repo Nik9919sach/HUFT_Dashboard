@@ -685,44 +685,69 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .set-more{margin-top:8px}
 @media (max-width:760px){.set-banner{flex-direction:column;align-items:flex-start}.set-steps{grid-template-columns:1fr}}
 
-/* Trends line chart (trends-chart.js) */
-.tchart { position: relative; }
-.tchart-svg { display: block; width: 100%; height: auto; font-family: var(--font); }
-.tchart-grid { stroke: var(--line); stroke-width: 1; }
-.tchart-ylabel, .tchart-xlabel { font-size: 12px; fill: var(--text-3); }
-.tchart-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.tchart-pt { stroke-width: 2; }
-.tchart-marker { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; }
-.tchart-tip { position: absolute; top: 8px; z-index: 2; pointer-events: none; white-space: nowrap; background: var(--white); border-radius: 8px; box-shadow: var(--shadow-lift); padding: 8px 10px; font-size: 12px; color: var(--ink); }
-.tchart-tip-head { font-weight: 500; margin-bottom: 4px; }
-.tchart-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
-
 /* ---------- Trends page (site/trends.js) ---------- */
 #page-trends .field-date, #page-trends .filter-summary { display: none; }
 .trend-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; margin-top: 14px; background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; }
 .trend-bar .chips { flex-wrap: wrap; }
 .trend-range { font-size: 12px; color: var(--text-2); margin-left: auto; padding-bottom: 8px; }
-.trend-grid { display: grid; gap: 14px; }
-.trend-grid[hidden], .trend-gate[hidden], .trends-main .chart-empty[hidden] { display: none; }
-.trend-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.trend-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.trend-grid { display: grid; gap: 16px; }
+.trend-grid[hidden], .trend-gate[hidden], .trends-main .chart-empty[hidden], .trend-zoom-field[hidden] { display: none; }
+/* At most two charts a row, so a Daily chart keeps room for its 30 days. An odd last card spans the row. */
+.trend-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.trend-grid-2 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 .trend-grid-1 { grid-template-columns: minmax(0, 1fr); }
-.trend-tree-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "net net net net" "aov aov ord ord" "asp atq . ."; }
-.trend-card { padding: 14px 16px 10px; min-width: 0; }
-.trend-card figcaption { display: flex; flex-direction: column; margin-bottom: 6px; }
+.trend-tree-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "net net" "aov ord" "asp atq"; }
+.trend-card { padding: 16px 18px 12px; min-width: 0; transition: opacity 0.2s ease; }
+.trend-card.w-stale { opacity: 0.55; }
+.trend-card figcaption { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.tc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .trend-card .chart-title { display: flex; align-items: center; gap: 8px; }
-.trend-card .tag[hidden] { display: none; }
-.trend-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--text-2); margin-bottom: 4px; }
-.trend-legend > span { display: inline-flex; align-items: center; }
-.trend-legend .dot { margin-right: 5px; }
-.trend-plot { min-width: 0; }
+.tv-toggle { font: inherit; font-size: 12px; color: var(--text-2); background: var(--white); border: 1px solid var(--line-strong); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+.tv-toggle:hover { border-color: var(--ink); color: var(--ink); }
+.tv-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.t-wait { display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 12px; background: linear-gradient(var(--page-bg), var(--page-bg)) center / 100% 1px no-repeat; }
+.t-wait span { background: var(--white); padding: 0 10px; }
+.trend-card .chart-empty { display: flex; align-items: center; justify-content: center; margin: 0; }
+/* legend: click a platform to hide or show its line */
+.tl { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 6px; font-size: 12px; color: var(--text-2); }
+.tl-one { display: inline-flex; align-items: center; padding: 3px 0; }
+.tl-btn { font: inherit; display: inline-flex; align-items: center; color: var(--ink); background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 9px 3px 7px; cursor: pointer; }
+.tl-btn:hover { border-color: var(--line-strong); }
+.tl-btn.off { color: var(--text-3); text-decoration: line-through; }
+.tl-btn.off .tl-key { opacity: 0.3; }
+.tl-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; }
+/* tooltip: the value leads, the series follows */
+.tt { background: var(--white); border-radius: 8px; box-shadow: var(--shadow-lift); padding: 8px 12px; font-size: 12px; color: var(--ink); min-width: 150px; pointer-events: none; }
+.tt-head { font-weight: 500; margin-bottom: 4px; }
+.tt-part { color: var(--text-3); font-weight: 400; }
+.tt-row { display: flex; align-items: center; gap: 8px; line-height: 1.7; }
+.tt-key { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.tt-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tt-name { color: var(--text-2); }
+/* table view: every value of the chart, the same formats */
+.tv-wrap { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.tv { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.tv th, .tv td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tv thead th { position: sticky; top: 0; background: var(--page-bg); color: var(--text-2); font-weight: 500; }
+.tv th[scope="row"], .tv thead th:first-child { text-align: left; font-weight: 400; }
+.tv-part::after { content: " part"; color: var(--text-3); font-size: 11px; }
+/* zoom strip in the Trends bar */
+.trend-zoom-field { flex: 1 1 100%; }
+.trend-zoom-hint { text-transform: none; letter-spacing: 0; color: var(--text-3); margin-left: 6px; }
+.trend-zoom-row { display: flex; align-items: center; gap: 12px; }
+.trend-zoom { flex: 1; min-width: 0; height: 50px; }
+.trend-zoom .recharts-brush-texts { font-size: 11px; fill: var(--text-2); }
+.trend-zoom .recharts-brush > rect:first-child { stroke: var(--line-strong); rx: 6px; }
+.trend-zoom .recharts-brush-slide { fill: var(--orange); fill-opacity: 0.10; }
+.trend-zoom .recharts-brush-traveller rect { fill: var(--ink); rx: 3px; }
+.trend-zoom .recharts-brush-traveller line { stroke: var(--white); }
+#trend-zoom-reset:disabled { opacity: 0.45; cursor: default; }
+.recharts-wrapper:focus, .recharts-surface:focus { outline: none; }
+.recharts-wrapper:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 4px; }
 .trend-gate { padding: 12px 14px; background: var(--white); border-left: 4px solid var(--orange); border-radius: 6px; font-size: 13px; }
-@media (max-width: 1180px) {
-  .trend-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .trend-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 760px) {
-  .trend-grid-4, .trend-grid-3 { grid-template-columns: minmax(0, 1fr); }
+/* Below about 1000px two charts would get narrow again: one a row. */
+@media (max-width: 1000px) {
+  .trend-grid-2 { grid-template-columns: minmax(0, 1fr); }
   .trend-tree-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "net" "aov" "ord" "asp" "atq"; }
   .trend-range { margin-left: 0; }
 }

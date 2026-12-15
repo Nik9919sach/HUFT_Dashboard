@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-14a">
+  <link rel="stylesheet" href="styles.css?v=2026-12-15a">
 </head>
 <body>
   <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
@@ -437,6 +437,13 @@
           </div>
         </div>
         <p class="trend-range" id="trend-range"></p>
+        <div class="field trend-zoom-field" id="trend-zoom-field" hidden>
+          <span class="field-label">Zoom <span class="trend-zoom-hint">drag the handles to look closer; every chart follows</span></span>
+          <div class="trend-zoom-row">
+            <div class="trend-zoom" id="trend-zoom" aria-label="Zoom: net sales over the picked dates"></div>
+            <button type="button" class="chip" id="trend-zoom-reset" disabled>Show all</button>
+          </div>
+        </div>
       </section>
       <p class="empty" id="trend-loading">Loading all dates…</p>
       <p class="empty" id="trend-empty" hidden>Pick at least one platform, one location and one product to see numbers.</p>
@@ -444,8 +451,8 @@
       <section class="band" id="trend-top" aria-labelledby="trend-top-title">
         <div class="band-head"><h2 id="trend-top-title">Top line</h2></div>
         <p class="trend-gate" hidden></p>
-        <div class="trend-grid trend-grid-4"></div>
-        <p class="footnote">Each point is what Home shows with that day, week or month as its date range. A hollow point is a part week or part month. Estimates: the data has no order counts.</p>
+        <div class="trend-grid trend-grid-2"></div>
+        <p class="footnote">Each point is what Home shows with that day, week or month as its date range. Hover a chart to see that period on every chart; click a platform to hide or show its line; Table shows the exact numbers. A hollow point is a part week or part month. Estimates: the data has no order counts.</p>
       </section>
 
       <section class="band" id="trend-tree" aria-labelledby="trend-tree-title">
@@ -465,7 +472,7 @@
       <section class="band" id="trend-avail" aria-labelledby="trend-avail-title">
         <div class="band-head"><h2 id="trend-avail-title">Availability by platform</h2></div>
         <p class="trend-gate" hidden></p>
-        <div class="trend-grid trend-grid-3"></div>
+        <div class="trend-grid trend-grid-2"></div>
         <p class="footnote">Out-of-stock rate is 100% minus weighted OSA, as on Home.</p>
       </section>
 
@@ -480,7 +487,7 @@
         </div>
         <p class="trend-gate" hidden></p>
         <p class="chart-empty" id="trend-supply-none" hidden>Pick Zepto or Instamart to see supply.</p>
-        <div class="trend-grid trend-grid-3"></div>
+        <div class="trend-grid trend-grid-2"></div>
         <p class="footnote">By PO date. Fill rate and units lost count closed POs only, so recent periods can look low.</p>
       </section>
     </main>
@@ -602,8 +609,7 @@
   <script src="category-icons.js?v=2026-12-14a"></script>
   <script src="app.js?v=2026-12-14a"></script>
   <script src="trends-core.js?v=2026-12-14a"></script>
-  <script src="trends-chart.js?v=2026-12-14a"></script>
-  <script src="trends.js?v=2026-12-14a"></script>
+  <script src="trends.js?v=2026-12-15a"></script>
   <script src="nav.js?v=2026-12-14a"></script>
   <script src="settings.js?v=2026-12-14a"></script>
 </body>
