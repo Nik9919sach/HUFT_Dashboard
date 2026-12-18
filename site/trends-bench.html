@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Trends bench</title>
+  <link rel="stylesheet" href="styles.css?v=2026-12-18a">
+  <link rel="stylesheet" href="trends-bench.css?v=2026-12-18a">
+</head>
+<body>
+  <!-- Each Trends part on its own, with fixed made-up sample numbers (not HUFT data), so its look can be
+       checked at any width. Open it from the API server (python -m api.serve) or any static server. -->
+  <header class="bench-bar" data-el="bench-bar">
+    <strong>Trends bench</strong>
+    <label>Width <input type="range" id="bench-width" min="320" max="2560" step="10" value="1280"> <output id="bench-width-out">1280 px</output></label>
+    <label>Days <select id="bench-days"><option>7</option><option selected>14</option><option>30</option></select></label>
+    <label>State <select id="bench-state"><option value="ok" selected>Drawn</option><option value="loading">Loading</option><option value="stale">Loading, old numbers faded</option><option value="empty">Empty</option><option value="error">Error</option></select></label>
+    <span class="bench-note">Made-up sample numbers. Drag a box's right corner to resize it alone.</span>
+  </header>
+  <main class="bench-list" id="bench-list"></main>
+  <script src="vendor/react-18.3.1.min.js"></script>
+  <script src="vendor/react-dom-18.3.1.min.js"></script>
+  <script src="vendor/prop-types-15.8.1.min.js"></script>
+  <script src="vendor/recharts-2.15.4.min.js"></script>
+  <script src="vendor/htm-3.1.1.min.js"></script>
+  <script src="trends-core.js?v=2026-12-18a"></script>
+  <script src="trends-calc.js?v=2026-12-18a"></script>
+  <script src="trends-view.js?v=2026-12-18a"></script>
+  <script src="trends-bench.js?v=2026-12-18a"></script>
+</body>
+</html>

@@ -32,3 +32,6 @@ engine/*.db
 *.db-wal
 *.db-shm
 tests/reference/*.json
+
+# Trends browser check output
+tests/ui/screens/

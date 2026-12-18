@@ -150,6 +150,35 @@
     check("Stack: each band starts where the one before ends", same(st[1].map((b) => [b.name, b.y0, b.y1]), [["Blinkit", 0, 70], ["Zepto", 70, 100]]), JSON.stringify(st[1]));
     const solo = C.stackShares(["Zepto"], { Zepto: [12.5, null] });
     check("One platform: the rest is Other platforms", same(solo[0].map((b) => [b.name, b.y0, b.y1]), [["Zepto", 0, 12.5], ["Other platforms", 12.5, 100]]) && solo[1].length === 0, JSON.stringify(solo));
+
+    // ---------- 7-day average by calendar day (a day with no sales file is a gap, not skipped) ----------
+    const byDay = new Map([["2026-12-01", 1], ["2026-12-02", 2], ["2026-12-03", 3], ["2026-12-04", 4], ["2026-12-06", 6], ["2026-12-07", 7]]);
+    const mad = C.movingAverageByDate(["2026-12-03", "2026-12-04", "2026-12-07"], byDay, 3);
+    check("Average by date uses the calendar days before", near(mad[0], 2) && near(mad[1], 3), JSON.stringify(mad));
+    check("Average by date is empty when a day in the window is missing", mad[2] === null, JSON.stringify(mad));
+    check("Average by date of no keys", C.movingAverageByDate([], byDay, 7).length === 0);
+
+    // ---------- range text ----------
+    check("Range text in one month", C.rangeText("2026-12-04", "2026-12-17") === "4 to 17 Dec 2026", C.rangeText("2026-12-04", "2026-12-17"));
+    check("Range text across months", C.rangeText("2026-11-20", "2026-12-03") === "20 Nov to 3 Dec 2026", C.rangeText("2026-11-20", "2026-12-03"));
+    check("Range text across years", C.rangeText("2025-12-28", "2026-01-03") === "28 Dec 2025 to 3 Jan 2026", C.rangeText("2025-12-28", "2026-01-03"));
+    check("Range text of one day", C.rangeText("2026-10-01", "2026-10-01") === "1 Oct 2026");
+    check("Range text can leave out a year the reader already has", C.rangeText("2026-11-20", "2026-12-03", 2026) === "20 Nov to 3 Dec", C.rangeText("2026-11-20", "2026-12-03", 2026));
+    check("Short day label", C.dayLabel("2026-12-04") === "4 Dec");
+
+    // ---------- heatmap cell label (bug 1: 79.5 under an 80% line read "80") ----------
+    check("Cell label keeps one decimal when the cell is wide", C.cellLabel(79.54, { below: 80 }, true) === "79.5", C.cellLabel(79.54, { below: 80 }, true));
+    check("Narrow cell under a below line never rounds up to the line", C.cellLabel(79.6, { below: 80 }, false) === "79", C.cellLabel(79.6, { below: 80 }, false));
+    check("Narrow cell over an above line never rounds down to the line", C.cellLabel(20.3, { above: 20 }, false) === "21", C.cellLabel(20.3, { above: 20 }, false));
+    check("Narrow cell away from the line rounds as usual", C.cellLabel(84.6, { below: 80 }, false) === "85" && C.cellLabel(80.2, { below: 80 }, false) === "80");
+    // ---------- heatmap cell width (bug 2: 14 days on a phone drew a grid wider than its card) ----------
+    check("Heat cells shrink to fit a phone card", 76 + 14 * C.heatCellWidth(284, 76, 14) <= 284, String(C.heatCellWidth(284, 76, 14)));
+    check("Heat cells shrink to fit 30 days on a phone", 76 + 30 * C.heatCellWidth(284, 76, 30) <= 284, String(C.heatCellWidth(284, 76, 30)));
+    check("Heat cells keep a usable width when space is wide", C.heatCellWidth(1204, 100, 14) === 78);
+    check("Heat cells never go below 4 px", C.heatCellWidth(100, 76, 60) === 4);
+    check("Heat cells of no periods", C.heatCellWidth(500, 76, 0) === 0);
+    check("Cell label of a gap is empty", C.cellLabel(null, { below: 80 }, true) === "");
+
   }
 
   global.HUFTTrendCalcTests = { run: run };

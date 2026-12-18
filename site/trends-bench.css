@@ -1,0 +1,11 @@
+/* The Trends bench page only. The parts themselves use styles.css as on the dashboard. */
+body { background: var(--bg, #f4f2ee); margin: 0; }
+.bench-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
+  padding: 10px 16px; background: #fff; border-bottom: 1px solid #e4e1db; font-size: 13px; }
+.bench-note { color: #6b6b6b; }
+.bench-list { padding: 16px; display: grid; gap: 22px; }
+.bench-item { overflow: hidden; }
+.bench-item > h2 { font-size: 13px; font-weight: 500; color: #6b6b6b; margin: 0 0 6px; }
+.bench-box { resize: horizontal; overflow: auto; min-width: 300px; max-width: 2560px; border: 1px dashed #d6d3cd; padding: 8px;
+  background: var(--bg, #f4f2ee); }
+.bench-box > .tr-section { container-type: inline-size; container-name: trsec; }

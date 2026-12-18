@@ -1,254 +1,395 @@
-"""The redesigned Trends page, in a real browser against the real API (site/summaries/ -> huft.db).
+"""The Trends page in a real browser against the real API (site/summaries/ -> huft.db).
 
-Checks what a reader sees: summary cards with Home's numbers for the picked dates, a main net
-sales chart (bars plus a 7-day average), a drill-in chart with value labels when a card is
-clicked, a platform share ring, quick period buttons in place of the old zoom strip, charts that
-are not squeezed in the Daily view, table views that show exactly the API's numbers in the page's
-formats, hover that shows one tooltip on every chart, and no console errors."""
-import threading
+Each check names the page element it covers (docs/trends-ui-inventory.md), so the runner
+(scripts/check_trends.py) can print a pass or fail table by element id. Screenshots go to
+tests/ui/screens/. Numbers are checked against the API's own answer for the same body."""
+import json
+import re
+from pathlib import Path
 
 import pytest
-from cryptography.fernet import Fernet
-from werkzeug.serving import make_server
 
-from api import build_db
-from api import db as dbmod
 from api import fmt
-from api.app import create_app
-from api.auth import store
-from api.config import Config
-from tests.api import refcheck as rc
+from tests.ui.conftest import PASS, USER, draws, open_trends, settle, shot, wait
 
-pytestmark = pytest.mark.skipif(not rc.SUMMARIES.joinpath("sales.json").exists(),
-                                reason="needs site/summaries/ (kept out of Git)")
-USER, PASS = "viewer1", "correct-horse-battery"
-PLATFORMS = ["Blinkit", "Zepto", "Instamart"]
+el = pytest.mark.el
+AXE = Path(__file__).parent / "vendor" / "axe-4.10.2.min.js"
 
 
-@pytest.fixture(scope="module")
-def site(tmp_path_factory):
-    d = tmp_path_factory.mktemp("ui")
-    build_db.build(rc.SUMMARIES, d / "huft.db")
-    cfg = Config(data_db=str(d / "huft.db"), auth_db=str(d / "auth.db"), secret_key=Fernet.generate_key(),
-                 secure_cookie=False, rate_per_min=100000, site_dir=str(rc.ROOT / "site"))
-    conn = dbmod.open_auth(cfg.auth_db)
-    store.create_user(conn, USER, PASS, role="viewer", now=cfg.clock())
-    conn.close()
-    app = create_app(cfg)
-    server = make_server("127.0.0.1", 0, app, threaded=True)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield {"url": f"http://127.0.0.1:{server.server_port}/", "app": app}
-    server.shutdown()
-
-
-@pytest.fixture(scope="module")
-def browser():
-    from playwright.sync_api import sync_playwright
-    with sync_playwright() as p:
-        b = p.chromium.launch()
-        yield b
-        b.close()
-
-
-def wait(page, js, timeout=60000):
-    # The page's CSP blocks Playwright's wait_for_function (it evaluates strings), so poll.
-    import time
-    end = time.perf_counter() + timeout / 1000
-    while time.perf_counter() < end:
-        if page.evaluate(js):
-            return
-        page.wait_for_timeout(50)
-    raise AssertionError("timed out: " + js)
-
-
-@pytest.fixture(scope="module")
-def page(site, browser):
-    pg = browser.new_page(viewport={"width": 1400, "height": 1000})
-    pg.errors = []
-    pg.on("pageerror", lambda e: pg.errors.append(str(e)))
-    pg.on("console", lambda m: pg.errors.append(m.text) if m.type == "error" and "401" not in m.text else None)
-    pg.goto(site["url"])
-    wait(pg, "() => { const l = document.getElementById('login'); return l && !l.hidden; }")
-    pg.fill("#login-user", USER)
-    pg.fill("#login-pass", PASS)
-    pg.click("#login-form button[type=submit]")
-    wait(pg, "() => document.querySelectorAll('#cards .card').length > 0")
-    pg.click('nav a[data-page="trends"]')
-    wait(pg, "() => window.HUFT_TRENDS && window.HUFT_TRENDS.draws > 0")
-    wait(pg, DRAWN)
-    return pg
-
-
-DRAWN = ("() => { const cards = document.querySelectorAll('#page-trends .trend-grid:not([hidden]) [data-chart], #trend-main:not([hidden]) [data-chart]');"
-         " return Array.from(cards).every(c => c.querySelector('svg.recharts-surface, svg.ring-svg, .chart-empty'))"
-         " && document.querySelectorAll('#trend-kpis [data-kpi]').length > 0; }")
-PRESETS = ["7D", "30D", "90D", "This month", "All dates"]
-SMALL_CHARTS = 12          # net sales tree 5, discount 1, availability 3, supply 3
-
-
-def settle(page, draws):
-    """New numbers in, and every visible chart drawn by React (it measures, then draws)."""
-    wait(page, f"() => window.HUFT_TRENDS.draws > {draws}")
-    wait(page, DRAWN)
-    page.wait_for_timeout(600)          # the bars' short grow animation
-
-
-def api_answer(site, page, call, home=False):
-    """The API's own answer for the body the page last sent, signed in as the same user.
-    home=True asks Home's card call for the same filters and dates (no grain)."""
+def api(site, page, path, home=False, **change):
+    """The API's own answer for the body the page last sent, signed in as the same user."""
     body = dict(page.evaluate("() => window.HUFT_TRENDS.lastBody"))
+    body.update(change)
     c = site["app"].test_client()
     r = c.post("/api/v1/auth/login", json={"username": USER, "password": PASS})
     h = {"X-HUFT-CSRF": r.get_json()["data"]["csrf"]}
     if home:
         body.pop("grain", None)
-        r = c.post("/api/v1/home/" + call, json=body, headers=h)
-    else:
-        r = c.post("/api/v1/trends/" + call, json=body, headers=h)
+    r = c.post("/api/v1/" + path, json=body, headers=h)
     assert r.status_code == 200, r.get_json()
     return r.get_json()["data"]
 
 
-def table_of(page, chart_id):
-    """Open a chart's table view and read it: header row and body rows as text."""
-    card = f'[data-chart="{chart_id}"]'
-    page.click(card + " .tv-toggle")
-    rows = page.eval_on_selector_all(card + " table tr", "trs => trs.map(tr => Array.from(tr.cells).map(c => c.textContent.trim()))")
-    page.click(card + " .tv-toggle")      # back to the chart
+def text(page, key):
+    return page.locator(f'[data-el="{key}"]').first.inner_text().strip()
+
+
+def table(page, card):
+    """Open a chart's table view, read header and rows, and go back to the chart."""
+    page.click(f'[data-el="{card}-table-toggle"]')
+    rows = page.eval_on_selector_all(f'[data-el="{card}"] table.tv tr', "trs => trs.map(tr => Array.from(tr.cells).map(c => c.textContent.trim()))")
+    page.click(f'[data-el="{card}-table-toggle"]')
     return rows[0], rows[1:]
 
 
-def pick_period(page, label):
-    draws = page.evaluate("() => window.HUFT_TRENDS.draws")
-    page.click(f'#trend-presets button:text-is("{label}")')
-    settle(page, draws)
+def click_and_settle(page, selector):
+    d = draws(page)
+    page.click(selector)
+    settle(page, d)
 
 
-def test_every_chart_draws_without_errors(page):
-    assert page.eval_on_selector_all("#trend-kpis [data-kpi]", "els => els.length") == 8
-    assert page.eval_on_selector_all("#trend-kpis [data-kpi] svg.kpi-spark", "els => els.length") == 8
-    assert page.eval_on_selector_all("#page-trends .trend-grid [data-chart] svg.recharts-surface", "els => els.length") == SMALL_CHARTS
-    assert page.locator('[data-chart="net_sales"] svg.recharts-surface').count() == 1
-    assert page.locator('[data-chart="platform_share"] svg.ring-svg').count() == 1
-    assert page.eval_on_selector_all("#page-trends .chart-error, #page-trends .kpi-error", "e => e.length") == 0
-    assert page.errors == []
+# ---------- controls ----------
+@el("tr-presets")
+def test_presets(page):
+    labels = page.eval_on_selector_all("#tr-presets [data-preset]", "bs => bs.map(b => b.textContent.trim())")
+    assert labels == ["7D", "14D", "30D", "Custom"]
+    assert page.get_attribute('[data-el="tr-preset-14d"]', "aria-pressed") == "true"
+    assert page.locator(".recharts-brush, #trend-zoom").count() == 0
+    shot(page, "tr-bar")
 
 
-def test_quick_periods_replace_the_zoom_strip(page):
-    assert page.locator("#trend-zoom, #trend-zoom-field, .recharts-brush").count() == 0
-    labels = page.eval_on_selector_all("#trend-presets button", "bs => bs.map(b => b.textContent.trim())")
-    assert labels == PRESETS
-    assert page.locator('#trend-presets button[aria-pressed="true"]').inner_text().strip() == "30D"
-
-
-def test_daily_charts_are_not_squeezed(page):
-    assert page.evaluate("() => window.HUFT_TRENDS.state.grain") == "day"
-    sizes = page.eval_on_selector_all("#page-trends .trend-grid [data-chart] .recharts-wrapper",
-                                      "els => els.map(e => [e.clientWidth, e.clientHeight])")
-    assert sizes and all(w >= 480 and h >= 220 for w, h in sizes), sizes
-    w, h = page.eval_on_selector('[data-chart="net_sales"] .recharts-wrapper', "e => [e.clientWidth, e.clientHeight]")
-    assert w >= 700 and h >= 280, (w, h)
-
-
-def test_summary_cards_show_homes_numbers(page, site):
-    d = api_answer(site, page, "cards/sales", home=True)
-    shown = dict(page.eval_on_selector_all("#trend-kpis [data-kpi]",
-                                           "els => els.map(e => [e.dataset.kpi, e.querySelector('.kpi-value').textContent.trim()])"))
-    fmt_of = {"gmv_mrp": fmt.money, "net_sales": fmt.money, "units_sold": fmt.whole, "discount_pct": fmt.pct,
-              "aov": fmt.money, "atq": fmt.one, "platform_mix": fmt.pct, "contribution_pct": fmt.pct}
-    for key, f in fmt_of.items():
-        assert shown[key] == f(d["top"][key]), key
-
-
-def test_main_chart_is_bars_with_a_seven_day_average(page, site):
-    d = api_answer(site, page, "sales/net_sales")
-    n = len(d["periods"])
-    assert page.locator('[data-chart="net_sales"] .recharts-bar-rectangle').count() == n
-    assert page.locator('[data-chart="net_sales"] .recharts-line-curve').count() == (1 if n > 7 else 0)
-    head, rows = table_of(page, "net_sales")
-    assert head == ["Period", "All picked platforms"]
-    assert [r[0] for r in rows] == [p["label"] for p in d["periods"]]
-    assert [r[1] for r in rows] == [fmt.money(v) for v in d["all"]]
-
-
-def test_card_click_opens_bars_with_value_labels(page, site):
-    assert page.locator('[data-chart="drill"]').count() == 0
-    page.click('#trend-kpis [data-kpi="units_sold"]')
-    wait(page, "() => !!document.querySelector('[data-chart=\"drill\"] svg.recharts-surface')")
-    page.wait_for_timeout(600)
-    assert page.locator('#trend-kpis [data-kpi="units_sold"][aria-pressed="true"]').count() == 1
-    d = api_answer(site, page, "sales/units_sold")
-    n = len(d["periods"])
-    assert page.locator('[data-chart="drill"] .recharts-bar-rectangle').count() == n
-    labels = page.locator('[data-chart="drill"] .bar-label').count()
-    assert 1 <= labels <= (n if n <= 14 else 3)
-    _, rows = table_of(page, "drill")
-    assert [r[1] for r in rows] == [fmt.whole(v) for v in d["all"]]
-    page.click('#trend-kpis [data-kpi="units_sold"]')          # a second click closes it
-    page.wait_for_timeout(300)
-    assert page.locator('[data-chart="drill"]').count() == 0
-
-
-def test_platform_ring_shows_each_platforms_share(page, site):
-    d = api_answer(site, page, "cards/sales", home=True)
-    per = {p["platform"]: p["m"]["net_sales"] for p in d["per_platform"]}
-    total = sum(v or 0 for v in per.values())
-    rows = page.eval_on_selector_all('[data-chart="platform_share"] .ring-row',
-                                     "rs => rs.map(r => [r.dataset.name, r.querySelector('.ring-share').textContent.trim(), r.querySelector('.ring-val').textContent.trim()])")
-    assert [r[0] for r in rows] == list(per)
-    for name, share, val in rows:
-        assert val == fmt.money(per[name])
-        assert share == fmt.pct(100 * (per[name] or 0) / total)
-
-
-def test_period_buttons_change_the_dates(page, site):
-    pick_period(page, "7D")
+@el("tr-range")
+def test_range_text(page):
     st = page.evaluate("() => window.HUFT_TRENDS.state")
-    assert st["preset"] == "7d"
-    d = api_answer(site, page, "sales/net_sales")
-    assert len(d["periods"]) <= 7
-    assert page.locator('[data-chart="net_sales"] .recharts-bar-rectangle').count() == len(d["periods"])
-    pick_period(page, "30D")
+    t = text(page, "tr-range")
+    assert re.match(r"^\d{1,2}( \w{3})?( \d{4})? to \d{1,2} \w{3} \d{4}", t), t
+    assert ", against " in t or "far enough" in t or not st["compare"]
 
 
-def test_table_view_shows_the_api_numbers_by_platform(page, site):
-    d = api_answer(site, page, "sales/discount_pct")
-    head, rows = table_of(page, "discount")
-    assert head == ["Period", "All picked platforms"] + PLATFORMS
+@el("tr-headlines")
+def test_headlines(page):
+    assert page.locator('[data-el^="tr-headline-"]').count() == 3
+    assert page.locator('[data-el="tr-headlines"].insights .insight .insight-title').count() == 3
+    shot(page, "tr-headlines")
+
+
+# ---------- top line ----------
+@el("tr-kpis")
+def test_kpis_equal_home(page, site):
+    d = api(site, page, "home/cards/sales", home=True)["top"]
+    want = {"gmv_mrp": fmt.money, "units_sold": fmt.whole, "discount_pct": fmt.pct, "weighted_osa_pct": fmt.pct}
+    for k, f in want.items():
+        assert text(page, f"tr-kpi-{k}-value") == f(d[k]), k
+        assert page.locator(f'[data-el="tr-kpi-{k}-spark"] path.kpi-spark-line').count() == 1, k
+    assert "pts" in text(page, "tr-kpi-discount_pct") or "No change" in text(page, "tr-kpi-discount_pct")
+    shot(page, "tr-kpis")
+
+
+@el("tr-kpi-discount_pct")
+def test_kpi_jumps_to_its_chart(page):
+    page.evaluate("() => window.scrollTo(0, 0)")
+    page.click('[data-el="tr-kpi-discount_pct"]')
+    page.wait_for_timeout(700)
+    top = page.eval_on_selector('[data-el="tr-discount"]', "e => e.getBoundingClientRect().top")
+    assert -20 <= top < 400, top
+
+
+# ---------- net sales tree ----------
+@el("tr-tree")
+def test_tree_boxes_equal_home(page, site):
+    d = api(site, page, "home/cards/sales", home=True)["top"]
+    assert text(page, "tr-tree-box-net-value") == fmt.money(d["net_sales"])
+    assert text(page, "tr-tree-box-orders-value") == fmt.whole(d["cities_where_sold"])
+    assert text(page, "tr-tree-box-aov-value") == fmt.money(d["aov"])
+    assert text(page, "tr-tree-box-asp-value") == fmt.money(d["asp"])
+    assert text(page, "tr-tree-box-atq-value") == fmt.one(d["atq"])
+    for k in ("orders", "aov", "atq"):
+        assert "Estimate" in text(page, f"tr-tree-box-{k}"), k
+    assert page.locator('[data-el^="tr-tree-link-"]').count() == 4
+    assert page.locator('[data-el^="tr-tree-link-"].hot, [data-el^="tr-tree-link-"] .hot').count() >= 1
+    shot(page, "tr-tree")
+
+
+@el("tr-tree-open")
+def test_net_chart_open_by_default_and_equals_api(page, site):
+    assert page.get_attribute('[data-el="tr-tree-box-net"]', "aria-pressed") == "true"
+    assert page.locator('[data-el="tr-open-net-plot"] svg.recharts-surface').count() == 1
+    d = api(site, page, "trends/sales/net_sales")
+    head, rows = table(page, "tr-open-net")
+    assert head[0] in ("Day", "Week", "Month") and "₹" in head[1]
+    assert [r[0].replace(" (part)", "") for r in rows] == [p["label"] for p in d["periods"]]
+    assert [r[1] for r in rows] == [fmt.money(v) for v in d["all"]]
+    shot(page, "tr-tree-open")
+
+
+@el("tr-tree-box-orders")
+def test_box_click_opens_its_chart_and_closes(page):
+    page.click('[data-el="tr-tree-box-orders"]')
+    wait(page, "() => !!document.querySelector('[data-el=\"tr-open-orders\"] svg.recharts-surface')")
+    assert "Estimate" in text(page, "tr-open-orders-title")
+    assert "average day" in text(page, "tr-tree-open-summary")
+    page.click('[data-el="tr-tree-box-orders"]')
+    page.wait_for_timeout(200)
+    assert page.locator('[data-el="tr-tree-open"]').count() == 0
+    page.click('[data-el="tr-tree-box-asp"]')
+    page.wait_for_timeout(200)
+    page.click('[data-el="tr-tree-open-close"]')
+    page.wait_for_timeout(200)
+    assert page.locator('[data-el="tr-tree-open"]').count() == 0
+    page.click('[data-el="tr-tree-box-net"]')
+    wait(page, "() => !!document.querySelector('[data-el=\"tr-open-net\"] svg.recharts-surface')")
+
+
+# ---------- platform mix, discount, supply ----------
+@el("tr-mix")
+def test_mix(page, site):
+    assert page.locator('[data-el="tr-mix-plot"] .recharts-area-area').count() >= 2
+    d = api(site, page, "trends/sales/platform_mix")
+    head, rows = table(page, "tr-mix")
+    assert len(rows) == len(d["periods"])
+    shot(page, "tr-mix")
+
+
+@el("tr-discount")
+def test_discount_equals_api(page, site):
+    d = api(site, page, "trends/sales/discount_pct")
+    head, rows = table(page, "tr-discount")
+    assert head[1].startswith("All picked platforms")
     for i, r in enumerate(rows):
         assert r[1] == fmt.pct(d["all"][i])
-        assert r[2:] == [fmt.pct(d["by_platform"][p][i]) for p in PLATFORMS]
-    s = api_answer(site, page, "supply/units_ordered")
-    head, rows = table_of(page, "supply_units_ordered")
-    assert head == ["Period"] + s["platforms"]
-    assert [r[1:] for r in rows] == [[fmt.whole(s["by_platform"][p][i]) for p in s["platforms"]] for i in range(len(s["periods"]))]
+    shot(page, "tr-discount")
 
 
-def test_hover_shows_one_tooltip_on_every_chart(page):
-    page.locator('[data-chart="net_sales"]').scroll_into_view_if_needed()
-    box = page.locator('[data-chart="net_sales"] .recharts-wrapper').bounding_box()
+@el("tr-discount-legend")
+def test_legend_toggle(page):
+    before = page.locator('[data-el="tr-discount-plot"] .recharts-line-curve').count()
+    btn = page.locator('[data-el="tr-discount-legend"] button').nth(1)
+    btn.click()
+    page.wait_for_timeout(200)
+    assert btn.get_attribute("aria-pressed") == "false"
+    assert page.locator('[data-el="tr-discount-plot"] .recharts-line-curve').count() == before - 1
+    btn.click()
+
+
+@el("tr-mix-copy")
+def test_copy_data(site, browser):
+    pg = open_trends(browser, site, permissions=["clipboard-read", "clipboard-write"])
+    pg.click('[data-el="tr-mix-copy"]')
+    pg.wait_for_timeout(200)
+    clip = pg.evaluate("() => navigator.clipboard.readText()")
+    assert "\t" in clip.splitlines()[0] and len(clip.splitlines()) >= 2
+    pg.context.close()
+
+
+@el("tr-supply")
+def test_supply_and_switch(page, site):
+    assert page.locator('[data-el="tr-supply-plot"] svg.recharts-surface').count() == 1
+    assert page.locator('[data-el="tr-supply-fill-plot"] .recharts-reference-line').count() == 1
+    sw = page.locator('[data-el="tr-supply-switch"] button', has_text="Zepto")
+    sw.click()
+    page.wait_for_timeout(300)
+    assert "Instamart" not in text(page, "tr-supply-sub")
+    page.locator('[data-el="tr-supply-switch"] button', has_text="Both").click()
+    shot(page, "tr-supply")
+
+
+# ---------- availability ----------
+@el("tr-avail")
+def test_heatmap(page, site):
+    d = api(site, page, "trends/availability/weighted_osa_pct")
+    plats = [p for p in ["Blinkit", "Zepto", "Instamart"] if p in d["by_platform"]]
+    assert page.locator('[data-el="tr-avail-cell"]').count() == len(plats) * len(d["periods"])
+    low = sum(1 for p in plats for v in d["by_platform"][p] if v is not None and v < 80)
+    assert page.locator('[data-el="tr-avail-cell"][data-low="1"]').count() == low
+    assert page.locator('[data-el="tr-avail-sr-table"] tr').count() == len(plats) + 1
+    page.locator('[data-el="tr-avail-switch"] button', has_text="OOS").click()
+    page.wait_for_timeout(300)
+    assert "Out-of-stock" in text(page, "tr-avail-sub")
+    page.locator('[data-el="tr-avail-switch"] button', has_text="OSA").click()
+    shot(page, "tr-avail")
+
+
+# ---------- cities that moved ----------
+@el("tr-movers")
+def test_movers_and_click(page, site):
+    rows = page.locator('[data-el="tr-movers-row"]')
+    assert 1 <= rows.count() <= 16
+    city = rows.first.get_attribute("data-city")
+    shot(page, "tr-movers")
+    d = draws(page)
+    rows.first.click()
+    settle(page, d)
+    assert page.evaluate("() => window.HUFT_FILTERS().cities") == [city]
+    d = draws(page)
+    page.evaluate("(c) => window.HUFT_SET_CITY(c)", city)       # the same city again: back to all cities
+    settle(page, d)
+
+
+# ---------- shared hover ----------
+@el("tr-open-net-plot")
+def test_hover_shows_one_marker_on_every_time_chart(page):
+    page.locator('[data-el="tr-open-net-plot"]').scroll_into_view_if_needed()
+    box = page.locator('[data-el="tr-open-net-plot"] .recharts-wrapper').bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
     page.wait_for_timeout(300)
-    tip = page.locator('[data-chart="net_sales"] .tt').inner_text()
-    assert "₹" in tip and "All picked platforms" in tip
-    others = page.eval_on_selector_all('#page-trends .trend-grid [data-chart] .tt', "e => e.length")
-    assert others >= 6
+    assert "₹" in page.locator('[data-el="tr-open-net"] .tt').first.inner_text()
+    assert page.locator("#page-trends .recharts-tooltip-cursor").count() >= 4
     page.mouse.move(5, 5)
 
 
-def test_weekly_and_monthly(page):
-    draws = page.evaluate("() => window.HUFT_TRENDS.draws")
-    page.click('#trend-grain [data-grain="week"]')
-    settle(page, draws)
-    _, rows = table_of(page, "net_sales")
+# ---------- grain, compare, presets, custom ----------
+@el("tr-grain")
+def test_weekly_and_monthly_gate(page):
+    click_and_settle(page, '#tr-grain [data-grain="week"]')
+    _, rows = table(page, "tr-open-net")
     assert rows and all(r[0].startswith("Week of") for r in rows)
-    assert page.locator('[data-chart="net_sales"] .recharts-bar-rectangle').count() == len(rows)
-    assert page.locator('[data-chart="net_sales"] .recharts-line-curve').count() == 0     # the average is daily only
-    draws = page.evaluate("() => window.HUFT_TRENDS.draws")
-    page.click('#trend-grain [data-grain="month"]')
-    settle(page, draws)
-    assert page.locator("#trend-summary .trend-gate").is_visible()       # one month of data: Monthly needs 3
-    draws = page.evaluate("() => window.HUFT_TRENDS.draws")
-    page.click('#trend-grain [data-grain="day"]')
-    settle(page, draws)
+    click_and_settle(page, '#tr-grain [data-grain="month"]')
+    assert "3 months" in text(page, "tr-mix")
+    click_and_settle(page, '#tr-grain [data-grain="day"]')
     assert page.errors == []
+
+
+@el("tr-compare")
+def test_compare_off(page):
+    click_and_settle(page, '#tr-compare [data-compare="off"]')
+    assert "Turn Compare on" in text(page, "tr-movers")
+    assert "vs previous" not in text(page, "tr-kpis")
+    assert ", against" not in text(page, "tr-range")
+    click_and_settle(page, '#tr-compare [data-compare="on"]')
+
+
+@el("tr-custom")
+def test_custom_dates(page):
+    sd = page.evaluate("() => window.HUFT_STATE.salesDates")
+    click_and_settle(page, '[data-el="tr-preset-custom"]')
+    d = draws(page)
+    page.fill("#tr-from", sd[-3])
+    page.dispatch_event("#tr-from", "change")
+    settle(page, d)
+    st = page.evaluate("() => window.HUFT_TRENDS.state")
+    assert st["from"] == sd[-3] and st["preset"] == "custom"
+    click_and_settle(page, '[data-el="tr-preset-14d"]')
+
+
+@el("tr-preset-30d")
+def test_filter_change_under_200ms_on_30_days(page):
+    click_and_settle(page, '[data-el="tr-preset-30d"]')
+    times = []
+    for _ in range(3):
+        click_and_settle(page, '[data-el="tr-preset-14d"]')
+        click_and_settle(page, '[data-el="tr-preset-30d"]')
+        times.append(page.evaluate("() => window.HUFT_TRENDS.lastDrawMs"))
+    print("30-day redraw ms:", times)
+    (Path(__file__).parent / "screens").mkdir(exist_ok=True)
+    (Path(__file__).parent / "screens" / "timings.json").write_text(json.dumps({"redraw_30d_ms": times}))
+    assert min(times) < 200, times
+    click_and_settle(page, '[data-el="tr-preset-14d"]')
+
+
+# ---------- states ----------
+@el("tr-supply-error")
+def test_error_then_retry(site, browser):
+    pg = open_trends(browser, site)
+    pg.route("**/api/v1/trends/supply/**", lambda r: r.fulfill(status=500, body="{}"))
+    d = draws(pg)
+    pg.click('[data-el="tr-preset-7d"]')
+    wait(pg, f"() => window.HUFT_TRENDS.draws > {d}")
+    wait(pg, "() => !!document.querySelector('[data-el=\"tr-supply-error\"]')")
+    assert pg.locator('[data-el="tr-mix-plot"]').count() == 1           # one failed section leaves the rest
+    pg.unroute("**/api/v1/trends/supply/**")
+    pg.locator('[data-el="tr-supply-error"] button').click()
+    wait(pg, "() => !!document.querySelector('[data-el=\"tr-supply-plot\"] svg')")
+    pg.context.close()
+
+
+@el("tr-supply-empty")
+def test_blinkit_only_shows_the_supply_note(page):
+    for name in ("Zepto", "Instamart"):            # untick them on the shared filter card
+        d = draws(page)
+        page.click(f'#platform-chips .chip[data-v="{name}"]')
+        settle(page, d)
+    assert page.evaluate("() => window.HUFT_FILTERS().platforms") == ["Blinkit"]
+    assert "Blinkit supply flow" in text(page, "tr-supply")
+    d = draws(page)
+    page.click('#platform-chips .chip[data-v="__all"]')
+    settle(page, d)
+
+
+@el("tr-supply-fill-plot")
+def test_a_late_answer_never_mixes_old_and_new(site, browser):
+    """Bug 3: one slow answer drew new values on the old periods and crashed the fill rate chart."""
+    pg = open_trends(browser, site)
+
+    def slow(route):
+        pg.wait_for_timeout(700)
+        route.continue_()
+    pg.route("**/api/v1/trends/supply/units_ordered", slow)
+    for preset in ("30d", "7d", "14d"):
+        click_and_settle(pg, f'[data-el="tr-preset-{preset}"]')
+    assert pg.errors == []
+    assert pg.locator('[data-el="tr-supply-fill-plot"] svg.recharts-surface').count() == 1
+    pg.context.close()
+
+
+@el("page-trends")
+def test_no_errors(page):
+    assert page.errors == []
+
+
+# ---------- widths, motion, accessibility ----------
+@pytest.mark.parametrize("width", [320, 768, 1280, 2560])
+@el("page-trends-widths")
+def test_widths(site, browser, width):
+    pg = open_trends(browser, site, width=width)
+    over = pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
+    assert over <= 1, f"page is {over}px wider than the window"
+    wide = pg.evaluate("""() => Array.from(document.querySelectorAll('#page-trends svg')).filter(s => {
+        const b = s.getBoundingClientRect(); const box = s.closest('.tr-heat-scroll') || s.closest('.panel, .card, figure');
+        return box && b.width > box.getBoundingClientRect().width + 1; }).length""")
+    assert wide == 0
+    if width < 760:
+        assert pg.locator(".tr-eq").count() >= 2
+    pg.screenshot(path=str(Path(__file__).parent / "screens" / f"trends-{width}.png"), full_page=True, animations="disabled")
+    assert pg.errors == []
+    pg.context.close()
+
+
+@el("reduced-motion")
+def test_reduced_motion(site, browser):
+    pg = open_trends(browser, site, reduced_motion="reduce")
+    moving = pg.evaluate("""() => Array.from(document.querySelectorAll('#page-trends *')).filter(e => {
+        const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01)
+          || parseFloat(s.transitionDuration) > 0.01; }).length""")
+    assert moving == 0
+    assert pg.evaluate("() => window.matchMedia('(prefers-reduced-motion: reduce)').matches")
+    pg.context.close()
+
+
+@el("axe")
+def test_axe_finds_no_serious_problems(site, browser):
+    pg = open_trends(browser, site, bypass_csp=True)
+    pg.add_script_tag(path=str(AXE))
+    res = pg.evaluate("() => axe.run(document.getElementById('page-trends'), {resultTypes: ['violations']})")
+    bad = [(v["id"], v["impact"], len(v["nodes"])) for v in res["violations"] if v["impact"] in ("serious", "critical")]
+    (Path(__file__).parent / "screens" / "axe.json").write_text(json.dumps(res["violations"], indent=1)[:200000])
+    assert not bad, bad
+    pg.context.close()
+
+
+@pytest.mark.parametrize("width", [320, 1280, 2560])
+@el("bench")
+def test_bench_draws_every_part(site, browser, width):
+    ctx = browser.new_context(viewport={"width": 1400, "height": 900})
+    pg = ctx.new_page()
+    errors = []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    pg.goto(site["url"] + "trends-bench.html")
+    wait(pg, "() => !!window.HUFT_BENCH")
+    pg.eval_on_selector("#bench-width", f"(e) => {{ e.value = '{width}'; e.dispatchEvent(new Event('input')); }}")
+    pg.wait_for_timeout(600)
+    assert pg.locator(".bench-item").count() == 8
+    assert pg.locator(".bench-item .recharts-surface").count() >= 5
+    pg.screenshot(path=str(Path(__file__).parent / "screens" / f"bench-{width}.png"), full_page=True, animations="disabled")
+    assert errors == []
+    ctx.close()

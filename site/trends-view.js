@@ -1,321 +1,632 @@
 // Trends page drawing: React + Recharts (site/vendor/), written with htm so no build step is needed.
-// trends.js owns the data (one API call per chart) and the controls; this file only draws.
-//   HUFTTrendView.kpis(el, props)   the summary cards: Home's number, change badge, sparkline
-//   HUFTTrendView.drill(el, props)  the clicked card's metric as bars with value labels
-//   HUFTTrendView.main(el, props)   net sales as bars plus a 7-day average line
-//   HUFTTrendView.ring(el, props)   each platform's share of net sales, as a ring
-//   HUFTTrendView.grid(el, props)   one section's small chart cards
-// Every bar, point and table cell is the API's value for that period. The 7-day average is the
-// only number worked out here, from the daily bars it sits on.
+// trends.js owns the data (API calls) and the controls. This file only draws what it is given.
+//   HUFTTrendView.headlines(el, props)  three headline cards, in Home's insight style
+//   HUFTTrendView.kpis(el, props)       four tiles: GMV at MRP, Units sold, Discount, Weighted OSA
+//   HUFTTrendView.tree(el, props)       the net sales tree as boxes, a click opens one metric's chart
+//   HUFTTrendView.mix(el, p)            platform mix, 100% stacked area of unit share
+//   HUFTTrendView.discount(el, p)       discount lines with the usual range band
+//   HUFTTrendView.supply(el, p)         ordered vs received with the gap, fill rate under it
+//   HUFTTrendView.heat(el, p)           availability heatmap, platform rows (plain SVG)
+//   HUFTTrendView.movers(el, p)         cities that moved, dumbbells (plain SVG)
+// Every point, cell and table value is the API's number for that period. The 7-day average, the
+// usual range and the average day are the only things worked out here (site/trends-calc.js).
 (function () {
   "use strict";
-  const R = window.React, RD = window.ReactDOM, RC = window.Recharts;
+  const R = window.React, RD = window.ReactDOM, RC = window.Recharts, C = window.HUFTTrendCalc;
   const html = window.htm.bind(R.createElement);
-  const { useState, useMemo } = R;
-  const { ResponsiveContainer, ComposedChart, LineChart, Line, Bar, Cell, LabelList, XAxis, YAxis, CartesianGrid, Tooltip } = RC;
+  const { useState, useRef, useEffect, useLayoutEffect, useMemo, memo } = R;
+  const { ComposedChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceArea, ReferenceLine, ReferenceDot, Customized } = RC;
 
-  const css = (name, fallback) => (getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback);
-  const INK = {
-    grid: css("--line", "#ebe9e5"), axis: css("--line-strong", "#d6d3cd"), tick: css("--text-3", "#8a8a8a"),
-    text2: css("--text-2", "#5c5c5c"), ink: css("--ink", "#151515"), surface: css("--white", "#ffffff"),
-    font: css("--font", "Rubik, sans-serif"), mark: css("--mark", "#e0560e"), soft: css("--orange-soft", "#fd8542"),
+  // ---------- colours (styles.css --chart-*, with the same values as fallbacks) ----------
+  const css = (name, fallback) => {
+    try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback; } catch (e) { return fallback; }
   };
-  // Bar colours, from the dashboard's orange: soft bars under the dark average line; full orange elsewhere.
-  const BAR = {
-    main: { base: "#f7b896", hover: INK.mark },
-    drill: { base: INK.mark, hover: "#c4470a" },
-    small: { base: INK.soft, hover: INK.mark },
+  const CH = {
+    main: css("--chart-main", "#d8692e"), soft: css("--chart-main-soft", "#f0bf9f"), ghost: css("--chart-ghost", "#9a958e"),
+    good: css("--chart-good", "#3d8a6a"), bad: css("--chart-bad", "#b5534a"), loss: css("--chart-loss", "rgba(181, 83, 74, 0.13)"),
+    band: css("--chart-band", "rgba(216, 105, 46, 0.10)"), ink: css("--ink", "#151515"), text2: css("--text-2", "#5c5c5c"),
+    grid: css("--chart-grid", "#ebe9e5"), line2: css("--chart-line2", "#d6d3cd"), surface: "#ffffff",
+    font: "Rubik, system-ui, sans-serif",
+    platform: { Blinkit: "#2e7a5e", Zepto: "#8473c6", Instamart: "#d27a97", "Other platforms": "#d6d3cd" },
+    metric: { net: "#d8692e", orders: "#4a76b0", aov: "#3f8f8a", asp: "#a7832e", atq: "#8a74c4" },
+    heat: ["#eef2f6", "#d6e0ea", "#b8c9da", "#96afc6", "#7593b0", "#587896", "#3e5d79"],
   };
-  const DIM = 0.32;              // the other bars while one is hovered
-  const PLOT_H = 240, MAIN_H = 300, DRILL_H = 260;
-  const LABEL_ALL_UP_TO = 14;    // more bars than this: label only the peak, the low and the latest
-  const SYNC = "huft-trends";    // hover one chart, every chart shows the same period
   const MOTION = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const AXIS_TICK = { fontSize: 12, fill: INK.tick, fontFamily: INK.font };
+  const SYNC = "huft-trends";       // hover a day on one time chart, every time chart shows it
+  const TICK = { fontSize: 12, fill: CH.text2, fontFamily: CH.font };
 
-  // Rows for Recharts: one per period, series values under s0, s1, ... (names can hold spaces).
-  function rowsOf(periods, series, avg) {
-    return periods.map((p, i) => {
-      const row = { key: p.key, label: p.label, part: !!p.part };
-      series.forEach((s, j) => { row["s" + j] = s.values[i] == null ? null : s.values[i]; });
-      if (avg) row.avg = avg[i];
-      return row;
-    });
+  // ---------- formats (Home's, Indian grouping) ----------
+  const inr0 = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+  const dec1 = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const ok = (v) => v != null && isFinite(v);
+  const F = (window.HUFT_UI && window.HUFT_UI.FMT) || {
+    money: (v) => (ok(v) ? "₹" + inr0.format(Math.round(v)) : "–"), whole: (v) => (ok(v) ? inr0.format(Math.round(v)) : "–"),
+    one: (v) => (ok(v) ? dec1.format(v) : "–"), pct: (v) => (ok(v) ? dec1.format(v) + "%" : "–"),
+  };
+  const AXIS = {
+    money: (v) => C.shortNum(v, true), whole: (v) => C.shortNum(v, false),
+    one: (v) => (Math.abs(v) >= 1e5 ? C.shortNum(v, false) : dec1.format(v)), pct: (v) => inr0.format(v) + "%",
+  };
+  const lastOf = (vals) => { for (let i = (vals || []).length - 1; i >= 0; i--) if (ok(vals[i])) return vals[i]; return null; };
+
+  // ---------- shared hover day (Recharts charts sync themselves; the heatmap listens here) ----------
+  const hover = { label: null, subs: new Set(), set(l) { if (l === this.label) return; this.label = l; this.subs.forEach((f) => f(l)); } };
+  function useHoverLabel() {
+    const [l, setL] = useState(hover.label);
+    useEffect(() => { hover.subs.add(setL); return () => { hover.subs.delete(setL); }; }, []);
+    return l;
   }
-  // Trailing average over w periods; null until there are w periods, and wherever one has no value.
-  function movingAverage(values, w) {
-    return values.map((_, i) => {
-      if (i < w - 1) return null;
-      const win = values.slice(i - w + 1, i + 1);
-      return win.some((v) => v == null) ? null : win.reduce((a, b) => a + b, 0) / w;
-    });
-  }
-  // Which bars carry a value label: all of them when there are few, else the peak, the low and the latest.
-  function labelled(values) {
-    const idx = values.map((v, i) => (v == null ? -1 : i)).filter((i) => i >= 0);
-    if (idx.length <= LABEL_ALL_UP_TO) return new Set(idx);
-    let hi = idx[0], lo = idx[0];
-    idx.forEach((i) => { if (values[i] > values[hi]) hi = i; if (values[i] < values[lo]) lo = i; });
-    return new Set([hi, lo, idx[idx.length - 1]]);
+  const chartHover = { onMouseMove: (s) => hover.set(s && s.isTooltipActive ? s.activeLabel : null), onMouseLeave: () => hover.set(null) };
+
+  // ---------- size hook: each chart lays itself out from its own width ----------
+  function useSize() {
+    const ref = useRef(null);
+    const [w, setW] = useState(0);
+    useLayoutEffect(() => {
+      const el = ref.current;
+      if (!el) return undefined;
+      const read = () => { const n = Math.floor(el.getBoundingClientRect().width); setW((o) => (o === n ? o : n)); };
+      read();
+      if (!window.ResizeObserver) { window.addEventListener("resize", read); return () => window.removeEventListener("resize", read); }
+      const ro = new ResizeObserver(read);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }, []);
+    return [ref, w];
   }
 
-  // ---------- tooltip: value first, series name after, a short key ----------
+  // ---------- small parts ----------
+  const Tag = () => html`<span className="tag">Estimate</span>`;
+  function Skeleton({ h }) {
+    return html`<div className="tr-skel" style=${{ height: (h || 200) + "px" }} aria-hidden="true"></div>`;
+  }
+  function LegendKey({ kind, color, width }) {
+    if (kind === "dash") return html`<span className="tl-key tl-key-dash"></span>`;
+    if (kind === "box") return html`<span className="tl-key tl-key-box" style=${{ background: color }}></span>`;
+    if (kind === "hatch") return html`<span className="tl-key tl-key-box tl-key-hatch"></span>`;
+    if (kind === "dot") return html`<span className="tl-key tl-key-dot" style=${{ background: color }}></span>`;
+    if (kind === "ring") return html`<span className="tl-key tl-key-ring"></span>`;
+    if (kind === "outline") return html`<span className="tl-key tl-key-box" style=${{ background: "none", border: "2px solid " + color }}></span>`;
+    return html`<span className="tl-key" style=${{ background: color, height: (width || 2) + "px" }}></span>`;
+  }
+  // items: { id, name, kind, color, width, toggle }. A toggle item turns its series on and off.
+  function Legend({ id, items, hidden, onToggle }) {
+    if (!items || !items.length) return null;
+    return html`<div className="tl" data-el=${id + "-legend"} role="group" aria-label="Series">
+      ${items.map((it) => {
+        const off = hidden && hidden.has(it.id);
+        if (!it.toggle) return html`<span className="tl-one" key=${it.id}><${LegendKey} ...${it} />${it.name}</span>`;
+        return html`<button type="button" key=${it.id} className=${"tl-btn" + (off ? " off" : "")} aria-pressed=${!off}
+          title=${(off ? "Show " : "Hide ") + it.name} onClick=${() => onToggle(it.id)}><${LegendKey} ...${it} />${it.name}</button>`;
+      })}
+    </div>`;
+  }
+  function useHidden() {
+    const [hidden, set] = useState(() => new Set());
+    const toggle = (k) => set((h) => { const n = new Set(h); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+    return [hidden, toggle];
+  }
+  function Table({ table }) {
+    return html`<div className="tv-wrap"><table className="tv">
+      <thead><tr>${table.header.map((h, i) => html`<th scope="col" key=${i}>${h}</th>`)}</tr></thead>
+      <tbody>${table.rows.map((r, i) => html`<tr key=${i}>${r.map((c, j) => (j === 0 ? html`<th scope="row" key=${j}>${c}</th>` : html`<td key=${j}>${c}</td>`))}</tr>`)}</tbody>
+    </table></div>`;
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        const done = document.execCommand("copy");
+        document.body.removeChild(ta);
+        return done;
+      } catch (e2) { return false; }
+    }
+  }
+
+  // One chart card: title, subtitle, Table and Copy data, legend, body by state, footnote.
+  // st: { status: "loading" | "ok" | "error" | "empty", stale, error, onRetry, emptyText }.
+  function Card({ id, title, sub, estimate, table, st, legend, switches, foot, h, className, head, children }) {
+    const [asTable, setAsTable] = useState(false);
+    const [copied, setCopied] = useState(false);
+    const s = st || { status: "ok" };
+    const okNow = s.status === "ok" || (s.status === "loading" && s.stale);
+    const copy = async () => {
+      const done = await copyText(C.tsv(table));
+      setCopied(done ? "Copied" : "Couldn't copy");
+      setTimeout(() => setCopied(false), 1600);
+    };
+    let body;
+    if (s.status === "loading" && !s.stale) body = html`<div data-el=${id + "-skeleton"} aria-busy="true"><${Skeleton} h=${h} /><span className="sr-only">Loading</span></div>`;
+    else if (s.status === "error") body = html`<div className="chart-empty tr-state" data-el=${id + "-error"} style=${{ minHeight: (h || 160) + "px" }}>
+      <span>${s.error || "Couldn't load this chart."}</span>${s.onRetry ? html` <button type="button" className="tv-toggle" onClick=${s.onRetry}>Retry</button>` : null}</div>`;
+    else if (s.status === "empty") body = html`<p className="chart-empty tr-state" data-el=${id + "-empty"} style=${{ minHeight: (h || 160) + "px" }}>${s.emptyText || "No data for the picked dates and filters."}</p>`;
+    else body = asTable && table ? html`<div data-el=${id + "-table"}><${Table} table=${table} /></div>` : children;
+    return html`<figure className=${"panel trend-card" + (s.stale && s.status === "loading" ? " w-stale" : "") + (className ? " " + className : "")} id=${id} data-el=${id} aria-busy=${s.status === "loading"}>
+      <figcaption>
+        <div className="tc-head"><span className="chart-title" data-el=${id + "-title"}>${title}${estimate ? html` <${Tag} />` : null}</span>
+          <span className="tc-tools" data-el=${id + "-tools"}>
+            ${table && okNow ? html`<button type="button" className="tv-toggle" data-el=${id + "-table-toggle"} aria-pressed=${asTable} onClick=${() => setAsTable(!asTable)}>Table</button>
+              <button type="button" className="tv-toggle" data-el=${id + "-copy"} onClick=${copy} aria-live="polite">${copied || "Copy data"}</button>` : null}${head}</span></div>
+        ${sub ? html`<span className="chart-sub" data-el=${id + "-sub"}>${sub}</span>` : null}
+      </figcaption>
+      ${switches || null}
+      ${okNow && !asTable ? legend : null}
+      ${body}
+      ${foot ? html`<p className="footnote tr-foot" data-el=${id + "-foot"}>${foot}</p>` : null}
+    </figure>`;
+  }
+  // A row of in-card switches (OSA, OOS, Listing and the like).
+  function Switch({ id, label, options, value, onPick }) {
+    return html`<div className="tr-seg" role="group" aria-label=${label} data-el=${id}>
+      ${options.map((o) => html`<button type="button" key=${o.id} className="tv-toggle" aria-pressed=${o.id === value} onClick=${() => onPick(o.id)}>${o.label}</button>`)}
+    </div>`;
+  }
+
+  // ---------- tooltip ----------
   function Tip(props) {
-    const { active, payload, fmt, series, grain, avgName } = props;
+    const { active, payload, lines, grain } = props;
     if (!active || !payload || !payload.length) return null;
     const row = payload[0].payload;
     const part = row.part ? (grain === "week" ? "part week" : grain === "month" ? "part month" : "") : "";
+    const shown = lines.filter((l) => !l.noTip && !l.hide && row[l.key] != null);
     return html`<div className="tt">
-      <div className="tt-head">${row.label}${part ? html` <span className="tt-part">${part}</span>` : null}</div>
-      ${payload.filter((p) => p.value != null).map((p) => {
-        const isAvg = p.dataKey === "avg";
-        const s = isAvg ? { name: avgName, color: INK.ink } : series[+p.dataKey.slice(1)];
-        return html`<div className=${"tt-row" + (isAvg ? " tt-avg" : "")} key=${p.dataKey}>
-          <span className="tt-key" style=${{ background: isAvg ? INK.ink : p.color || s.color }}></span>
-          <strong className="tt-val">${fmt(p.value)}</strong><span className="tt-name">${s.name}</span></div>`;
-      })}
+      <div className="tt-head">${row.label}${part ? html` <span className="tt-part">(${part})</span>` : null}</div>
+      ${shown.map((l) => html`<div className=${"tt-row" + (l.strong ? " tt-avg" : "")} key=${l.key}>
+        <span className="tt-key" style=${{ background: l.dash ? "none" : l.color, borderTop: l.dash ? "2px dashed " + l.color : "none" }}></span>
+        <strong className="tt-val">${(l.fmt || F.money)(row[l.key])}</strong>
+        <span className="tt-name">${l.dash && row.prevLabel ? l.name + ", " + row.prevLabel : l.name}</span></div>`)}
+      ${(props.extra || []).map((x) => (row[x.key] != null ? html`<div className="tt-row" key=${x.key}><span className="tt-key" style=${{ background: "none" }}></span>
+        <strong className="tt-val">${x.fmt(row[x.key])}</strong><span className="tt-name">${x.name}</span></div>` : null))}
     </div>`;
   }
 
-  function Legend({ series, hidden, toggle, keyColor, avgName }) {
-    const avg = avgName ? html`<span className="tl-one tl-avg"><span className="tl-key tl-key-line"></span>${avgName}</span>` : null;
-    if (series.length < 2) return html`<div className="tl"><span className="tl-one"><span className="tl-key tl-key-bar"
-      style=${{ background: keyColor || series[0].color }}></span>${series[0].name}</span>${avg}</div>`;
-    return html`<div className="tl" role="group" aria-label="Show or hide platforms">
-      ${series.map((s) => {
-        const on = !hidden.has(s.name);
-        return html`<button type="button" key=${s.name} className=${"tl-btn" + (on ? "" : " off")} aria-pressed=${on} onClick=${() => toggle(s.name)}
-          title=${(on ? "Hide " : "Show ") + s.name}><span className="tl-key" style=${{ background: s.color }}></span>${s.name}</button>`;
-      })}
-    </div>`;
-  }
-
-  function Table({ periods, series, fmt }) {
-    return html`<div className="tv-wrap"><table className="tv">
-      <thead><tr><th scope="col">Period</th>${series.map((s) => html`<th scope="col" key=${s.name}>${s.name}</th>`)}</tr></thead>
-      <tbody>${periods.map((p, i) => html`<tr key=${p.key}>
-        <th scope="row" className=${p.part ? "tv-part" : ""} title=${p.part ? "Part period" : ""}>${p.label}</th>
-        ${series.map((s) => html`<td key=${s.name}>${fmt(s.values[i])}</td>`)}</tr>`)}</tbody>
-    </table></div>`;
-  }
-
-  const axes = (axisFmt) => [
-    html`<${CartesianGrid} key="g" vertical=${false} stroke=${INK.grid} />`,
-    html`<${XAxis} key="x" dataKey="label" tickLine=${false} axisLine=${{ stroke: INK.axis }} minTickGap=${24} tickMargin=${8} tick=${AXIS_TICK} />`,
-    html`<${YAxis} key="y" width=${64} tickLine=${false} axisLine=${false} tickCount=${5} tickFormatter=${axisFmt}
-      domain=${[(lo) => Math.min(0, lo), "auto"]} tick=${AXIS_TICK} />`,
-  ];
-
-  // A value label over a bar: drawn for the bars in show, and for the hovered bar.
-  const barLabel = (show, hover, axisFmt) => function BarLabel(p) {
-    const { x, y, width, value, index } = p;
-    if (value == null || x == null || !(show.has(index) || index === hover)) return null;
-    const on = index === hover;
-    return html`<text className=${"bar-label" + (on ? " on" : "")} x=${x + width / 2} y=${y - 6} textAnchor="middle"
-      fontSize=${11} fontFamily=${INK.font} fill=${on ? INK.ink : INK.text2} fontWeight=${on ? 600 : 500}>${axisFmt(value)}</text>`;
+  // ---------- labels inside a chart ----------
+  // Point labels on chosen indices of one line (high, low, last).
+  const pointLabel = (marks, fmt, color) => function PointLabel(p) {
+    const { x, y, index, value } = p;
+    if (value == null || x == null || !marks.has(index)) return null;
+    const below = marks.get(index) === "lo";
+    return html`<text x=${x} y=${below ? y + 18 : y - 10} textAnchor="middle" fontSize=${12} fontWeight=${500} fontFamily=${CH.font} fill=${color || CH.ink}
+      className="tr-plabel" paintOrder="stroke" stroke=${CH.surface} strokeWidth=${3}>${fmt(value)}</text>`;
   };
+  function marksOf(values) {
+    const lp = C.labelPoints(values);
+    const m = new Map();
+    if (lp.hi >= 0) m.set(lp.hi, "hi");
+    if (lp.lo >= 0 && lp.lo !== lp.hi) m.set(lp.lo, "lo");
+    if (lp.last >= 0 && !m.has(lp.last)) m.set(lp.last, "last");
+    return m;
+  }
+  // Names (and values) at the right end of each line, pushed apart so they never overlap.
+  function EndLabels(props) {
+    const items = props.formattedGraphicalItems || [];
+    const want = props.ends || [];
+    const offset = props.offset || {};
+    const found = [];
+    want.forEach((e) => {
+      const g = items.find((it) => it && it.item && it.item.props && it.item.props.dataKey === e.key);
+      const pts = g && g.props && g.props.points ? g.props.points.filter((p) => p.y != null && isFinite(p.y) && p.value != null) : [];
+      if (!pts.length) return;
+      const p = pts[pts.length - 1];
+      // A stacked area's label sits in the middle of its band.
+      let y = p.y;
+      if (e.band && Array.isArray(p.value) && g.props.baseLine) {
+        const base = Array.isArray(g.props.baseLine) ? g.props.baseLine[g.props.points.indexOf(p)] : null;
+        if (base && isFinite(base.y)) y = (p.y + base.y) / 2;
+      }
+      found.push({ e: e, x: p.x, y: y });
+    });
+    if (!found.length) return null;
+    const ys = C.spreadLabels(found.map((f) => f.y), 15, (offset.top || 0) + 6, (offset.top || 0) + (offset.height || 0));
+    return html`<g className="tr-ends">${found.map((f, i) => html`<text key=${f.e.key} x=${f.x + 8} y=${ys[i] + 4} fontSize=${12} fontFamily=${CH.font}
+      fontWeight=${f.e.strong ? 500 : 400} fill=${f.e.ink ? CH.ink : CH.text2}>${f.e.text}</text>`)}</g>`;
+  }
 
-  // Bars for one or more series. One series: the hovered bar darkens, the others fade, and value
-  // labels sit on the peak, the low and the latest (every bar when there are few). Several series:
-  // grouped bars in the platforms' colours. avg: a line over the bars (one series only).
-  function BarPlot({ periods, series, fmt, axisFmt, hidden, grain, colors, labels, avg, avgName, height }) {
-    const [hover, setHover] = useState(null);
-    const one = series.length === 1;
-    const avgValues = useMemo(() => (avg && one ? movingAverage(series[0].values, avg) : null), [series, avg, one]);
-    const rows = useMemo(() => rowsOf(periods, series, avgValues), [periods, series, avgValues]);
-    const show = useMemo(() => (labels && one ? labelled(series[0].values) : new Set()), [series, labels, one]);
-    const move = (st) => setHover(st && st.isTooltipActive && st.activeTooltipIndex != null ? st.activeTooltipIndex : null);
-    return html`<${ResponsiveContainer} width="100%" height=${height}>
-      <${ComposedChart} data=${rows} syncId=${SYNC} syncMethod="value" margin=${{ top: labels ? 22 : 10, right: 14, bottom: 4, left: 4 }}
-          barCategoryGap=${one ? "22%" : "16%"} barGap=${2} onMouseMove=${move} onMouseLeave=${() => setHover(null)} accessibilityLayer=${true}>
-        ${axes(axisFmt)}
-        <${Tooltip} content=${html`<${Tip} fmt=${fmt} series=${series} grain=${grain} avgName=${avgName} />`}
-          cursor=${{ fill: INK.grid, fillOpacity: 0.45 }} isAnimationActive=${false} wrapperStyle=${{ outline: "none", zIndex: 5 }} />
-        ${series.map((s, j) => html`<${Bar} key=${s.name} dataKey=${"s" + j} name=${s.name} hide=${hidden.has(s.name)}
-            fill=${one ? colors.base : s.color} radius=${[4, 4, 0, 0]} maxBarSize=${one ? 40 : 18}
-            isAnimationActive=${MOTION} animationDuration=${450} animationEasing="ease-out">
-          ${one ? rows.map((r, i) => html`<${Cell} key=${r.key} fill=${hover === i ? colors.hover : colors.base}
-              fillOpacity=${hover == null || hover === i ? 1 : DIM} />`) : null}
-          ${one && labels ? html`<${LabelList} dataKey=${"s" + j} content=${barLabel(show, hover, axisFmt)} />` : null}
-        </${Bar}>`)}
-        ${avgValues ? html`<${Line} type="monotone" dataKey="avg" name=${avgName} stroke=${INK.ink} strokeWidth=${2.25} dot=${false}
-          activeDot=${{ r: 4, stroke: INK.surface, strokeWidth: 2, fill: INK.ink }} connectNulls=${false}
-          isAnimationActive=${MOTION} animationDuration=${700} />` : null}
+  // ---------- one time chart (Recharts) ----------
+  // lines: { key, name, color, width, dash, dots, values, fmt, area, stroke, opacity, labels, labelFmt, hide, noTip, strong }
+  function TimeChart({ id, periods, lines, width, height, axisFmt, yDomain, band, refLine, markers, ends, grain, extraTip, stack, rightPad }) {
+    const data = useMemo(() => periods.map((p, i) => {
+      const row = { label: p.label, part: !!p.part, prevLabel: p.prevLabel };
+      lines.forEach((l) => { row[l.key] = l.values[i] == null ? null : l.values[i]; });
+      (extraTip || []).forEach((x) => { row[x.key] = x.values[i] == null ? null : x.values[i]; });
+      return row;
+    }), [periods, lines, extraTip]);
+    if (!width || width < 40) return html`<div style=${{ height: height + "px" }}></div>`;
+    const every = C.labelEvery(periods.length, width - 80, 58);
+    const right = rightPad != null ? rightPad : ends && ends.length ? 84 : 16;
+    return html`<div className="tr-plot" data-el=${id + "-plot"} role="img" aria-label=${lines.filter((l) => !l.hide && !l.noTip).map((l) => l.name).join(", ")}>
+      <${ComposedChart} width=${width} height=${height} data=${data} margin=${{ top: 18, right: right, bottom: 4, left: 0 }}
+        syncId=${SYNC} syncMethod="value" ...${chartHover}>
+        <${CartesianGrid} vertical=${false} stroke=${CH.grid} />
+        <${XAxis} dataKey="label" interval=${every - 1} tickLine=${false} axisLine=${{ stroke: CH.line2 }} tickMargin=${8} tick=${TICK} padding=${{ left: 8, right: 8 }} />
+        <${YAxis} width=${64} tickLine=${false} axisLine=${false} tickCount=${5} tickFormatter=${axisFmt} domain=${yDomain || ["auto", "auto"]} tick=${TICK} />
+        ${band ? html`<${ReferenceArea} y1=${band.lo} y2=${band.hi} fill=${CH.band} fillOpacity=${1} stroke="none" ifOverflow="extendDomain" />` : null}
+        ${refLine ? html`<${ReferenceLine} y=${refLine.y} stroke=${CH.bad} strokeDasharray="4 4" strokeWidth=${1.5} ifOverflow="extendDomain"
+          label=${{ value: refLine.label, position: "insideTopRight", fill: CH.bad, fontSize: 12, fontFamily: CH.font }} />` : null}
+        <${Tooltip} content=${html`<${Tip} lines=${lines} grain=${grain} extra=${extraTip} />`} cursor=${{ stroke: CH.line2, strokeWidth: 1 }} isAnimationActive=${false} />
+        ${lines.map((l) => (l.area
+          ? html`<${Area} key=${l.key} dataKey=${l.key} type="linear" stroke=${l.stroke || "none"} strokeWidth=${l.width || 0} fill=${l.color} fillOpacity=${l.opacity == null ? 1 : l.opacity}
+              stackId=${stack ? "s" : undefined} hide=${!!l.hide} isAnimationActive=${MOTION} connectNulls=${false} activeDot=${false} name=${l.name} />`
+          : html`<${Line} key=${l.key} dataKey=${l.key} type="linear" stroke=${l.color} strokeWidth=${l.width || 2} strokeDasharray=${l.dash ? "5 4" : undefined}
+              dot=${l.dots ? { r: 3.5, fill: l.color, stroke: CH.surface, strokeWidth: 1.5 } : false} activeDot=${l.noTip ? false : { r: 4.5, stroke: CH.surface, strokeWidth: 2 }}
+              hide=${!!l.hide} isAnimationActive=${MOTION} connectNulls=${false} name=${l.name} strokeLinejoin="round"
+              label=${l.labels ? pointLabel(l.labels, l.labelFmt || axisFmt, l.labelColor) : false} />`))}
+        ${(markers || []).map((m) => html`<${ReferenceDot} key=${"m" + m.i} x=${periods[m.i].label} y=${m.y} r=${5} fill=${m.color || CH.main} stroke=${CH.surface} strokeWidth=${2} ifOverflow="visible" />`)}
+        ${ends && ends.length ? html`<${Customized} component=${html`<${EndLabels} ends=${ends} />`} />` : null}
       </${ComposedChart}>
-    </${ResponsiveContainer}>`;
+    </div>`;
   }
 
-  // Several platforms over many periods: smooth lines, each with its latest value written at its end.
-  const endLabel = (n, fmt, color) => function EndLabel(p) {
-    if (p.index !== n - 1 || p.value == null) return null;
-    return html`<text className="line-end" x=${p.x + 6} y=${p.y + 4} fontSize=${11} fontFamily=${INK.font} fontWeight=${600} fill=${color}>${fmt(p.value)}</text>`;
+  // ---------- headline cards and KPI tiles (plain markup, Home's classes) ----------
+  const ICON = {
+    crown: html`<svg viewBox="0 0 24 24"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z" /></svg>`,
+    percent: html`<svg viewBox="0 0 24 24"><path d="M5 19L19 5" /><circle cx="7" cy="7" r="2.2" /><circle cx="17" cy="17" r="2.2" /></svg>`,
+    shelf: html`<svg viewBox="0 0 24 24"><path d="M3 4h18M3 12h18M3 20h18" /><path d="M6 4v4h4V4M13 12v4h5v-4" /></svg>`,
   };
-  function LinePlot({ periods, series, fmt, axisFmt, hidden, grain }) {
-    const rows = useMemo(() => rowsOf(periods, series), [periods, series]);
-    const n = rows.length;
-    return html`<${ResponsiveContainer} width="100%" height=${PLOT_H}>
-      <${LineChart} data=${rows} syncId=${SYNC} syncMethod="value" margin=${{ top: 10, right: 56, bottom: 4, left: 4 }} accessibilityLayer=${true}>
-        ${axes(axisFmt)}
-        <${Tooltip} content=${html`<${Tip} fmt=${fmt} series=${series} grain=${grain} />`} cursor=${{ stroke: INK.axis, strokeWidth: 1 }}
-          isAnimationActive=${false} wrapperStyle=${{ outline: "none", zIndex: 5 }} />
-        ${series.map((s, j) => html`<${Line} key=${s.name} type="monotone" dataKey=${"s" + j} name=${s.name} stroke=${s.color} strokeWidth=${2.25}
-          dot=${n <= 16 ? { r: 3, strokeWidth: 0, fill: s.color } : false} activeDot=${{ r: 5, stroke: INK.surface, strokeWidth: 2, fill: s.color }}
-          hide=${hidden.has(s.name)} connectNulls=${false} isAnimationActive=${MOTION} animationDuration=${600}>
-          ${hidden.has(s.name) ? null : html`<${LabelList} dataKey=${"s" + j} content=${endLabel(n, axisFmt, s.color)} />`}
-        </${Line}>`)}
-      </${LineChart}>
-    </${ResponsiveContainer}>`;
+  function Headlines({ items, status }) {
+    if (!items) return html`<div className="insights" data-el="tr-headlines" aria-busy=${status === "loading"}>${[0, 1, 2].map((i) => html`<div className="insight tr-skel-insight" key=${i}></div>`)}</div>`;
+    return html`<div className="insights" data-el="tr-headlines">${items.map((x, i) => html`<article className=${"insight insight-" + x.tone} key=${i} data-el=${"tr-headline-" + i}>
+      <span className="insight-icon" aria-hidden="true">${ICON[x.icon] || ICON.crown}</span>
+      <div><p className="insight-title">${x.title}${x.tone === "watch" ? html` <span className="insight-tag">Watch</span>` : null}</p>
+        <p className="insight-text">${x.text}</p></div></article>`)}</div>`;
   }
 
-  // One chart card. view: { id, label, sub, estimate, area, status, periods, series, fmt, axisFmt,
-  // emptyText, error, onRetry, stale }. opts: { kind: "bars" | "lines", colors, labels, avg, avgName,
-  // height, onClose, chartId, title, className }. Without a kind: one series draws as bars, several as lines.
-  const Card = R.memo(function Card({ view, grain, opts }) {
-    const o = opts || {};
-    const [hidden, setHidden] = useState(() => new Set());
-    const [table, setTable] = useState(false);
-    const toggle = (name) => setHidden((h) => { const n = new Set(h); n.has(name) ? n.delete(name) : n.add(name); return n; });
-    const height = o.height || PLOT_H;
-    const has = !!(view.series && view.periods && view.periods.length && view.series.length);
-    const one = !!view.series && view.series.length === 1;
-    const kind = o.kind || (one ? "bars" : "lines");
-    const colors = o.colors || BAR.small;
-    const avg = o.avg && one && view.periods && view.periods.length > o.avg ? o.avg : null;
-    let body;
-    if (view.status === "error") {
-      body = html`<p className="chart-empty chart-error">Couldn't load${view.error ? ": " + view.error : ""}. <button type="button" className="w-retry" onClick=${view.onRetry}>Retry</button></p>`;
-    } else if (!view.series) {
-      body = html`<div className="t-wait" style=${{ height: height + "px" }}><span>Loading…</span></div>`;
-    } else if (!has) {
-      body = html`<p className="chart-empty" style=${{ minHeight: height + "px" }}>${view.emptyText}</p>`;
-    } else if (table) {
-      body = html`<${Table} periods=${view.periods} series=${view.series} fmt=${view.fmt} />`;
-    } else if (kind === "lines") {
-      body = html`<${LinePlot} periods=${view.periods} series=${view.series} fmt=${view.fmt} axisFmt=${view.axisFmt} hidden=${hidden} grain=${grain} />`;
-    } else {
-      body = html`<${BarPlot} periods=${view.periods} series=${view.series} fmt=${view.fmt} axisFmt=${view.axisFmt} hidden=${hidden} grain=${grain}
-        colors=${colors} labels=${o.labels !== false} avg=${avg} avgName=${o.avgName} height=${height} />`;
-    }
-    return html`<figure className=${"panel trend-card" + (view.stale ? " w-stale" : "") + (o.className ? " " + o.className : "")}
-        data-chart=${o.chartId || view.id} data-metric=${view.id}
-        style=${view.area ? { gridArea: view.area } : null} aria-busy=${view.status === "loading"}>
-      <figcaption>
-        <div className="tc-head">
-          <span className="chart-title">${o.title || view.label}${view.estimate ? html` <span className="tag">Estimate</span>` : null}</span>
-          <span className="tc-tools">
-            ${has && view.status !== "error" ? html`<button type="button" className="tv-toggle" aria-pressed=${table} onClick=${() => setTable(!table)}>${table ? "Chart" : "Table"}</button>` : null}
-            ${o.onClose ? html`<button type="button" className="tc-close" aria-label="Close" title="Close" onClick=${o.onClose}>×</button>` : null}
-          </span>
-        </div>
-        <span className="chart-sub">${view.sub}</span>
-      </figcaption>
-      ${has && !table && view.status !== "error" ? html`<${Legend} series=${view.series} hidden=${hidden} toggle=${toggle}
-        keyColor=${kind === "bars" && one ? colors.base : null} avgName=${avg ? o.avgName : null} />` : null}
-      ${body}
-    </figure>`;
-  });
-
-  function Grid({ views, grain }) {
-    return views.map((v) => html`<${Card} key=${v.id} view=${v} grain=${grain} />`);
-  }
-
-  // ---------- summary cards ----------
-  // A sparkline of the period values: a line over a soft fill, the latest point marked.
-  function Spark({ values, color }) {
-    const W = 120, H = 34;
-    const pts = (values || []).map((v, i) => [i, v]).filter((p) => p[1] != null);
-    if (pts.length < 2) return html`<svg className="kpi-spark" viewBox=${"0 0 " + W + " " + H} aria-hidden="true"></svg>`;
-    const n = values.length, lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
-    const x = (i) => 2 + (i * (W - 4)) / Math.max(1, n - 1);
-    const y = (v) => H - 3 - (hi === lo ? 0.5 : (v - lo) / (hi - lo)) * (H - 8);
-    const d = pts.map((p, k) => (k ? "L" : "M") + x(p[0]).toFixed(1) + " " + y(p[1]).toFixed(1)).join("");
-    const first = pts[0], last = pts[pts.length - 1];
-    const fill = d + "L" + x(last[0]).toFixed(1) + " " + H + "L" + x(first[0]).toFixed(1) + " " + H + "Z";
+  // A small line with the previous period dashed under it. Plain SVG: tiny, and no axis.
+  function Spark({ cur, prev, color }) {
+    const W = 100, H = 30;
+    const all = (cur || []).concat(prev || []).filter(ok);
+    if (all.length < 2) return html`<svg className="kpi-spark" viewBox=${"0 0 " + W + " " + H} aria-hidden="true"></svg>`;
+    const lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), pad = (hi - lo) * 0.12 || 1;
+    const n = Math.max((cur || []).length, (prev || []).length);
+    const path = (vals) => {
+      let d = "", pen = false;
+      vals.forEach((v, i) => {
+        if (!ok(v)) { pen = false; return; }
+        const x = n > 1 ? (i * (W - 4)) / (n - 1) + 2 : W / 2, y = H - 3 - ((H - 6) * (v - lo + pad)) / (hi - lo + 2 * pad);
+        d += (pen ? " L" : " M") + x.toFixed(1) + "," + y.toFixed(1);
+        pen = true;
+      });
+      return d.trim();
+    };
     return html`<svg className="kpi-spark" viewBox=${"0 0 " + W + " " + H} preserveAspectRatio="none" aria-hidden="true">
-      <path d=${fill} fill=${color} fillOpacity=${0.1} />
-      <path className="kpi-spark-line" d=${d} fill="none" stroke=${color} strokeWidth=${1.75} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-      <circle cx=${x(last[0])} cy=${y(last[1])} r=${2.6} fill=${color} />
+      ${prev ? html`<path d=${path(prev)} fill="none" stroke=${CH.ghost} strokeWidth="1.5" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />` : null}
+      <path className="kpi-spark-line" d=${path(cur || [])} fill="none" stroke=${color || CH.main} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>`;
   }
-  // items: [{ key, label, value, unit, estimate, badge: { text, tone } | null, note, spark, color, status }]
-  function Kpis({ items, active, onPick, compareText }) {
-    return items.map((it) => {
-      const on = active === it.key;
-      return html`<button type="button" key=${it.key} className=${"panel kpi" + (on ? " on" : "") + (it.status === "loading" ? " w-stale" : "")}
-          data-kpi=${it.key} aria-pressed=${on} onClick=${() => onPick(it.key)} title=${on ? "Hide the chart" : "Show " + it.label + " by period"}>
-        <span className="kpi-label">${it.label}${it.estimate ? html` <span className="tag">Estimate</span>` : null}</span>
-        ${it.status === "error" ? html`<span className="kpi-value kpi-error">–</span>` : html`<span className="kpi-value">${it.value}</span>`}
-        <span className="kpi-unit">${it.unit || ""}</span>
-        <span className="kpi-foot">
-          ${it.badge ? html`<span className=${"kpi-badge " + it.badge.tone}>${it.badge.text}</span>` : null}
-          <span className="kpi-note">${it.badge ? compareText : it.note || ""}</span>
-        </span>
-        <${Spark} values=${it.spark} color=${it.color || INK.mark} />
-      </button>`;
+  // items: { key, label, value, unit, badge, note, spark: { cur, prev }, stale, estimate, prevText }
+  function Tiles({ items, compareText, onJump }) {
+    return html`<div className="kpi-strip" data-el="tr-kpis">${items.map((t) => html`<button type="button" key=${t.key} id=${"tr-kpi-" + t.key} data-el=${"tr-kpi-" + t.key}
+        className=${"panel kpi tr-kpi" + (t.stale ? " w-stale" : "")} onClick=${() => onJump && onJump(t.key)}
+        title=${t.prevText ? "Previous period " + t.prevText + ". Click to see its chart." : "Click to see its chart."}>
+      <span className="kpi-label">${t.label}${t.estimate ? html` <${Tag} />` : null}</span>
+      <span className="kpi-value" data-el=${"tr-kpi-" + t.key + "-value"}>${t.value}</span><span className="kpi-unit">${t.unit}</span>
+      <span className="kpi-foot">${t.badge ? html`<span className=${"kpi-badge " + t.badge.tone}>${t.badge.text}</span><span className="kpi-note">${compareText}</span>`
+        : html`<span className="kpi-note">${t.note || ""}</span>`}</span>
+      <span data-el=${"tr-kpi-" + t.key + "-spark"}><${Spark} cur=${t.spark && t.spark.cur} prev=${t.spark && t.spark.prev} /></span>
+    </button>`)}</div>`;
+  }
+
+  // ---------- the net sales tree ----------
+  const TREE = ["net", "orders", "aov", "asp", "atq"];
+  const KIDS = [["net", ["orders", "aov"]], ["aov", ["asp", "atq"]]];
+  function Box({ b, open, onOpen, style, compact }) {
+    const on = open === b.key;
+    return html`<button type="button" className=${"panel kpi tr-box" + (on ? " on" : "")} style=${style} data-el=${"tr-tree-box-" + b.key}
+        aria-pressed=${on} aria-controls="tr-tree-open" onClick=${() => onOpen(on ? null : b.key)}>
+      <span className="kpi-label">${b.label}${b.estimate ? html` <${Tag} />` : null}</span>
+      <span className="kpi-value" data-el=${"tr-tree-box-" + b.key + "-value"}>${b.value}</span><span className="kpi-unit">${b.unit}</span>
+      <span className="kpi-foot">${b.badge ? html`<span className=${"kpi-badge " + b.badge.tone}>${b.badge.text}</span><span className="kpi-note">${b.compareText}</span>`
+        : html`<span className="kpi-note">${b.note || ""}</span>`}</span>
+      ${compact ? null : html`<${Spark} cur=${b.spark && b.spark.cur} prev=${b.spark && b.spark.prev} color=${CH.metric[b.key]} />`}
+      <span className="tr-open-hint">${on ? "Showing below. Click again to close" : "Click to see each " + (b.grainWord || "day")}</span>
+    </button>`;
+  }
+  function TreeLayout({ boxes, path, open, onOpen, width }) {
+    const hot = new Set(path);
+    if (width < 760) {
+      const pair = (a, b) => html`<div className="tr-tree-pair">${[a, b].map((k) => html`<${Box} key=${k} b=${boxes[k]} open=${open} onOpen=${onOpen} compact=${width < 420} />`)}</div>`;
+      return html`<div className="tr-tree tr-tree-stack" data-el="tr-tree-boxes">
+        <${Box} b=${boxes.net} open=${open} onOpen=${onOpen} />
+        <p className=${"tr-eq" + (hot.has("orders") || hot.has("aov") ? " hot" : "")} data-el="tr-tree-link-net">Net sales = Orders × AOV</p>
+        ${pair("orders", "aov")}
+        <p className=${"tr-eq" + (hot.has("asp") || hot.has("atq") ? " hot" : "")} data-el="tr-tree-link-aov">AOV = ASP × ATQ</p>
+        ${pair("asp", "atq")}
+      </div>`;
+    }
+    const bw = Math.min(260, Math.floor((width - 64) / 3)), bh = 196, gap = 60;
+    const pos = { net: [width / 2 - bw / 2, 0], orders: [width * 0.25 - bw / 2, bh + gap], aov: [width * 0.7 - bw / 2, bh + gap],
+      asp: [width * 0.58 - bw / 2, 2 * (bh + gap)], atq: [width * 0.84 - bw / 2, 2 * (bh + gap)] };
+    // Keep every box on the page, and keep the two children of AOV apart.
+    TREE.forEach((k) => { pos[k][0] = Math.max(0, Math.min(width - bw, pos[k][0])); });
+    if (pos.atq[0] < pos.asp[0] + bw + 24) { pos.atq[0] = Math.min(width - bw, pos.asp[0] + bw + 24); pos.asp[0] = Math.min(pos.asp[0], pos.atq[0] - bw - 24); }
+    const H = 3 * bh + 2 * gap + 4;
+    const mid = (k) => [pos[k][0] + bw / 2, pos[k][1]];
+    const links = [];
+    KIDS.forEach(([parent, kids]) => {
+      const [px, py0] = mid(parent), py = py0 + bh, ys = py + gap / 2;
+      kids.forEach((k) => {
+        const [kx, ky] = mid(k), on = hot.has(parent) && hot.has(k);
+        links.push(html`<path key=${parent + k} data-el=${"tr-tree-link-" + parent + "-" + k} className=${on ? "hot" : ""} d=${"M" + px + "," + py + " V" + ys + " H" + kx + " V" + ky}
+          fill="none" stroke=${on ? CH.main : CH.line2} strokeWidth=${on ? 2.5 : 1.5} />`);
+      });
+      const gx = (pos[kids[0]][0] + bw + pos[kids[1]][0]) / 2;
+      links.push(html`<text key=${parent + "x"} x=${gx} y=${pos[kids[0]][1] + bh / 2 + 7} textAnchor="middle" fontSize="22" fill=${CH.text2} fontFamily=${CH.font}>×</text>`);
     });
-  }
-
-  // ---------- the platform share ring ----------
-  // slices: [{ name, color, value }]; total: their sum. Hover a slice or a row to read it.
-  function Ring({ slices, total, fmt, pctFmt, title, sub, status, emptyText, centre }) {
-    const [hover, setHover] = useState(null);
-    const RAD = 80, WIDTH = 26, C = 2 * Math.PI * RAD, GAP = 3;
-    const share = (v) => (total > 0 ? (100 * (v || 0)) / total : null);
-    let at = 0;
-    const segs = total > 0 ? slices.map((s, i) => {
-      const len = (Math.max(0, s.value || 0) / total) * C;
-      const seg = { i, s, len, at };
-      at += len;
-      return seg;
-    }).filter((g) => g.len > 0) : [];
-    const live = hover != null ? slices[hover] : null;
-    let body;
-    if (status === "error") body = html`<p className="chart-empty chart-error">Couldn't load the platform split.</p>`;
-    else if (!slices.length) body = html`<div className="t-wait" style=${{ height: "220px" }}><span>Loading…</span></div>`;
-    else if (!(total > 0)) body = html`<p className="chart-empty" style=${{ minHeight: "220px" }}>${emptyText}</p>`;
-    else body = html`<div className="ring-body">
-      <svg className="ring-svg" viewBox="0 0 200 200" role="img" aria-label=${title}>
-        <circle cx="100" cy="100" r=${RAD} fill="none" stroke=${INK.grid} strokeWidth=${WIDTH} />
-        ${segs.map((g) => html`<circle key=${g.s.name} className="ring-seg" cx="100" cy="100" r=${RAD} fill="none"
-          stroke=${g.s.color} strokeWidth=${hover === g.i ? WIDTH + 6 : WIDTH}
-          strokeDasharray=${Math.max(0.5, g.len - (segs.length > 1 ? GAP : 0)) + " " + C} strokeDashoffset=${-g.at}
-          transform="rotate(-90 100 100)" opacity=${hover == null || hover === g.i ? 1 : 0.35}
-          onMouseEnter=${() => setHover(g.i)} onMouseLeave=${() => setHover(null)} />`)}
-        <text x="100" y="96" textAnchor="middle" className="ring-big">${live ? pctFmt(share(live.value)) : fmt(total)}</text>
-        <text x="100" y="118" textAnchor="middle" className="ring-small">${live ? live.name : centre}</text>
-      </svg>
-      <ul className="ring-list">
-        ${slices.map((s, i) => html`<li key=${s.name} className=${"ring-row" + (hover === i ? " on" : "")} data-name=${s.name}
-            onMouseEnter=${() => setHover(i)} onMouseLeave=${() => setHover(null)}>
-          <span className="ring-key" style=${{ background: s.color }}></span>
-          <span className="ring-name">${s.name}</span>
-          <strong className="ring-share">${pctFmt(share(s.value))}</strong>
-          <span className="ring-val">${fmt(s.value)}</span>
-        </li>`)}
-      </ul>
+    return html`<div className="tr-tree" data-el="tr-tree-boxes" style=${{ position: "relative", height: H + "px" }}>
+      <svg width=${width} height=${H} className="tr-tree-links" aria-hidden="true">${links}</svg>
+      ${TREE.map((k) => html`<${Box} key=${k} b=${boxes[k]} open=${open} onOpen=${onOpen}
+        style=${{ position: "absolute", left: Math.round(pos[k][0]) + "px", top: pos[k][1] + "px", width: bw + "px", height: bh + "px" }} />`)}
     </div>`;
-    return html`<figure className=${"panel trend-card ring-card" + (status === "loading" && slices.length ? " w-stale" : "")} data-chart="platform_share">
-      <figcaption>
-        <div className="tc-head"><span className="chart-title">${title}</span></div>
-        <span className="chart-sub">${sub}</span>
-      </figcaption>
-      ${body}
-    </figure>`;
+  }
+  // The opened chart: one metric for every period, the previous period dashed.
+  // o: { key, title, sub, unit, summary, note, estimate, periods, values, prevValues, avgValues, fmt, axisFmt, grain, st, compare, prevName }
+  function OpenChart({ o, onClose }) {
+    const [ref, w] = useSize();
+    const [hidden, toggle] = useHidden();
+    const isNet = o.key === "net";
+    const hero = isNet && !!o.avgValues;
+    const small = w < 560;
+    const color = CH.metric[o.key];
+    const lines = [];
+    if (o.compare) lines.push({ key: "prev", name: o.prevName, color: CH.ghost, width: 2, dash: true, values: o.prevValues, fmt: o.fmt, hide: hidden.has("prev") });
+    if (hero) {
+      lines.push({ key: "day", name: "Each day", color: CH.soft, width: 2, values: o.values, fmt: o.fmt, hide: hidden.has("day") });
+      lines.push({ key: "avg", name: "7-day average", color: CH.main, width: 3.5, values: o.avgValues, fmt: o.fmt, strong: true, hide: hidden.has("avg") });
+    } else {
+      lines.push({ key: "day", name: isNet ? "Net sales" : o.title.replace(/ each (day|week|month)$/, ""), color: color, width: 3, dots: !small && o.values.length <= 31,
+        values: o.values, fmt: o.fmt, labels: marksOf(o.values), labelFmt: o.axisFmt, hide: hidden.has("day"), strong: true });
+    }
+    // Net sales: mark the best and the worst day on the daily line.
+    const markers = [];
+    if (hero && !hidden.has("day")) {
+      const lp = C.labelPoints(o.values);
+      if (lp.hi >= 0) markers.push({ i: lp.hi, y: o.values[lp.hi], color: CH.good });
+      if (lp.lo >= 0 && lp.lo !== lp.hi) markers.push({ i: lp.lo, y: o.values[lp.lo], color: CH.bad });
+    }
+    const legend = hero
+      ? [{ id: "avg", name: "7-day average", color: CH.main, width: 4, toggle: true }, { id: "day", name: "Each day", color: CH.soft, width: 2, toggle: true }]
+      : [{ id: "day", name: "This period", color: color, width: 3, toggle: !!o.compare }];
+    if (hero && !hidden.has("day")) legend.push({ id: "hl", name: "Best and worst day", kind: "dot", color: CH.good });
+    if (o.compare) legend.push({ id: "prev", name: o.prevName, kind: "dash", toggle: true });
+    const series = [{ name: o.colName || o.title, unit: o.unit, values: o.values, fmt: o.fmt }];
+    if (hero) series.push({ name: "7-day average", unit: o.unit, values: o.avgValues, fmt: o.fmt });
+    if (o.compare) series.push({ name: o.prevName, unit: o.unit, values: o.prevValues, fmt: o.fmt });
+    const table = C.tableOf(o.periods, series, o.fmt, o.grain === "day" ? "Day" : o.grain === "week" ? "Week" : "Month");
+    const ends = o.compare && !hidden.has("prev") && !isNet && ok(lastOf(o.prevValues)) ? [{ key: "prev", text: o.axisFmt(lastOf(o.prevValues)) }] : null;
+    const close = html`<button type="button" className="tr-x" data-el="tr-tree-open-close" onClick=${onClose} aria-label=${"Close the " + o.title + " chart"}>Close ×</button>`;
+    return html`<div id="tr-tree-open" data-el="tr-tree-open" className="tr-open" ref=${ref}>
+      <${Card} id=${"tr-open-" + o.key} title=${o.title} estimate=${o.estimate} sub=${o.sub} table=${table} st=${o.st} h=${small ? 240 : 300}
+        className="drill-card" head=${close}
+        legend=${html`<${Legend} id=${"tr-open-" + o.key} items=${legend} hidden=${hidden} onToggle=${toggle} />`}
+        switches=${o.summary ? html`<p className="tr-sum" data-el="tr-tree-open-summary">${o.summary}</p>` : null}
+        foot=${o.note}>
+        <${TimeChart} id=${"tr-open-" + o.key} periods=${o.periods} lines=${lines} width=${w - 36} height=${small ? 240 : isNet ? 320 : 280} axisFmt=${o.axisFmt}
+          markers=${markers} ends=${ends} grain=${o.grain} rightPad=${ends ? 70 : 24} />
+      </${Card}>
+    </div>`;
   }
 
+  function Tree({ boxes, path, open, onOpen, chart, st, note, sub }) {
+    const [ref, w] = useSize();
+    const s = st || { status: "ok" };
+    let body;
+    if (s.status === "loading" && !s.stale) body = html`<div data-el="tr-tree-skeleton" aria-busy="true"><${Skeleton} h=${w < 760 ? 520 : 620} /></div>`;
+    else if (s.status === "error") body = html`<div className="chart-empty tr-state" data-el="tr-tree-error" style=${{ minHeight: "200px" }}>${s.error || "Couldn't load the tree."}
+      ${s.onRetry ? html` <button type="button" className="tv-toggle" onClick=${s.onRetry}>Retry</button>` : null}</div>`;
+    else if (s.status === "empty") body = html`<p className="chart-empty tr-state" data-el="tr-tree-empty" style=${{ minHeight: "160px" }}>${s.emptyText}</p>`;
+    else body = html`<div className=${s.status === "loading" ? "w-stale" : ""}><${TreeLayout} boxes=${boxes} path=${path} open=${open} onOpen=${onOpen} width=${Math.max(0, w - 36)} />
+      ${note ? html`<p className="drv-note" data-el="tr-tree-sentence">${note}</p>` : null}</div>`;
+    return html`<div data-el="tr-tree" ref=${ref}>
+      <figure className="panel trend-card tr-tree-card" id="tr-tree-card">
+        <figcaption><div className="tc-head"><span className="chart-title" data-el="tr-tree-title">What drove net sales?</span></div>
+          <span className="chart-sub" data-el="tr-tree-sub">${sub}</span></figcaption>
+        ${body}
+      </figure>
+      ${chart && open && s.status !== "error" && s.status !== "empty" ? html`<${OpenChart} o=${chart} onClose=${() => onOpen(null)} />` : null}
+    </div>`;
+  }
+
+  // ---------- platform mix ----------
+  // p: { periods, names, shares: { name: [] }, solo, st, grain, grainCol }
+  function Mix({ p }) {
+    const [ref, w] = useSize();
+    const [hidden, toggle] = useHidden();
+    const names = p.solo ? p.names.concat(["Other platforms"]) : p.names;
+    const lines = names.map((n) => ({ key: "m_" + n, name: n, color: CH.platform[n] || CH.line2, area: true, opacity: n === "Other platforms" ? 0.6 : 0.78,
+      stroke: CH.surface, width: 1.5, fmt: F.pct,
+      values: n === "Other platforms" ? (p.shares[p.names[0]] || []).map((v) => (ok(v) ? Math.max(0, 100 - v) : null)) : p.shares[n] || [], hide: hidden.has(n) }));
+    const table = C.tableOf(p.periods, lines.map((l) => ({ name: l.name, unit: "%", values: l.values, fmt: F.pct })), F.pct, p.grainCol);
+    const ends = w >= 420 ? lines.filter((l) => !l.hide).map((l) => ({ key: l.key, text: l.name === "Other platforms" ? "Others" : l.name, ink: true, band: true })) : null;
+    return html`<div ref=${ref} data-el="tr-mix-wrap"><${Card} id="tr-mix" title="Which platform sold the most?"
+      sub=${p.solo ? "Share of HUFT units sold on all platforms, %" : "Share of units sold across the picked platforms, %"}
+      table=${table} st=${p.st} h=${250}
+      legend=${html`<${Legend} id="tr-mix" items=${names.map((n) => ({ id: n, name: n, kind: "box", color: CH.platform[n], toggle: names.length > 1 }))} hidden=${hidden} onToggle=${toggle} />`}>
+      <${TimeChart} id="tr-mix" periods=${p.periods} lines=${lines} width=${w - 36} height=${250} axisFmt=${AXIS.pct} yDomain=${[0, 100]} stack=${true}
+        ends=${ends} grain=${p.grain} />
+    </${Card}></div>`;
+  }
+
+  // ---------- discount ----------
+  // p: { periods, combined, combinedName, platforms: [{ name, values }], st, grain, grainCol }
+  function Discount({ p }) {
+    const [ref, w] = useSize();
+    const [hidden, toggle] = useHidden();
+    const lines = [];
+    p.platforms.forEach((s) => lines.push({ key: "d_" + s.name, name: s.name, color: CH.platform[s.name], width: 2, values: s.values, fmt: F.pct, hide: hidden.has(s.name) }));
+    lines.push({ key: "d_all", name: p.combinedName, color: CH.main, width: 3, values: p.combined, fmt: F.pct, strong: true, hide: hidden.has("all") });
+    const band = hidden.has("all") ? null : C.usualBand(p.combined, C.LOW_DAYS_FOR_BAND);
+    const above = band ? C.aboveBand(p.combined, band).map((i) => ({ i: i, y: p.combined[i], color: CH.main })) : [];
+    const legendItems = [{ id: "all", name: p.combinedName, color: CH.main, width: 3, toggle: p.platforms.length > 0 }]
+      .concat(p.platforms.map((s) => ({ id: s.name, name: s.name, color: CH.platform[s.name], width: 2, toggle: true })));
+    if (band) legendItems.push({ id: "band", name: "Usual range", kind: "box", color: CH.band });
+    if (above.length) legendItems.push({ id: "above", name: "Above the usual range", kind: "dot", color: CH.main });
+    const table = C.tableOf(p.periods, lines.slice().reverse().map((l) => ({ name: l.name, unit: "%", values: l.values, fmt: F.pct })), F.pct, p.grainCol);
+    const ends = w >= 420 ? lines.filter((l) => !l.hide).map((l) => ({ key: l.key, text: l.strong ? "All" : l.name, ink: !!l.strong, strong: !!l.strong })) : null;
+    const sub = band ? "% of GMV at MRP. The shaded band is the usual range, the middle half of the periods shown." : "% of GMV at MRP";
+    const shown = p.combined.filter(ok).length;
+    const foot = !band && shown && !hidden.has("all") ? "Fewer than " + C.LOW_DAYS_FOR_BAND + " periods shown, so there is no usual range yet." : null;
+    return html`<div ref=${ref} data-el="tr-discount-wrap"><${Card} id="tr-discount" title="Was discount unusual?" sub=${sub} table=${table} st=${p.st} h=${250} foot=${foot}
+      legend=${html`<${Legend} id="tr-discount" items=${legendItems} hidden=${hidden} onToggle=${toggle} />`}>
+      <${TimeChart} id="tr-discount" periods=${p.periods} lines=${lines} width=${w - 36} height=${250} axisFmt=${AXIS.pct}
+        band=${band} markers=${above} ends=${ends} grain=${p.grain} />
+    </${Card}></div>`;
+  }
+
+  // ---------- supply ----------
+  // p: { periods, choices, pick, onPick, ordered, received, lost, fill, lowFill, st, grain, sub, foot }
+  function Supply({ p }) {
+    const [ref, w] = useSize();
+    const [hidden, toggle] = useHidden();
+    const gap = p.ordered.map((o, i) => (ok(o) && ok(p.received[i]) ? [Math.min(o, p.received[i]), Math.max(o, p.received[i])] : null));
+    const lines = [
+      { key: "s_gap", name: "Not received yet or lost", color: CH.loss, area: true, opacity: 1, values: gap, noTip: true, hide: hidden.has("gap") },
+      { key: "s_ord", name: "Units ordered", color: CH.ink, width: 2, values: p.ordered, fmt: F.whole, hide: hidden.has("ord") },
+      { key: "s_rec", name: "Units received", color: CH.main, width: 3, values: p.received, fmt: F.whole, strong: true, hide: hidden.has("rec") },
+    ];
+    const extra = [{ key: "x_lost", name: "Units lost, closed POs", values: p.lost, fmt: F.whole }, { key: "x_fill", name: "Fill rate, closed POs", values: p.fill, fmt: F.pct }];
+    const fillLines = [{ key: "f", name: "Fill rate, closed POs", color: CH.ink, width: 2, values: p.fill, fmt: F.pct, dots: p.periods.length <= 31 }];
+    const low = p.fill.map((v, i) => (ok(v) && v < p.lowFill ? { i: i, y: v, color: CH.bad } : null)).filter(Boolean);
+    const table = C.tableOf(p.periods, [{ name: "Units ordered", unit: "units", values: p.ordered, fmt: F.whole }, { name: "Units received", unit: "units", values: p.received, fmt: F.whole },
+      { name: "Units lost, closed POs", unit: "units", values: p.lost, fmt: F.whole }, { name: "Fill rate, closed POs", unit: "%", values: p.fill, fmt: F.pct }], F.whole, "PO date");
+    const fillVals = p.fill.filter(ok);
+    const lo = fillVals.length ? Math.max(0, Math.min(p.lowFill - 5, Math.floor(Math.min.apply(null, fillVals) / 5) * 5)) : 0;
+    return html`<div ref=${ref} data-el="tr-supply-wrap"><${Card} id="tr-supply" title="Did we receive what we ordered?" sub=${p.sub} table=${table} st=${p.st} h=${330}
+      switches=${p.choices.length > 1 ? html`<${Switch} id="tr-supply-switch" label="Supply platform" options=${p.choices} value=${p.pick} onPick=${p.onPick} />` : null}
+      legend=${html`<${Legend} id="tr-supply" hidden=${hidden} onToggle=${toggle} items=${[{ id: "ord", name: "Units ordered", color: CH.ink, width: 2, toggle: true },
+        { id: "rec", name: "Units received", color: CH.main, width: 3, toggle: true }, { id: "gap", name: "Not received yet or lost", kind: "box", color: CH.loss, toggle: true }]} />`}
+      foot=${p.foot}>
+      <${TimeChart} id="tr-supply" periods=${p.periods} lines=${lines} width=${w - 36} height=${w < 560 ? 200 : 220} axisFmt=${AXIS.whole}
+        grain=${p.grain} extraTip=${extra} />
+      <p className="tr-subcap" data-el="tr-supply-fill-title">Fill rate on closed POs, %</p>
+      <${TimeChart} id="tr-supply-fill" periods=${p.periods} lines=${fillLines} width=${w - 36} height=${130} axisFmt=${AXIS.pct}
+        yDomain=${[lo, 100]} refLine=${{ y: p.lowFill, label: "Low below " + p.lowFill + "%" }} markers=${low} grain=${p.grain} />
+    </${Card}></div>`;
+  }
+
+  // ---------- availability heatmap (plain SVG) ----------
+  // p: { periods, rows: [{ name, values }], metric, metricName, metrics, onMetric, sub, low: { below|above, label }, darker, st, grain, grainCol, foot }
+  function Heat({ p }) {
+    const [ref, w] = useSize();
+    const [tip, setTip] = useState(null);
+    const hl = useHoverLabel();
+    const inner = Math.max(0, w - 36);
+    const labelW = inner < 480 ? 76 : 100;
+    const n = p.periods.length;
+    const cellW = C.heatCellWidth(inner, labelW, n);
+    const cellH = 34;
+    const plotW = labelW + cellW * n;
+    const scale = C.heatScale([].concat.apply([], p.rows.map((r) => r.values)), CH.heat.length);
+    const isLow = (v) => ok(v) && p.low && (p.low.below != null ? v < p.low.below : v > p.low.above);
+    const showVals = cellW >= 34, wideVals = cellW >= 46, gap = cellW < 12 ? 0.5 : 1;
+    const every = C.labelEvery(n, Math.max(1, inner - labelW), 50);
+    const table = C.tableOf(p.periods, p.rows.map((r) => ({ name: r.name, unit: "%", values: r.values, fmt: F.pct })), F.pct, p.grainCol);
+    const svg = html`<svg width=${plotW} height=${p.rows.length * cellH + 26} role="img" aria-label=${p.metricName + " by platform, one cell per " + (p.grain || "day") + ". The table below has the same numbers."} data-el="tr-avail-grid">
+      <defs><pattern id="tr-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill=${CH.surface} /><line x1="0" y1="0" x2="0" y2="6" stroke=${CH.line2} strokeWidth="2" /></pattern></defs>
+      ${p.rows.map((r, ri) => html`<g key=${r.name}>
+        <text x=${0} y=${ri * cellH + cellH / 2 + 4} fontSize="13" fontFamily=${CH.font} fill=${CH.ink}>${r.name}</text>
+        ${r.values.map((v, ci) => {
+          const b = scale.bin(v), x = labelW + ci * cellW, y = ri * cellH;
+          const on = hl != null && p.periods[ci].label === hl;
+          const lowNow = isLow(v);
+          return html`<g key=${ci} data-el="tr-avail-cell" data-low=${lowNow ? "1" : "0"} onMouseEnter=${() => setTip({ ri: ri, ci: ci })} onMouseLeave=${() => setTip(null)}>
+            <rect x=${x + gap} y=${y + 1} width=${cellW - 2 * gap} height=${cellH - 2} rx=${cellW < 12 ? 1 : 3} fill=${b < 0 ? "url(#tr-hatch)" : CH.heat[b]}
+              stroke=${lowNow ? CH.bad : on ? CH.ink : "none"} strokeWidth=${lowNow || on ? (cellW < 12 ? 1 : 2) : 0} />
+            ${showVals && ok(v) ? html`<text x=${x + cellW / 2} y=${y + cellH / 2 + 4} textAnchor="middle" fontSize="11" fontFamily=${CH.font} fill=${b >= 4 ? CH.surface : CH.ink}>${C.cellLabel(v, p.low, wideVals)}</text>` : null}
+          </g>`;
+        })}
+      </g>`)}
+      ${p.periods.map((pp, ci) => (ci % every === 0 ? html`<text key=${"x" + ci} x=${labelW + ci * cellW + cellW / 2} y=${p.rows.length * cellH + 18} textAnchor="middle" fontSize="12" fontFamily=${CH.font} fill=${CH.text2}>${pp.label}</text>` : null))}
+    </svg>`;
+    const t = tip && p.rows[tip.ri] ? { name: p.rows[tip.ri].name, label: p.periods[tip.ci].label, v: p.rows[tip.ri].values[tip.ci] } : null;
+    const legend = scale.lo != null ? html`<div className="tl tr-heat-legend" data-el="tr-avail-legend">
+        <span className="tl-one">${scale.lo}%<span className="tr-ramp">${CH.heat.map((c) => html`<span key=${c} style=${{ background: c }}></span>`)}</span>${scale.hi}%</span>
+        ${p.low ? html`<span className="tl-one"><${LegendKey} kind="outline" color=${CH.bad} />${p.low.label}</span>` : null}
+        <span className="tl-one"><${LegendKey} kind="hatch" />No data</span>
+        <span className="tl-one">${p.darker}</span></div>` : null;
+    return html`<div ref=${ref} data-el="tr-avail-wrap"><${Card} id="tr-avail" title="Where was stock missing?" sub=${p.sub} table=${table} st=${p.st} h=${p.rows.length * 34 + 60}
+      switches=${html`<${Switch} id="tr-avail-switch" label="Availability measure" options=${p.metrics} value=${p.metric} onPick=${p.onMetric} />`}
+      legend=${legend} foot=${p.foot}>
+      <div className="tr-heat-scroll" style=${{ position: "relative" }}>
+        ${svg}
+        ${t ? html`<div className="tt tr-heat-tip" role="status" style=${{ left: Math.max(0, Math.min(labelW + tip.ci * cellW, plotW - 180)) + "px", top: (tip.ri + 1) * cellH + 4 + "px" }}>
+          <div className="tt-head">${t.label}</div><div className="tt-row"><strong className="tt-val">${F.pct(t.v)}</strong><span className="tt-name">${t.name}, ${p.metricName}</span></div></div>` : null}
+      </div>
+      <table className="sr-only" data-el="tr-avail-sr-table"><caption>${p.metricName} by platform</caption>
+        <thead><tr><th scope="col">Platform</th>${p.periods.map((pp, i) => html`<th scope="col" key=${i}>${pp.label}</th>`)}</tr></thead>
+        <tbody>${p.rows.map((r) => html`<tr key=${r.name}><th scope="row">${r.name}</th>${r.values.map((v, i) => html`<td key=${i}>${F.pct(v)}</td>`)}</tr>`)}</tbody></table>
+    </${Card}></div>`;
+  }
+
+  // ---------- cities that moved (plain SVG dumbbells) ----------
+  // p: { risers, fallers, st, onCity, prevName, foot }
+  function DumbbellList({ id, rows, max, width, onCity, rose, prevName }) {
+    const narrow = width < 420;
+    const labelW = narrow ? 84 : 112, valueW = narrow ? 96 : 124, rowH = narrow ? 36 : 30;
+    const plot = Math.max(40, width - labelW - valueW - 8);
+    const x = (v) => labelW + (max > 0 ? (Math.max(0, v) / max) * plot : 0);
+    if (!rows.length) return html`<p className="chart-empty" data-el=${id + "-none"}>${rose ? "No city rose by enough to show." : "No city fell by enough to show."}</p>`;
+    return html`<svg width=${width} height=${rows.length * rowH + 4} data-el=${id}>
+      ${rows.map((r, i) => {
+        const y = i * rowH + rowH / 2, col = rose ? CH.good : CH.bad;
+        const name = r.city.length > 13 && narrow ? r.city.slice(0, 12) + "…" : r.city;
+        const pick = () => { if (onCity) onCity(r.city); };
+        return html`<g key=${r.city} role="button" tabIndex="0" className="tr-mover" data-el="tr-movers-row" data-city=${r.city}
+            onClick=${pick} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }}
+            aria-label=${r.city + ", " + F.money(r.now) + " now against " + F.money(r.prev) + ", " + prevName.toLowerCase() + ". Press to set the City filter to " + r.city + "."}>
+          <title>${r.city}. ${F.money(r.now)} now, ${F.money(r.prev)} before. Click to set the City filter.</title>
+          <rect x="0" y=${y - rowH / 2} width=${width} height=${rowH} fill="transparent" className="tr-mover-hit" />
+          <text x="0" y=${y + 4} fontSize="13" fontFamily=${CH.font} fill=${CH.ink}>${name}</text>
+          <line x1=${x(r.prev)} x2=${x(r.now)} y1=${y} y2=${y} stroke=${col} strokeWidth="2" strokeOpacity="0.55" />
+          <circle cx=${x(r.prev)} cy=${y} r="5" fill=${CH.surface} stroke=${CH.ghost} strokeWidth="2" />
+          <circle cx=${x(r.now)} cy=${y} r="5.5" fill=${col} />
+          <text x=${labelW + plot + 12} y=${y + 4} fontSize="12" fontFamily=${CH.font} fill=${CH.ink}>${C.shortNum(r.now, true)}<tspan fill=${col} fontWeight="500" dx="6">${r.pct == null ? "new" : (r.pct > 0 ? "▲ " : "▼ ") + Math.abs(r.pct).toFixed(0) + "%"}</tspan></text>
+        </g>`;
+      })}
+    </svg>`;
+  }
+  function Movers({ p }) {
+    const [ref, w] = useSize();
+    const inner = Math.max(0, w - 36);
+    const two = inner >= 760;
+    const colW = two ? Math.floor((inner - 32) / 2) : inner;
+    const all = p.risers.concat(p.fallers);
+    const max = all.reduce((m, r) => Math.max(m, r.now, r.prev), 0);
+    const rows = (list) => list.map((r) => [r.city, F.money(r.now), F.money(r.prev), F.money(r.change), r.pct == null ? "new" : F.pct(r.pct)]);
+    const table = { header: ["City", "Net sales now (₹)", "Net sales before (₹)", "Change (₹)", "Change (%)"], rows: rows(p.risers).concat(rows(p.fallers)) };
+    return html`<div ref=${ref} data-el="tr-movers-wrap"><${Card} id="tr-movers" title="Which cities moved the most?" sub=${"Net sales in INR, now against the " + p.prevName.toLowerCase()} table=${table} st=${p.st} h=${280}
+      legend=${html`<${Legend} id="tr-movers" items=${[{ id: "p", name: p.prevName, kind: "ring" }, { id: "u", name: "Now, rose", kind: "dot", color: CH.good }, { id: "d", name: "Now, fell", kind: "dot", color: CH.bad }]} />`}
+      foot=${p.foot}>
+      <div className=${two ? "tr-movers-two" : "tr-movers-one"}>
+        <div data-el="tr-movers-risers"><p className="tr-subcap">Rose the most</p><${DumbbellList} id="tr-movers-risers-plot" rows=${p.risers} max=${max} width=${colW} onCity=${p.onCity} rose=${true} prevName=${p.prevName} /></div>
+        <div data-el="tr-movers-fallers"><p className="tr-subcap">Fell the most</p><${DumbbellList} id="tr-movers-fallers-plot" rows=${p.fallers} max=${max} width=${colW} onCity=${p.onCity} rose=${false} prevName=${p.prevName} /></div>
+      </div>
+    </${Card}></div>`;
+  }
+
+  // ---------- mounting ----------
   const roots = new WeakMap();
-  const rootOf = (el) => { if (!roots.has(el)) roots.set(el, RD.createRoot(el)); return roots.get(el); };
-  const DRILL = { kind: "bars", colors: BAR.drill, labels: true, height: DRILL_H, chartId: "drill", className: "drill-card" };
-  const MAIN = { kind: "bars", colors: BAR.main, labels: false, height: MAIN_H, chartId: "net_sales", className: "main-card" };
+  function mount(el, node) {
+    if (!el) return;
+    let root = roots.get(el);
+    if (!root) { root = RD.createRoot(el); roots.set(el, root); }
+    root.render(node);
+  }
+  const MemoHeat = memo(Heat), MemoMix = memo(Mix), MemoDiscount = memo(Discount), MemoSupply = memo(Supply), MemoMovers = memo(Movers);
   window.HUFTTrendView = {
-    grid: (el, props) => rootOf(el).render(html`<${Grid} ...${props} />`),
-    kpis: (el, props) => rootOf(el).render(html`<${Kpis} ...${props} />`),
-    // drill and main: { view, grain, title, ... }, or null to clear.
-    drill: (el, props) => rootOf(el).render(props && props.view ? html`<${Card} key=${props.view.id} view=${props.view} grain=${props.grain}
-      opts=${Object.assign({}, DRILL, { title: props.title, onClose: props.onClose })} />` : null),
-    main: (el, props) => rootOf(el).render(props && props.view ? html`<${Card} view=${props.view} grain=${props.grain}
-      opts=${Object.assign({}, MAIN, { title: props.title, avg: props.avg, avgName: props.avgName })} />` : null),
-    ring: (el, props) => rootOf(el).render(props ? html`<${Ring} ...${props} />` : null),
-    helpers: { movingAverage: movingAverage, labelled: labelled },
+    COLORS: CH,
+    AXIS: AXIS,
+    FMT: F,
+    hover: hover,
+    headlines: (el, props) => mount(el, html`<${Headlines} ...${props} />`),
+    kpis: (el, props) => mount(el, html`<${Tiles} ...${props} />`),
+    tree: (el, props) => mount(el, html`<${Tree} ...${props} />`),
+    mix: (el, p) => mount(el, html`<${MemoMix} p=${p} />`),
+    discount: (el, p) => mount(el, html`<${MemoDiscount} p=${p} />`),
+    supply: (el, p) => mount(el, html`<${MemoSupply} p=${p} />`),
+    heat: (el, p) => mount(el, html`<${MemoHeat} p=${p} />`),
+    movers: (el, p) => mount(el, html`<${MemoMovers} p=${p} />`),
+    clear: (el) => { const r = roots.get(el); if (r) { r.unmount(); roots.delete(el); } },
   };
 })();

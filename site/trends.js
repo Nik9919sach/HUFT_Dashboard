@@ -1,129 +1,58 @@
-// Trends page: Home's numbers over days, weeks or months.
+// Trends page: what moved over the picked days, and why.
 // The platform, location and product filters are Home's own filter card, moved onto this page
-// while it is open. The dates are Trends' own (quick period buttons) and never change Home's.
-// Top of the page: summary cards with Home's own numbers for the picked dates (/api/v1/home/cards/sales,
-// once for the dates and once for the same number of days before, for the change badge), net
-// sales as bars with a 7-day average, and each platform's share of net sales as a ring. Clicking a
-// card shows that metric by period as bars with value labels.
-// Every chart value comes from the API, one call per chart (/api/v1/trends/...), worked out by the
-// same formulas as Home over each period, so a period's value is what Home shows with that period
-// as its date range. A chart that fails shows Retry; the others still draw.
-// Drawing: trends-view.js (React + Recharts from site/vendor/), loaded the first time Trends opens,
-// so Home never waits for it.
+// while it is open. The dates are Trends' own (7D, 14D, 30D or Custom) and never change Home's.
+// Page order: headlines, four KPI tiles, the net sales tree (a box opens its chart), platform mix
+// and discount, supply, availability by platform, cities that moved.
+// Every number comes from the API, worked out by the same formulas as Home:
+//   /home/cards/sales            the tiles, the tree boxes and the headlines (Home's numbers)
+//   /trends/sales/<metric>       one value per period, as Home shows with that period as its dates
+//   /trends/availability/<m>     the heatmap
+//   /trends/supply/<metric>      ordered, received, lost, fill rate
+//   /home/city-table             cities that moved
+// Each is asked for the picked dates and, when Compare is on, for the same number of days before.
+// A section that fails shows Retry; the others still draw.
+// Drawing: trends-view.js (React + Recharts from site/vendor/) and trends-calc.js, loaded the first
+// time Trends opens or once Home is idle, so Home never waits for them.
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-15b";
+  const VERSION = "2026-12-18a";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
-    "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-view.js?v=" + VERSION];
+    "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
-  const COLOR = UI.PLATFORM_COLOR;
-  const ALL_COLOR = "#2b2b2b";
-  const OTHER_COLOR = "#c9c5bd";
-  const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  const DAY_MS = 86400000;
-  const AVG_DAYS = 7;           // the main chart's average line, Daily only
-  // Cards whose change is neither good nor bad by itself: no green or red.
-  const NEUTRAL = new Set(["discount_pct", "platform_mix"]);
+  // Home's insight rules (site/insights.js RULES and api/insights.py), kept the same by a test.
+  const RULES = { lowOsaPct: 80, lowListingPct: 50, lowFillRatePct: 85 };
+  const MOVER_MIN_NET_SALES = 200000;   // ₹2 L: cities under this in both periods are left out
+  const MOVERS_EACH = 8;
+  const AVG_DAYS = 7;
+  const SALES_NOW = ["net_sales", "cities_where_sold", "aov", "asp", "atq", "units_sold", "gmv_mrp", "discount_pct", "platform_mix"];
+  const SALES_PREV = ["net_sales", "cities_where_sold", "aov", "asp", "atq", "units_sold", "gmv_mrp", "discount_pct"];
+  const AVAIL = ["weighted_osa_pct", "out_of_stock_pct", "ds_listing_pct"];
+  const SUPPLY = ["units_ordered", "units_received", "grn_fill_rate_pct", "units_lost"];
 
   const page = document.getElementById("page-trends");
   const slot = document.getElementById("trend-filter-slot");
   const card = document.querySelector(".filter-card");
   const home = { parent: card.parentNode, next: card.nextSibling };
-  const kpiEl = document.getElementById("trend-kpis");
-  const drillEl = document.getElementById("trend-drill");
-  const mainEl = document.getElementById("trend-main");
-  const mainChartEl = document.getElementById("trend-main-chart");
-  const ringEl = document.getElementById("trend-main-ring");
-
-  // drill: the key of the clicked summary card (its chart shows under the cards), or null.
-  const state = { grain: "day", from: null, to: null, preset: "30d", drill: null };
-  const views = {};           // chart id -> what its card shows (see trends-view.js Card)
-  // Home's card numbers for the picked dates (now) and the same number of days before (prev).
-  let summary = { status: "loading", now: null, prev: null, days: 0 };
-  let ready = false, dirty = true, nothing = false;
-
-  // Counts can get axis ticks like 0.5 when they are small: show those as they are.
-  const frac = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
-  const count = (v) => (v == null ? "–" : Number.isInteger(v) ? whole(v) : frac.format(v));
-  const FMT_OF = { money: money, whole: count, one: one, pct: pct };
-  // Axis and bar labels: lakh and crore values written short so they fit (₹40 L, ₹1.2 Cr). Tooltips keep the full number.
-  const short = (prefix, small) => (v) => {
-    const a = Math.abs(v);
-    return a >= 1e7 ? prefix + frac.format(v / 1e7) + " Cr" : a >= 1e5 ? prefix + frac.format(v / 1e5) + " L" : small(v);
+  const $ = (id) => document.getElementById(id);
+  const EL = {
+    headlines: $("tr-headlines"), kpis: $("tr-kpis"), tree: $("tr-tree"), mix: $("tr-mix-slot"), discount: $("tr-discount-slot"),
+    supply: $("tr-supply-slot"), avail: $("tr-avail-slot"), movers: $("tr-movers-slot"),
   };
-  const AXIS_OF = new Map([[money, short("₹", money)], [count, short("", count)]]);
-  const isoOf = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10));
-  const minus = (iso, n) => new Date(isoOf(iso) - n * DAY_MS).toISOString().slice(0, 10);
-  const dayCount = (a, b) => Math.round((isoOf(b) - isoOf(a)) / DAY_MS) + 1;
-  const perCity = () => "per selling city" + (state.grain === "day" ? "" : " in the " + state.grain);
-  const availCard = (key) => UI.AVAIL_CARDS.find((d) => d.key === key);
-  const byWord = () => ({ day: "by day", week: "by week", month: "by month" }[state.grain]);
 
-  // ---------- series, from one chart's answer r ----------
-  // One series for the picked platforms together (named after the platform when only one is picked).
+  // open: the tree box whose chart shows under the tree (net by default), or null.
+  const state = { preset: "14d", grain: "day", from: null, to: null, compare: true, open: "net", supplyPick: "both", availMetric: "weighted_osa_pct" };
+  // One entry per answer: { status: "loading" | "ok" | "error", value, error, retry }. While a new
+  // answer loads, the old value stays (the section fades instead of flashing).
+  const res = {};
+  let ready = false, dirty = true, nothing = false, ctx = null;
+
+  const C = () => window.HUFTTrendCalc;
+  const V = () => window.HUFTTrendView;
   const clean = (list) => (list || []).map((v) => (v != null && isFinite(v) ? v : null));
-  function together(ctx, r) {
-    const solo = ctx.picked.length === 1;
-    return [{ name: solo ? ctx.picked[0] : "All picked platforms", color: solo ? COLOR[ctx.picked[0]] : ALL_COLOR, values: clean(r.all) }];
-  }
-  const byPlatform = (ctx, r) => ctx.picked.map((p) => ({ name: p, color: COLOR[p], values: clean(r.by_platform[p]) }));
-  const bySupplyPlatform = (ctx, r) => r.platforms.map((p) => ({ name: p, color: COLOR[p], values: clean(r.by_platform[p]) }));
+  const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
 
-  // ---------- chart list, per section ----------
-  const fromCard = (def, extra) => Object.assign({ id: def.key, label: def.label, estimate: !!def.estimate, fmt: FMT_OF[def.fmt] }, extra);
-  const TOP_SUB = {
-    gmv_mrp: () => "₹ at MRP (full price)",
-    net_sales: () => "₹ customers paid",
-    units_sold: () => "Units sold",
-    discount_pct: () => "% off MRP, from totals",
-    aov: () => "₹ net sales " + perCity(),
-    atq: () => "Units " + perCity(),
-    platform_mix: (ctx) => (ctx.picked.length > 1 ? "% of units sold on the picked platforms" : "% of HUFT units on all platforms"),
-    contribution_pct: () => "% of pet category sales (Gobble Cube)",
-  };
-  // The summary group's charts are not cards of their own: they feed the sparklines, the main
-  // chart (net sales) and the clicked card's chart.
-  const GROUPS = [
-    { id: "trend-summary", kind: "sales", summary: true, charts: UI.SALES_CARDS.map((d) => fromCard(d, {
-      sub: TOP_SUB[d.key], call: "sales/" + d.key,
-      series: d.key === "platform_mix" ? byPlatform : together,
-    })) },
-    { id: "trend-tree", kind: "sales", charts: [
-      { id: "tree_net_sales", area: "net", label: "Net sales", fmt: money, sub: () => "₹ = AOV x Orders", call: "sales/net_sales", series: together },
-      { id: "tree_aov", area: "aov", label: "AOV", estimate: true, fmt: money, sub: () => "₹ " + perCity() + " = ASP x ATQ", call: "sales/aov", series: together },
-      { id: "tree_orders", area: "ord", label: "Orders", estimate: true, fmt: count,
-        sub: () => "Selling cities" + (state.grain === "day" ? "" : " in the " + state.grain), call: "sales/cities_where_sold", series: together },
-      { id: "tree_asp", area: "asp", label: "ASP", fmt: money, sub: () => "₹ per unit sold", call: "sales/asp", series: together },
-      { id: "tree_atq", area: "atq", label: "ATQ", estimate: true, fmt: one, sub: () => "Units " + perCity(), call: "sales/atq", series: together },
-    ] },
-    { id: "trend-discount", kind: "sales", charts: [
-      { id: "discount", label: "Discount", fmt: pct, sub: (ctx) => (ctx.picked.length > 1 ? "% off MRP, all picked platforms and each platform" : "% off MRP"),
-        call: "sales/discount_pct", series: (ctx, r) => (ctx.picked.length > 1 ? together(ctx, r).concat(byPlatform(ctx, r)) : byPlatform(ctx, r)) },
-    ] },
-    { id: "trend-avail", kind: "sales", charts: [
-      { id: "weighted_osa_pct", sub: () => "% of shelf time in stock, weighted by units sold" },
-      { id: "out_of_stock_pct", sub: () => "100% minus weighted OSA. Lower is better" },
-      { id: "ds_listing_pct", sub: () => "Average share of dark stores listing HUFT",
-        // With single variants picked, listing covers only the cities where they sold (as on Home).
-        estimate: (ctx, r) => !!r.estimate },
-    ].map((c) => Object.assign({ label: availCard(c.id).label, fmt: pct, call: "availability/" + c.id, series: byPlatform }, c)) },
-    { id: "trend-supply", kind: "supply", charts: [
-      { id: "supply_units_ordered", label: "Units ordered", fmt: count, sub: () => "Units on the platform POs", call: "supply/units_ordered", series: bySupplyPlatform },
-      { id: "supply_grn_fill_rate_pct", label: "Received rate (GRN fill rate)", fmt: pct, sub: () => "% of ordered units received, closed POs", call: "supply/grn_fill_rate_pct", series: bySupplyPlatform },
-      { id: "supply_units_lost", label: "Units lost", fmt: count, sub: () => "Ordered minus received, closed POs", call: "supply/units_lost", series: bySupplyPlatform },
-    ] },
-  ];
-
-  // ---------- page structure (built once) ----------
-  GROUPS.forEach((g) => {
-    g.el = document.getElementById(g.id);
-    g.grid = g.summary ? mainEl : g.el.querySelector(".trend-grid");
-    g.gate = g.el.querySelector(".trend-gate");
-  });
-  const SUMMARY = GROUPS[0];
-
-  // The drawing code, once: scripts added in order (async=false keeps that order).
+  // ---------- the drawing code, once: scripts added in order (async=false keeps that order) ----------
   let vendor = null;
   function loadView() {
     if (!vendor) vendor = Promise.all(VENDOR.map((src) => new Promise((ok, fail) => {
@@ -134,239 +63,385 @@
     })));
     return vendor;
   }
-  const V = () => window.HUFTTrendView;
-  // Paint at most once a frame per section; a card redraws only when its own view changed
-  // (each change makes a new view object, and cards are memoised on it).
-  const queued = new Set();
-  let frame = 0;
-  function paintNow(g) {
-    if (g.summary) return paintSummary();
-    V().grid(g.grid, { views: g.charts.map((c) => views[c.id]), grain: state.grain });
-  }
-  function paint(g) {
-    queued.add(g);
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; const list = Array.from(queued); queued.clear(); list.forEach(paintNow); });
-  }
 
-  // ---------- summary cards, main chart, ring, clicked card ----------
-  // The change badge: % change for amounts and counts, points for percentages.
-  function badgeOf(def, now, prev) {
-    const a = now.top[def.key], b = prev.top[def.key];
-    if (a == null || b == null) return null;
-    if (def.key === "platform_mix" && now.mix.lead !== prev.mix.lead) return null;   // a different platform leads
-    const points = def.fmt === "pct";
-    if (!points && b === 0) return null;
-    const diff = points ? a - b : (100 * (a - b)) / Math.abs(b);
-    if (!isFinite(diff)) return null;
-    const flat = Math.abs(diff) < 0.05;
-    const up = diff > 0;
-    const tone = flat || NEUTRAL.has(def.key) ? "flat" : up === !def.lowerBetter ? "good" : "bad";
-    return { text: (flat ? "" : up ? "▲ " : "▼ ") + one(Math.abs(diff)) + (points ? " pts" : "%"), tone: tone };
-  }
-  function kpiItems() {
-    const now = summary.now, prev = summary.prev;
-    const picked = window.HUFT_FILTERS().platforms;
-    return UI.SALES_CARDS.map((def) => {
-      const v = views[def.key];
-      let spark = v && v.series && v.series.length ? v.series[0].values : null;
-      let unit = def.unit || "";
-      if (def.key === "platform_mix" && now) {
-        const lead = now.mix.lead || picked[0];
-        unit = picked.length > 1 ? "on " + lead : "of HUFT units";
-        const s = v && v.series && v.series.find((x) => x.name === lead);
-        spark = s ? s.values : spark;
-      }
-      return { key: def.key, label: def.label, estimate: !!def.estimate, unit: unit, spark: spark,
-        status: summary.status === "error" ? "error" : now ? (summary.status === "loading" ? "loading" : "ok") : "loading",
-        value: now ? UI.FMT[def.fmt](now.top[def.key]) : "…",
-        badge: now && prev ? badgeOf(def, now, prev) : null,
-        note: now && !prev ? "No earlier data to compare" : "" };
+  // ---------- controls ----------
+  const PRESETS = [{ id: "7d", label: "7D", title: "Last 7 days" }, { id: "14d", label: "14D", title: "Last 14 days" },
+    { id: "30d", label: "30D", title: "Last 30 days" }, { id: "custom", label: "Custom", title: "Pick your own dates" }];
+  function setPressed(sel, on) {
+    document.querySelectorAll(sel).forEach((b) => {
+      const yes = on(b);
+      b.classList.toggle("on", yes);
+      b.setAttribute("aria-pressed", String(yes));
     });
-  }
-  function ringProps() {
-    const now = summary.now, picked = window.HUFT_FILTERS().platforms;
-    let slices = [];
-    if (now) {
-      slices = now.per_platform.map((p) => ({ name: p.platform, color: COLOR[p.platform], value: p.m.net_sales }));
-      if (slices.length === 1) {
-        // One platform picked: its share of HUFT net sales on every platform.
-        const rest = (now.all_platforms.net_sales || 0) - (slices[0].value || 0);
-        if (rest > 0) slices.push({ name: "Other platforms", color: OTHER_COLOR, value: rest });
-      }
-    }
-    const total = slices.reduce((a, s) => a + (s.value || 0), 0);
-    return { slices: slices, total: total, fmt: money, pctFmt: pct, status: summary.status, emptyText: "No sales in the picked dates.",
-      title: "Net sales by platform", centre: picked.length > 1 ? "Net sales" : "All platforms",
-      sub: picked.length > 1 ? "Share of the picked platforms' net sales" : "Share of HUFT net sales on all platforms" };
-  }
-  function pick(key) {
-    state.drill = state.drill === key ? null : key;
-    paintSummary();
-  }
-  function paintSummary() {
-    if (!V()) return;
-    kpiEl.hidden = nothing;
-    V().kpis(kpiEl, { items: nothing ? [] : kpiItems(), active: state.drill, onPick: pick,
-      compareText: "vs previous " + summary.days + (summary.days === 1 ? " day" : " days") });
-    const off = nothing || mainEl.hidden;
-    const def = state.drill && UI.SALES_CARDS.find((d) => d.key === state.drill);
-    V().drill(drillEl, off || !def || !views[def.key] ? null : { view: views[def.key], grain: state.grain,
-      title: def.label + " " + byWord(), onClose: () => pick(def.key) });
-    V().main(mainChartEl, off || !views.net_sales ? null : { view: views.net_sales, grain: state.grain,
-      title: "Net sales " + byWord(), avg: state.grain === "day" ? AVG_DAYS : null, avgName: AVG_DAYS + "-day average" });
-    V().ring(ringEl, off ? null : ringProps());
-  }
-
-  // ---------- quick periods and grain ----------
-  // Each ends on the last sales date and starts no earlier than the first. This month: the month
-  // of the last sales date. All dates: sales and supply dates together.
-  function presets() {
-    const S = window.HUFT_STATE;
-    const sd = S.salesDates, all = S.salesDates.concat(S.supplyDates).sort();
-    const first = sd[0], sLast = sd[sd.length - 1];
-    const from = (d) => (d < first ? first : d);
-    const ym = sLast.slice(0, 7);
-    return [
-      { id: "7d", label: "7D", title: "Last 7 days", from: from(minus(sLast, 6)), to: sLast },
-      { id: "30d", label: "30D", title: "Last 30 days", from: from(minus(sLast, 29)), to: sLast },
-      { id: "90d", label: "90D", title: "Last 90 days", from: from(minus(sLast, 89)), to: sLast },
-      { id: "month", label: "This month", title: MONTH_NAMES[+ym.slice(5, 7) - 1] + " " + ym.slice(0, 4) + ", the month of the latest sales",
-        from: from(ym + "-01"), to: sLast },
-      { id: "all", label: "All dates", title: "Every sales and PO date", from: all[0], to: all[all.length - 1] },
-    ];
   }
   function renderControls() {
-    const S = window.HUFT_STATE;
-    document.getElementById("trend-presets").innerHTML = presets().map((p) =>
-      '<button type="button" class="chip' + (p.id === state.preset ? " on" : "") + '" data-preset="' + p.id + '" aria-pressed="' + (p.id === state.preset) + '" title="' + p.title + '">' + p.label + "</button>").join("");
-    document.querySelectorAll("#trend-grain [data-grain]").forEach((b) => {
-      const on = b.dataset.grain === state.grain;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-pressed", String(on));
-    });
-    const inRange = (list) => list.filter((d) => d >= state.from && d <= state.to).length;
-    const days = (n) => n + (n === 1 ? " day" : " days");
-    document.getElementById("trend-range").textContent = (state.from === state.to ? UI.niceDate(state.from) : UI.niceDate(state.from) + " to " + UI.niceDate(state.to)) +
-      " · sales on " + days(inRange(S.salesDates)) + ", POs on " + days(inRange(S.supplyDates));
+    const S = window.HUFT_STATE, c = C();
+    $("tr-presets").innerHTML = PRESETS.map((p) => '<button type="button" class="chip" data-el="tr-preset-' + p.id + '" data-preset="' + p.id + '" title="' + p.title + '">' + p.label + "</button>").join("");
+    setPressed("#tr-presets [data-preset]", (b) => b.dataset.preset === state.preset);
+    setPressed("#tr-grain [data-grain]", (b) => b.dataset.grain === state.grain);
+    setPressed("#tr-compare [data-compare]", (b) => (b.dataset.compare === "on") === state.compare);
+    const days = c.dayCount(state.from, state.to);
+    $("tr-compare-on").textContent = "Previous " + plural(days, "day");
+    const custom = $("tr-custom");
+    custom.hidden = state.preset !== "custom";
+    const sd = S.salesDates;
+    ["tr-from", "tr-to"].forEach((id) => { $(id).min = sd[0]; $(id).max = sd[sd.length - 1]; });
+    $("tr-from").value = state.from;
+    $("tr-to").value = state.to;
+    const prev = c.previousRange(state.from, state.to);
+    const canCompare = c.hasPrevious(sd, prev.from);
+    $("tr-range").textContent = c.rangeText(state.from, state.to) + (state.compare
+      ? canCompare ? ", against " + c.rangeText(prev.from, prev.to, state.to.slice(0, 4)) : ". The data doesn't reach back far enough to compare."
+      : "");
   }
-  document.getElementById("trend-presets").addEventListener("click", (e) => {
+  $("tr-presets").addEventListener("click", (e) => {
     const b = e.target.closest("[data-preset]");
     if (!b) return;
-    const p = presets().find((x) => x.id === b.dataset.preset);
-    Object.assign(state, { preset: p.id, from: p.from, to: p.to });
+    state.preset = b.dataset.preset;
+    if (state.preset !== "custom") Object.assign(state, C().presetRange(state.preset, window.HUFT_STATE.salesDates));
     refresh();
+    if (state.preset === "custom") $("tr-from").focus();
   });
-  document.getElementById("trend-grain").addEventListener("click", (e) => {
+  function setCustom() {
+    let a = $("tr-from").value, b = $("tr-to").value;
+    if (!a || !b) return;
+    if (a > b) { const t = a; a = b; b = t; }
+    Object.assign(state, { preset: "custom", from: a, to: b });
+    refresh();
+  }
+  $("tr-from").addEventListener("change", setCustom);
+  $("tr-to").addEventListener("change", setCustom);
+  $("tr-grain").addEventListener("click", (e) => {
     const b = e.target.closest("[data-grain]");
     if (!b) return;
     state.grain = b.dataset.grain;
     refresh();
   });
+  $("tr-compare").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-compare]");
+    if (!b) return;
+    state.compare = b.dataset.compare === "on";
+    refresh();
+  });
 
-  // ---------- drawing ----------
-  function gateText(months) {
-    return "Monthly needs at least " + T.MIN_MONTHS + " months of data. The data covers " + months + (months === 1 ? " month" : " months") + " so far.";
-  }
-
-  function viewOf(c, ctx) {
-    return Object.assign({}, views[c.id], { id: c.id, label: c.label, area: c.area, sub: c.sub(ctx) });
-  }
-  function drawChart(c, ctx, r, emptyText) {
-    views[c.id] = Object.assign(viewOf(c, ctx), {
-      status: "ok", stale: false, error: null, periods: r.periods, series: c.series(ctx, r),
-      estimate: typeof c.estimate === "function" ? c.estimate(ctx, r) : !!c.estimate,
-      fmt: c.fmt, axisFmt: AXIS_OF.get(c.fmt) || c.fmt, emptyText: emptyText,
-    });
-  }
-  function chartFailed(c, ctx, err, retry) {
-    views[c.id] = Object.assign(viewOf(c, ctx), { status: "error", stale: false,
-      error: err && err.status === 422 ? err.message : null, onRetry: retry });
-  }
-
-  // One call per chart; charts that show the same numbers share a call. A newer draw cancels
-  // the calls of the one before. Resolves when every chart and the summary cards have drawn or failed.
+  // ---------- asking the API ----------
   let drawCtl = null;
+  // Answers for a new draw land in `store` (the draw's own), never straight on screen: the page swaps
+  // them in all at once when the draw is done, so a chart never mixes old periods with new values
+  // (bug 3 in docs/trends-review.md). A Retry asks one answer again and shows it as soon as it lands.
+  function want(key, path, body, signal, store) {
+    const run = (into) => {
+      if (into === res) { res[key] = { status: "loading", value: null, stale: false }; paint(); }
+      return API.post(path, body, signal).then((v) => {
+        if (signal.aborted) return;
+        into[key] = { status: "ok", value: v };
+        if (into === res) paint();
+      }, (err) => {
+        if (signal.aborted || err.name === "AbortError") return;
+        into[key] = { status: "error", value: null, error: err && err.status === 422 ? err.message : null, retry: () => run(res) };
+        if (into === res) paint();
+      });
+    };
+    return run(store);
+  }
+  const val = (key) => (res[key] && res[key].value) || null;
+  // A section's state from the answers it needs.
+  function stOf(keys, emptyText, isEmpty) {
+    const list = keys.map((k) => res[k] || { status: "loading" });
+    const failed = list.filter((r) => r.status === "error");
+    if (failed.length) return { status: "error", error: failed[0].error, onRetry: () => failed.forEach((r) => r.retry && r.retry()) };
+    const loading = list.some((r) => r.status === "loading");
+    const have = list.every((r) => r.value);
+    if (loading) return { status: "loading", stale: have };
+    if (isEmpty && isEmpty()) return { status: "empty", emptyText: emptyText };
+    return { status: "ok" };
+  }
+
   async function draw() {
-    const S = window.HUFT_STATE;
+    try { await loadView(); } catch (err) {
+      vendor = null;
+      $("trend-loading").hidden = false;
+      $("trend-loading").textContent = "Couldn't load the charts. Reload the page to try again.";
+      return;
+    }
+    const S = window.HUFT_STATE, c = C();
+    if (!state.from) Object.assign(state, c.presetRange(state.preset, S.salesDates));
     const f = window.HUFT_FILTERS();
     renderControls();
     nothing = f.platforms.length === 0 || (f.cities && f.cities.length === 0) || (f.products && f.products.length === 0);
-    document.getElementById("trend-empty").hidden = !nothing;
-
-    const inRange = (list) => list.filter((d) => d >= state.from && d <= state.to);
-    const gated = (dates) => state.grain === "month" && T.monthsCovered(inRange(dates)) < T.MIN_MONTHS;
-    const salesGate = gated(S.salesDates), supplyGate = gated(S.supplyDates);
-    const supplyPicked = f.platforms.filter((p) => S.supplyPlatforms.indexOf(p) >= 0);
-    const ctx = { picked: f.platforms, supplyPicked: supplyPicked };
-    const body = Object.assign(window.HUFT_REQUEST(f), { from: state.from, to: state.to, grain: state.grain });
-    api.lastBody = body;
+    $("trend-empty").hidden = !nothing;
+    document.querySelectorAll("#page-trends .tr-section").forEach((el) => { el.hidden = nothing; });
     if (drawCtl) drawCtl.abort();
-    const ctl = drawCtl = new AbortController();
-    const asked = new Map();
-    const ask = (path) => {
-      if (!asked.has(path)) asked.set(path, API.post("/trends/" + path, body, ctl.signal));
-      return asked.get(path);
-    };
-    // Home's card numbers for these dates, and for the same number of days just before when the
-    // data reaches back that far (for the change badges). Asked before the drawing code loads.
-    const days = dayCount(state.from, state.to), prevFrom = minus(state.from, days), prevTo = minus(state.from, 1);
-    const cardBody = Object.assign(window.HUFT_REQUEST(f), { from: state.from, to: state.to });
-    const canCompare = S.salesDates.length > 0 && S.salesDates[0] <= prevFrom;
-    const cards = nothing ? null : Promise.all([API.post("/home/cards/sales", cardBody, ctl.signal),
-      canCompare ? API.post("/home/cards/sales", Object.assign({}, cardBody, { from: prevFrom, to: prevTo }), ctl.signal) : Promise.resolve(null)]);
-    summary = Object.assign({}, summary, { status: "loading", days: days });
-    // Started early, so a newer draw can cancel them before anything waits on them: mark them handled.
-    if (cards) cards.catch(() => {});
-    if (!nothing) ask("sales/net_sales").catch(() => {});
-    try { await loadView(); } catch (err) {
-      vendor = null;
-      document.getElementById("trend-loading").hidden = false;
-      document.getElementById("trend-loading").textContent = "Couldn't load the charts. Reload the page to try again.";
-      return [];
-    }
-    if (ctl.signal.aborted) return [];
-    const jobs = [];
-    if (cards) {
-      jobs.push(cards.then(([now, prev]) => {
-        if (ctl.signal.aborted) return;
-        summary = { status: "ok", now: now, prev: prev, days: days };
-        paint(SUMMARY);
-      }, (err) => {
-        if (ctl.signal.aborted || err.name === "AbortError") return;
-        summary = Object.assign({}, summary, { status: "error" });
-        paint(SUMMARY);
-      }));
-    }
+    if (nothing) return;
+    const ctl = drawCtl = new AbortController(), sig = ctl.signal;
 
-    document.getElementById("trend-blinkit").hidden = f.platforms.indexOf("Blinkit") < 0;
-    GROUPS.forEach((g) => {
-      const isSupply = g.kind === "supply";
-      const gate = isSupply ? supplyGate : salesGate;
-      // Nothing picked: the "Pick at least one ..." note says so; no empty sales charts under it.
-      const none = isSupply ? !supplyPicked.length : nothing;
-      g.gate.hidden = !gate || none;
-      g.gate.textContent = gate ? gateText(T.monthsCovered(inRange(isSupply ? S.supplyDates : S.salesDates))) : "";
-      if (isSupply) document.getElementById("trend-supply-none").hidden = !none;
-      g.grid.hidden = gate || none;
-      if (gate || none) { if (g.summary) paint(g); return; }
-      const empty = isSupply ? "No POs in the picked dates. Try All dates." : "No sales in the picked dates.";
-      // While the new numbers load, the old picture stays, faded (no jump, no flash).
-      g.charts.forEach((c) => { views[c.id] = Object.assign(viewOf(c, ctx), { status: "loading", stale: !!views[c.id] && !!views[c.id].series }); });
-      paint(g);
-      g.charts.forEach((c) => {
-        const run = (p) => p.then((r) => {
-          if (ctl.signal.aborted) return;
-          drawChart(c, ctx, r, empty);
-          paint(g);
-        }, (err) => {
-          if (ctl.signal.aborted || err.name === "AbortError") return;
-          chartFailed(c, ctx, err, () => { views[c.id] = Object.assign({}, views[c.id], { status: "loading" }); paint(g); run(API.post("/trends/" + c.call, body, ctl.signal)); });
-          paint(g);
-        });
-        jobs.push(run(ask(c.call)));
-      });
+    const days = c.dayCount(state.from, state.to);
+    const prev = c.previousRange(state.from, state.to);
+    const compare = state.compare && c.hasPrevious(S.salesDates, prev.from);
+    const inside = (list, a, b) => list.filter((d) => d >= a && d <= b);
+    const gated = (dates) => state.grain === "month" && T.monthsCovered(inside(dates, state.from, state.to)) < T.MIN_MONTHS;
+    const supplyPicked = f.platforms.filter((p) => S.supplyPlatforms.indexOf(p) >= 0);
+    const nextCtx = { f: f, days: days, prev: prev, compare: compare, offOn: state.compare, picked: f.platforms, supplyPicked: supplyPicked,
+      salesGate: gated(S.salesDates), supplyGate: gated(S.supplyDates), grain: state.grain };
+
+    const base = window.HUFT_REQUEST(f);
+    const now = Object.assign({}, base, { from: state.from, to: state.to });
+    const before = Object.assign({}, base, { from: prev.from, to: prev.to });
+    const nowG = Object.assign({}, now, { grain: state.grain }), beforeG = Object.assign({}, before, { grain: state.grain });
+    api.lastBody = nowG;
+    const jobs = [], next = {};
+    const ask = (key, path, body) => jobs.push(want(key, path, body, sig, next));
+    // What shows stays as it is, faded, until every answer for this draw is in.
+    Object.keys(res).forEach((k) => { res[k] = { status: "loading", value: res[k].value, stale: !!res[k].value }; });
+    if (!ctx) ctx = nextCtx;
+    ask("cards", "/home/cards/sales", now);
+    if (compare) ask("cards:prev", "/home/cards/sales", before);
+    SALES_NOW.forEach((m) => ask("now:" + m, "/trends/sales/" + m, nowG));
+    if (compare) SALES_PREV.forEach((m) => ask("prev:" + m, "/trends/sales/" + m, beforeG));
+    // The 7-day average needs the 6 days before the range. With Compare on they come with the previous period.
+    if (state.grain === "day" && !compare) ask("lead", "/trends/sales/net_sales", Object.assign({}, base, { from: c.addDays(state.from, -(AVG_DAYS - 1)), to: c.addDays(state.from, -1), grain: "day" }));
+    AVAIL.forEach((m) => ask("avail:" + m, "/trends/availability/" + m, nowG));
+    if (compare) ask("prev:avail:weighted_osa_pct", "/trends/availability/weighted_osa_pct", beforeG);
+    if (supplyPicked.length) SUPPLY.forEach((m) => ask("supply:" + m, "/trends/supply/" + m, nowG));
+    ask("city:now", "/home/city-table", now);
+    if (compare) ask("city:prev", "/home/city-table", before);
+    paint();
+    await Promise.allSettled(jobs);
+    if (sig.aborted) return;
+    Object.keys(res).forEach((k) => { delete res[k]; });
+    Object.assign(res, next);
+    ctx = nextCtx;
+    if (state.supplyPick !== "both" && ctx.supplyPicked.indexOf(state.supplyPick) < 0) state.supplyPick = "both";
+    paint();
+  }
+
+  // ---------- building what each section shows ----------
+  const GRAIN_WORD = { day: "day", week: "week", month: "month" };
+  const BY = { day: "day by day", week: "week by week", month: "month by month" };
+  const COL = { day: "Day", week: "Week", month: "Month" };
+  // Current periods, with the matching previous period's label for the tooltip.
+  function periodsOf(r, pr) {
+    if (!r) return [];
+    const c = C();
+    const prevPs = (pr && pr.periods) || [];
+    const byKey = new Map(prevPs.map((p) => [p.key, p.label]));
+    return r.periods.map((p, i) => ({ key: p.key, label: p.label, part: p.part,
+      prevLabel: !ctx.compare ? null : ctx.grain === "day" ? byKey.get(c.addDays(p.key, -ctx.days)) || null : (prevPs[i] && prevPs[i].label) || null }));
+  }
+  function prevValues(r, pr, values) {
+    if (!r || !pr) return null;
+    return C().alignPrevious(r.periods, pr.periods, values, ctx.grain, ctx.days);
+  }
+  const prevName = () => "Previous " + plural(ctx.days, "day");
+  const compareText = () => "vs previous " + plural(ctx.days, "day");
+  const gateText = (dates) => "Monthly needs at least " + T.MIN_MONTHS + " months of data. The picked dates cover " +
+    plural(T.monthsCovered(dates.filter((d) => d >= state.from && d <= state.to)), "month") + ". Pick Custom for a longer range, or show by week.";
+
+  function headlineProps() {
+    const n = val("cards"), p = val("cards:prev");
+    const r = res.cards;
+    if (!n) return { items: null, status: r ? r.status : "loading" };
+    return { items: C().headlines({ now: n.top, prev: ctx.compare ? p && p.top : null, platformsNow: n.per_platform, platformsPrev: p ? p.per_platform : [],
+      days: ctx.days, off: !ctx.offOn }), status: "ok" };
+  }
+
+  const TILES = [
+    { key: "gmv_mrp", label: "GMV at MRP", fmt: "money", unit: "INR, at MRP" },
+    { key: "units_sold", label: "Units sold", fmt: "whole", unit: "units" },
+    { key: "discount_pct", label: "Discount", fmt: "pct", unit: "of GMV at MRP, from totals", neutral: true },
+    { key: "weighted_osa_pct", label: "Weighted OSA", fmt: "pct", unit: "% of shelf time in stock, weighted by units" },
+  ];
+  function sparkOf(nowKey, prevKey) {
+    const r = val(nowKey), pr = val(prevKey);
+    if (!r || r.gated) return null;
+    const cur = clean(r.all);
+    return { cur: cur, prev: ctx.compare && pr ? prevValues(r, pr, clean(pr.all)) : null };
+  }
+  function kpiProps() {
+    const n = val("cards"), p = ctx.compare ? val("cards:prev") : null;
+    const stale = res.cards && res.cards.status === "loading";
+    const items = TILES.map((t) => {
+      const osa = t.key === "weighted_osa_pct";
+      const a = n ? n.top[t.key] : null, b = p ? p.top[t.key] : null;
+      return { key: t.key, label: t.label, unit: t.unit, stale: stale,
+        value: n ? UI.FMT[t.fmt](a) : res.cards && res.cards.status === "error" ? "–" : "…",
+        badge: n && p ? C().change(t, a, b) : null,
+        note: !n ? "" : !ctx.offOn ? "Compare is off" : !p ? "No earlier data to compare" : "",
+        prevText: p ? UI.FMT[t.fmt](b) : null,
+        spark: osa ? sparkOf("avail:weighted_osa_pct", "prev:avail:weighted_osa_pct") : sparkOf("now:" + t.key, "prev:" + t.key) };
     });
-    return Promise.allSettled(jobs);
+    return { items: items, compareText: compareText(), onJump: jump };
+  }
+  // A tile click goes to the chart that shows that number over time.
+  function jump(key) {
+    const to = { gmv_mrp: "tr-tree", units_sold: "tr-mix", discount_pct: "tr-discount", weighted_osa_pct: "tr-avail" }[key];
+    if (key === "gmv_mrp") state.open = "net";
+    if (key === "weighted_osa_pct") state.availMetric = "weighted_osa_pct";
+    paint();
+    const el = $(to);
+    if (el) el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
+
+  const BOXES = {
+    net: { label: "Net sales", api: "net_sales", fmt: "money", unit: "INR, after platform discount" },
+    orders: { label: "Orders", api: "cities_where_sold", fmt: "whole", unit: "selling cities, the stand-in for orders", estimate: true },
+    aov: { label: "AOV", api: "aov", fmt: "money", unit: "INR per order", estimate: true },
+    asp: { label: "ASP", api: "asp", fmt: "money", unit: "INR per unit" },
+    atq: { label: "ATQ", api: "atq", fmt: "one", unit: "units per order", estimate: true },
+  };
+  const AXIS_OF = { money: "money", whole: "whole", one: "one", pct: "pct" };
+  function treeProps() {
+    const c = C(), n = val("cards"), p = ctx.compare ? val("cards:prev") : null;
+    const word = GRAIN_WORD[ctx.grain];
+    const boxes = {};
+    Object.keys(BOXES).forEach((k) => {
+      const d = BOXES[k], a = n ? n.top[d.api] : null, b = p ? p.top[d.api] : null;
+      boxes[k] = { key: k, label: d.label, unit: d.unit, estimate: !!d.estimate, value: n ? UI.FMT[d.fmt](a) : "…",
+        badge: n && p ? c.change(d, a, b) : null, compareText: compareText(), grainWord: word,
+        note: !n ? "" : !ctx.offOn ? "Compare is off" : !p ? "No earlier data to compare" : "",
+        spark: ctx.salesGate ? null : sparkOf("now:" + d.api, "prev:" + d.api) };
+    });
+    const path = n && p ? c.treePath(n.top, p.top) : [];
+    const rise = n && p && n.top.net_sales >= p.top.net_sales;
+    const st = stOf(["cards"].concat(ctx.compare ? ["cards:prev"] : []), "No sales in the picked dates.", () => !n.top.units_sold);
+    return {
+      boxes: boxes, path: path, open: state.open, st: st,
+      onOpen: (k) => { state.open = k; paint(); },
+      sub: "Net sales = Orders × AOV, and AOV = ASP × ATQ. Click any box to see it " + BY[ctx.grain] + ".",
+      note: path.length > 1 ? "The orange path shows where most of the " + (rise ? "rise" : "fall") + " came from." : null,
+      chart: state.open ? openChart(state.open, n, p) : null,
+    };
+  }
+  function openChart(k, n, p) {
+    const c = C(), d = BOXES[k], word = GRAIN_WORD[ctx.grain];
+    const key = "now:" + d.api, r = val(key), pr = ctx.compare ? val("prev:" + d.api) : null;
+    const fmt = UI.FMT[d.fmt], axisFmt = V().AXIS[AXIS_OF[d.fmt]];
+    const need = [key].concat(ctx.compare ? ["prev:" + d.api] : []).concat(ctx.grain === "day" && k === "net" && !ctx.compare ? ["lead"] : []);
+    let st = stOf(need, "No sales in the picked dates.", () => !r.periods.length);
+    if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
+    const periods = periodsOf(r, pr);
+    const values = r ? clean(r.all) : [];
+    const pv = pr ? prevValues(r, pr, clean(pr.all)) : null;
+    const o = { key: k, title: k === "net" ? "How did net sales move " + BY[ctx.grain] + "?" : d.label + " each " + word, colName: d.label,
+      sub: d.unit.charAt(0).toUpperCase() + d.unit.slice(1) + ", each " + word, unit: d.fmt === "money" ? "₹" : d.fmt === "one" ? d.unit : d.unit.split(",")[0],
+      estimate: !!d.estimate, periods: periods, values: values, prevValues: pv, fmt: fmt, axisFmt: axisFmt, grain: ctx.grain, st: st,
+      compare: !!pv, prevName: prevName(), summary: null, note: null };
+    if (!r) return o;
+    // Net sales Daily: a thick 7-day average over the thin daily values.
+    if (k === "net" && ctx.grain === "day") {
+      const byDay = new Map();
+      const lead = ctx.compare ? pr : val("lead");
+      if (lead) lead.periods.forEach((q, i) => byDay.set(q.key, lead.all[i]));
+      r.periods.forEach((q, i) => byDay.set(q.key, r.all[i]));
+      const avg = c.movingAverageByDate(r.periods.map((q) => q.key), byDay, AVG_DAYS);
+      if (avg.some((v) => v != null)) o.avgValues = avg;
+      o.note = "High and low mark the best and worst day.";
+      o.sub = "INR, after platform discount. The thick line is the " + AVG_DAYS + "-day average";
+    }
+    // The opened chart's own reading: an average period, next to the previous period's.
+    const sums = (x) => ({ net_sales: x && val(x + "net_sales") ? clean(val(x + "net_sales").all) : [],
+      units_sold: x && val(x + "units_sold") ? clean(val(x + "units_sold").all) : [],
+      cities_where_sold: x && val(x + "cities_where_sold") ? clean(val(x + "cities_where_sold").all) : [] });
+    const avgNow = c.averagePeriod(k, sums("now:"));
+    const avgPrev = ctx.compare ? c.averagePeriod(k, sums("prev:")) : null;
+    const box = n ? n.top[d.api] : null;
+    if (k === "orders" || k === "aov" || k === "atq") {
+      o.summary = fmt(avgNow) + " " + (k === "orders" ? "selling cities" : d.unit) + " on an average " + word +
+        (avgPrev != null ? ", against " + fmt(avgPrev) + " in the " + prevName().toLowerCase() : "") + ".";
+      if (k === "orders") o.note = "The box counts each city once across all " + plural(r.periods.length, word) + ", so it is a little above an average " + word + ".";
+      else if (box && avgNow) {
+        const times = Math.round(box / avgNow);
+        if (times >= 2) o.note = "The box is about " + times + " times a single " + word + ", because it counts each city once across the whole range. Read the shape here.";
+      }
+    } else if (p) {
+      o.summary = fmt(p.top[d.api]) + (k === "asp" ? " per unit" : "") + " in the " + prevName().toLowerCase() + ".";
+    }
+    return o;
+  }
+
+  const PLAT_ORDER = ["Blinkit", "Zepto", "Instamart"];
+  function mixProps() {
+    const r = val("now:platform_mix");
+    let st = stOf(["now:platform_mix"], "No sales in the picked dates.", () => !r.periods.length);
+    if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
+    const names = ctx.picked.slice().sort((a, b) => PLAT_ORDER.indexOf(a) - PLAT_ORDER.indexOf(b));
+    const solo = names.length === 1;
+    const shares = {};
+    if (r) names.forEach((n) => { shares[n] = solo ? clean(r.all) : clean(r.by_platform[n]); });
+    return { periods: periodsOf(r, null), names: names, shares: shares, solo: solo, st: st, grain: ctx.grain, grainCol: COL[ctx.grain] };
+  }
+  function discountProps() {
+    const r = val("now:discount_pct");
+    let st = stOf(["now:discount_pct"], "No sales in the picked dates.", () => !r.periods.length);
+    if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
+    const solo = ctx.picked.length === 1;
+    return { periods: periodsOf(r, null), combined: r ? clean(r.all) : [], combinedName: solo ? ctx.picked[0] : "All picked platforms",
+      platforms: r && !solo ? ctx.picked.map((p) => ({ name: p, values: clean(r.by_platform[p]) })) : [], st: st, grain: ctx.grain, grainCol: COL[ctx.grain] };
+  }
+  function supplyProps() {
+    const keys = SUPPLY.map((m) => "supply:" + m);
+    const sp = ctx.supplyPicked;
+    const choices = sp.length > 1 ? [{ id: "both", label: "Both" }].concat(sp.map((p) => ({ id: p, label: p }))) : sp.map((p) => ({ id: p, label: p }));
+    const pick = sp.length === 1 ? sp[0] : state.supplyPick;
+    const series = (m) => { const r = val("supply:" + m); if (!r) return []; return clean(pick === "both" ? r.all : r.by_platform[pick]); };
+    const r0 = val("supply:units_ordered");
+    let st = !sp.length ? { status: "empty", emptyText: "Pick Zepto or Instamart to see supply." }
+      : stOf(keys, "No POs in the picked dates. Try 30D or Custom.", () => !r0.periods.length);
+    if (sp.length && ctx.supplyGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.supplyDates) };
+    const who = pick === "both" ? sp.join(" and ") : pick;
+    return { periods: periodsOf(r0, null), choices: choices, pick: pick, onPick: (id) => { state.supplyPick = id; paint(); },
+      ordered: series("units_ordered"), received: series("units_received"), lost: series("units_lost"), fill: series("grn_fill_rate_pct"),
+      lowFill: RULES.lowFillRatePct, st: st, grain: ctx.grain,
+      sub: "Units, by PO date" + (who ? ", " + who : ""),
+      foot: ctx.picked.indexOf("Blinkit") >= 0 ? "Blinkit supply flow is coming in the next update." : null };
+  }
+  const AVAIL_DEF = {
+    weighted_osa_pct: { label: "OSA", name: "Weighted OSA", sub: "Weighted OSA, % of shelf time in stock, weighted by units sold",
+      low: { below: RULES.lowOsaPct, label: "Below " + RULES.lowOsaPct + "%, Home's low stock line" }, darker: "Darker is better stocked" },
+    out_of_stock_pct: { label: "OOS", name: "Out-of-stock rate", sub: "Out-of-stock rate, 100% minus weighted OSA. Lower is better",
+      low: { above: 100 - RULES.lowOsaPct, label: "Above " + (100 - RULES.lowOsaPct) + "%" }, darker: "Darker is more out of stock" },
+    ds_listing_pct: { label: "Listing", name: "Dark store listing", sub: "Average share of dark stores listing HUFT, %",
+      low: { below: RULES.lowListingPct, label: "Below " + RULES.lowListingPct + "%, Home's low listing line" }, darker: "Darker is listed in more stores" },
+  };
+  function availProps() {
+    const m = state.availMetric, d = AVAIL_DEF[m], r = val("avail:" + m);
+    let st = stOf(["avail:" + m], "No availability data in the picked dates.", () => !r.periods.length);
+    if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
+    const rows = r ? ctx.picked.slice().sort((a, b) => PLAT_ORDER.indexOf(a) - PLAT_ORDER.indexOf(b)).map((p) => ({ name: p, values: clean(r.by_platform[p]) })) : [];
+    return { periods: periodsOf(r, null), rows: rows, metric: m, metricName: d.name, sub: d.sub + (r && r.estimate && m === "ds_listing_pct" ? ". Estimate: with single variants picked, listing covers only the cities where they sold" : ""),
+      metrics: Object.keys(AVAIL_DEF).map((k) => ({ id: k, label: AVAIL_DEF[k].label })), onMetric: (id) => { state.availMetric = id; paint(); },
+      low: d.low, darker: d.darker, st: st, grain: ctx.grain, grainCol: COL[ctx.grain] };
+  }
+  function moversProps() {
+    const pn = prevName();
+    let st;
+    if (!ctx.offOn) st = { status: "empty", emptyText: "Turn Compare on to see which cities moved." };
+    else if (!ctx.compare) st = { status: "empty", emptyText: "The data doesn't reach back far enough to compare cities." };
+    else st = stOf(["city:now", "city:prev"], "No city sold in either period.", () => !val("city:now").rows.length && !val("city:prev").rows.length);
+    const m = st.status === "ok" || (st.status === "loading" && st.stale)
+      ? C().rankMovers(val("city:now").rows, val("city:prev").rows, { min: MOVER_MIN_NET_SALES, n: MOVERS_EACH }) : { risers: [], fallers: [] };
+    return { risers: m.risers, fallers: m.fallers, st: st, prevName: pn, onCity: (city) => window.HUFT_SET_CITY && window.HUFT_SET_CITY(city),
+      foot: "Cities under " + C().shortNum(MOVER_MIN_NET_SALES, true) + " net sales in both periods are left out. Click a city to set the City filter." };
+  }
+
+  // ---------- painting: at most once a frame ----------
+  let frame = 0;
+  function paint() {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; paintNow(); });
+  }
+  function paintNow() {
+    if (!V() || !ctx || nothing) return;
+    const v = V();
+    const run = (name, fn) => { try { fn(); } catch (err) { console.error("Trends " + name + " failed to draw", err); } };
+    run("headlines", () => v.headlines(EL.headlines, headlineProps()));
+    run("tiles", () => v.kpis(EL.kpis, kpiProps()));
+    run("tree", () => v.tree(EL.tree, treeProps()));
+    run("mix", () => v.mix(EL.mix, mixProps()));
+    run("discount", () => v.discount(EL.discount, discountProps()));
+    run("supply", () => v.supply(EL.supply, supplyProps()));
+    run("availability", () => v.heat(EL.avail, availProps()));
+    run("movers", () => v.movers(EL.movers, moversProps()));
+    api.paints++;
   }
 
   // Draw only while the page shows: the charts draw at their real width.
@@ -374,7 +449,11 @@
     dirty = true;
     if (!ready || page.hidden) return;
     dirty = false;
-    draw().then(() => { api.draws++; });
+    const t0 = performance.now();
+    draw().then(() => {
+      api.draws++;
+      api.lastDrawMs = Math.round(performance.now() - t0);
+    });
   }
 
   // ---------- the shared filter card ----------
@@ -387,26 +466,21 @@
     placeCard(on);
     if (on && dirty) refresh();
   });
-  // Resizing needs nothing here: every chart follows its card's width (ResponsiveContainer).
 
   // ---------- start: once Home has loaded the data ----------
   function init() {
     if (ready) return;
-    const p = presets().find((x) => x.id === state.preset);
-    state.from = p.from;
-    state.to = p.to;
     ready = true;
-    document.getElementById("trend-loading").hidden = true;
+    $("trend-loading").hidden = true;
     refresh();
     // Home has drawn: fetch the chart code while the browser is idle, so opening Trends doesn't wait for it.
     const idle = window.requestIdleCallback || ((fn) => setTimeout(fn, 1500));
     idle(() => loadView().catch(() => { vendor = null; }), { timeout: 4000 });
   }
   document.addEventListener("huft:data", init);
-  // draws: how many draws have finished (test pages wait on it). lastBody: the body of the last chart calls.
-  // pick(key): what clicking a summary card does.
-  const api = { refresh: refresh, state: state, views: views, draws: 0, lastBody: null, pick: pick,
-    summary: () => summary };
+  // draws: finished draws (test pages wait on it). paints: section repaints. lastBody: the last chart call body.
+  const api = { refresh: refresh, state: state, res: res, draws: 0, paints: 0, lastDrawMs: null, lastBody: null, RULES: RULES,
+    MOVER_MIN_NET_SALES: MOVER_MIN_NET_SALES, open: (k) => { state.open = k; paint(); } };
   window.HUFT_TRENDS = api;
-  if (window.HUFT_STATE) init();   // single-file copy: the data was already there
+  if (window.HUFT_STATE) init();
 })();

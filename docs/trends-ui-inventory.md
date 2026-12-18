@@ -1,86 +1,95 @@
 # Trends page: element inventory and review plan
 
-Date: 18 Dec 2026. Status: plan, waiting for Nikhil's go. Ids are the `id` or `data-el` each element will carry, so tests, the bench page and bug reports can name it.
+Date: 18 Dec 2026. Status: built on the `trends-redesign` branch from the approved v4 samples.
+Ids are the `data-el` (or `id`) each element carries in the page, so tests, the bench page and bug reports can name it.
 
 ## 1. Elements
 
-### Page frame
+### Page frame and controls
 
 | Id | Element | Notes |
 |---|---|---|
-| `tr-page` | The Trends page | Container query root |
-| `tr-theme` | Theme switch: Light, Dark, System | Saved in `localStorage` `huft-theme` inside try and catch. Shared with Home |
-| `tr-filters` | Home's filter card moved onto Trends | As today |
+| `tr-bar` | The control bar under Home's filter card | Home's filter card moves onto Trends and back, as before |
+| `tr-presets` | 7D, 14D, 30D, Custom (`tr-preset-7d`, `tr-preset-14d`, `tr-preset-30d`, `tr-preset-custom`) | 14D by default |
+| `tr-custom` | From and to date boxes (`tr-from`, `tr-to`) | Show only for Custom. Backwards dates are swapped |
+| `tr-grain` | Show by Daily, Weekly, Monthly | Monthly needs 3 months of data, else each chart says so |
+| `tr-compare` | Compare with previous period, or Off (`tr-compare-on`) | Off hides every ghost, change and the movers |
+| `tr-range` | "4 to 17 Dec 2026, against 20 Nov to 3 Dec" | Says so when the data doesn't reach back far enough |
 
-### Section 0, controls
-
-| Id | Element | Notes |
-|---|---|---|
-| `tr-grain` | Daily, Weekly, Monthly | Monthly gate message when under 3 months |
-| `tr-periods` | Last 7, Last 14, Last 30 days, Custom | Default Last 14 |
-| `tr-custom` | Custom date picker | Opens from Custom, uses `calendar.js` |
-| `tr-compare` | Compare with previous period switch | On by default. Off hides every ghost and change |
-| `tr-range` | Date label ("4 to 17 Dec 2026, vs 21 Nov to 3 Dec") | |
-| `tr-no-prev` | "No earlier data to compare with" | Shows when the previous period starts before the data |
-
-### Section 1, summary
+### Top line (`tr-top`)
 
 | Id | Element | Notes |
 |---|---|---|
-| `tr-headlines` | Three headline sentences | From `trends-rules.js` (new, pure, tested) |
-| `tr-kpis` | KPI strip | |
-| `tr-kpi-gmv_mrp` | GMV at MRP tile | |
-| `tr-kpi-units_sold` | Units sold tile | |
-| `tr-kpi-discount_pct` | Discount % tile | Change in points, neutral colour |
-| `tr-kpi-weighted_osa_pct` | Weighted OSA tile | Change in points |
-| `tr-kpi-*-spark` | Sparkline in each tile | 2px line plus ghost |
+| `tr-headlines` | Three headline cards (`tr-headline-0` to `-2`) | Home's `.insights` markup and rules |
+| `tr-kpis` | Four KPI tiles | GMV at MRP, Units sold, Discount (neutral, change in points), Weighted OSA (change in points) |
+| `tr-kpi-<key>` | One tile, a button | Value plus spark (line and dashed ghost). A click scrolls to its chart |
 
-### Sections 2 to 8, charts
+### Net sales tree (`tr-tree-band`)
 
-| Id | Element | Parts |
+| Id | Element | Notes |
 |---|---|---|
-| `tr-hero` | Net sales by day, shown as `tr-tree-open` when the Net sales box is open (open by default) | `-title`, `-plot`, `-avg`, `-daily`, `-ghost`, `-high`, `-low`, `-tooltip`, `-table` |
-| `tr-tree` | What drove net sales (tree as boxes) | `-box-<metric>` (button, `aria-pressed`), `-link-<parent>-<metric>`, `-sentence`, `-open` (the opened chart: `-open-title`, `-open-summary`, `-open-plot`, `-open-ghost`, `-open-labels`, `-open-close`, `-open-table`) |
-| `tr-mix` | Platform mix | `-plot`, `-band-<platform>`, `-label-<platform>`, `-single` (one platform picked) |
-| `tr-discount` | Discount | `-plot`, `-combined`, `-line-<platform>`, `-band`, `-above` markers, `-note` |
-| `tr-avail` | Availability heatmap | `-switch` (OSA, OOS, Listing), `-rows` (Platforms, Cities), `-grid`, `-cell`, `-legend`, `-sr-table` |
-| `tr-supply` | Supply | `-switch` (platform), `-plot`, `-ordered`, `-received`, `-gap`, `-fill`, `-blinkit-note` |
-| `tr-movers` | City movers | `-risers`, `-fallers`, `-row-<city>`, `-switch` (Cities, Products, if approved) |
+| `tr-tree` | The tree card | `-title`, `-sub`, `-sentence` (the note on the orange path), `-skeleton`, `-empty`, `-error` |
+| `tr-tree-box-<k>` | Box for net, orders, aov, asp, atq | Button with `aria-pressed`. Estimate tag on Orders, AOV and ATQ |
+| `tr-tree-link-<parent>-<k>` | Elbow connectors (760 px and wider) | The path with most of the change is orange (`hot`). Below 760 px they become `tr-eq` lines |
+| `tr-tree-open` | The chart for the open box, under the tree | Card `tr-open-<k>`, `tr-tree-open-close`, `tr-tree-open-summary`. Net is open by default with the 7 day average, daily line, ghost, best and worst day |
+
+### Platform mix, discount and supply (`tr-mds`)
+
+| Id | Element | Notes |
+|---|---|---|
+| `tr-mix` | 100% stacked area of units sold by platform | End labels. One platform picked: its share of all platforms |
+| `tr-discount` | Discount line for all picked platforms plus one per platform | Usual range band (p25 to p75) and markers above it. No band under 7 periods |
+| `tr-supply` | Units ordered against units received, gap shaded | `tr-supply-switch` (Both, Zepto, Instamart), fill rate chart `tr-supply-fill` with the 85% line. Blinkit note in `tr-supply-foot` |
+
+### Availability (`tr-avail-band`)
+
+| Id | Element | Notes |
+|---|---|---|
+| `tr-avail` | Heatmap, platforms by period | `tr-avail-switch` (OSA, OOS, Listing), `tr-avail-grid`, `tr-avail-cell` (`data-low="1"` past the line: OSA under 80, OOS over 20, Listing under 50), `tr-avail-legend`, `tr-avail-sr-table` for screen readers |
+
+### Cities that moved (`tr-movers-band`)
+
+| Id | Element | Notes |
+|---|---|---|
+| `tr-movers` | Dumbbells, top 8 risers and top 8 fallers by change in net sales | `tr-movers-risers`, `tr-movers-fallers`, rows `tr-movers-row` (`data-city`). Cities under ₹2 L in both periods left out. A click or Enter sets the City filter |
 
 ### Shared parts on every chart card
 
 | Id suffix | Element |
 |---|---|
-| `-tools` | Table and Copy data buttons |
-| `-legend` | Legend, each item toggles its series |
-| `-skeleton` | Loading shape |
+| `-title`, `-sub`, `-foot` | Title (a question), unit line, footnote |
+| `-tools` | `-table-toggle` (Table) and `-copy` (Copy data, tab separated) |
+| `-legend` | Legend, each item hides or shows its line |
+| `-plot` | The chart |
+| `-table` | The table view, the same numbers as the chart |
+| `-skeleton` | Loading shape (first load) |
 | `-empty` | Empty message with what to try |
 | `-error` | Error message with Retry |
-| `-foot` | Footnote (estimate notes, Blinkit supply note) |
-| `tr-cross` | The shared hover day across all time charts |
+
+While new numbers load, the old ones stay on screen, faded, and all sections switch to the new numbers together.
 
 ## 2. Eight point checklist (every element)
 
-1. **Numbers right.** Matches Home for the same dates and filters, discount from totals, tree holds, units shown.
+1. **Numbers right.** Matches Home for the same dates and filters, discount from totals, units shown.
 2. **Five second read.** The title and subtitle answer the question without hovering.
 3. **States.** Loading, empty, error, one platform, nothing picked, short range, monthly gate.
-4. **Sizes.** 320, 390, 768, 1024, 1366, 1440, 1920, 2560 px and 200% zoom. No sideways page scroll, no cut text.
-5. **Themes.** Light and dark both read, contrast as in DESIGN.md, nothing hard coded.
-6. **Keyboard and screen reader.** Tab reaches it, focus ring shows, a table or label gives the same facts.
-7. **Projector.** Text 12px or more, lines 2px or more, readable from the back of a room.
-8. **Speed and motion.** Home does not get slower, Trends draws in under a second after data arrives, reduced motion respected.
+4. **Sizes.** 320, 768, 1280 and 2560 px. No sideways page scroll, no cut text.
+5. **Keyboard and screen reader.** Tab reaches it, focus ring shows, a table or label gives the same facts.
+6. **Projector.** Text 12px or more, lines 2px or more.
+7. **Speed and motion.** Home does not get slower, a filter change redraws in under 200 ms on 30 days, reduced motion respected.
+8. **No bars, no donut.** Dumbbells only, for the movers.
 
 ## 3. Review layer
 
 | Part | What | Runs where |
 |---|---|---|
-| `site/trends-bench.html` | Every component alone with sample data cases (normal, one day, one platform, nulls, huge numbers, long city names, 90 days) and a width slider from 320 to 2560 | His browser. Uses only made-up sample data, never client data |
-| `tests/ui/test_trends_*.py` | Playwright for Python: the checklist above as tests, screenshots per size and theme into `docs/review/after-*.png` | His PC |
-| `site/vendor/axe.min.js` | axe-core (free, MPL licence) for the accessibility check, loaded only by tests | His PC |
-| `site/ui-check.js` | Extended with Trends checks: sideways overflow, cut text, text under 12px, lines under 2px | His PC |
-| `tests/test_trends_rules.py` and `site/trends-tests.html` | Rule engine, tree, ghost alignment, band maths, movers ranking | Cloud and his PC |
-| One command | `python -m pytest tests tests/ui` | His PC runs all. Cloud runs the non-browser part |
-| `docs/trends-review.md` | Bug log: element id, size, theme, what is wrong, fix, the test that guards it | Both |
-| Review agent | An independent reviewer that checks the page against this list at the end | Only on his yes |
+| `site/trends-bench.html` | Every part alone with made-up sample numbers, a width slider from 320 to 2560 px, a days switch and a state switch (drawn, loading, faded, empty, error) | Any browser |
+| `site/trends-tests.html` | The data-free checks (core and calc) run at once. A button checks the real Trends page against Home's numbers in its own window | His browser, signed in |
+| `tests/test_trends_calc.py` | The calc checks in Node | Cloud and his PC |
+| `tests/test_trends_page_static.py` | Rules match Home, ids exist once, no bars, no CDN, test pages run under the API's CSP | Cloud and his PC |
+| `tests/ui/test_trends_page.py` | Playwright checks named by element id, screenshots into `tests/ui/screens/` (kept out of Git) | His PC |
+| `tests/ui/vendor/axe-4.10.2.min.js` | axe-core (free, MPL licence), loaded only by the accessibility check | His PC |
+| One command | `python scripts/check_trends.py` prints a pass or fail table by element id | His PC runs all. Cloud runs it with `--no-browser` |
+| `docs/trends-review.md` | Bug log: element id, size, what was wrong, fix, the test that guards it | Both |
 
 Every fix gets a test that fails before the fix and passes after it.

@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 DIST = ROOT / "dist"
-SCRIPTS = ["metrics.js", "insights.js", "calendar.js", "category-icons.js", "app.js", "trends-core.js", "trends-chart.js", "trends.js",
+SCRIPTS = ["metrics.js", "insights.js", "calendar.js", "category-icons.js", "app.js", "trends-core.js", "trends-calc.js", "trends.js",
            "nav.js", "settings.js"]
 IMAGES = {"img/huft.svg": "image/svg+xml", "img/blinkit.png": "image/png",
           "img/zepto.png": "image/png", "img/instamart.png": "image/png"}

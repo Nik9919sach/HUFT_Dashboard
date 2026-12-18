@@ -47,6 +47,26 @@
       return sum / w;
     });
   }
+  // The trailing w-day average for each day key, by calendar day: byDay maps a date to its value
+  // (the days before the range included). A day missing from the window gives no average.
+  function movingAverageByDate(keys, byDay, w) {
+    return keys.map((k) => {
+      let sum = 0;
+      for (let i = 0; i < w; i++) { const v = byDay.get(addDays(k, -i)); if (!finite(v)) return null; sum += v; }
+      return sum / w;
+    });
+  }
+  // "4 to 17 Dec 2026", "20 Nov to 3 Dec 2026". omitYear: leave out that year when both ends are in it.
+  const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dayLabel = (iso) => +iso.slice(8, 10) + " " + MON[+iso.slice(5, 7) - 1];
+  function rangeText(from, to, omitYear) {
+    const yf = from.slice(0, 4), yt = to.slice(0, 4);
+    const tail = (y) => (omitYear != null && String(omitYear) === y ? "" : " " + y);
+    if (from === to) return dayLabel(from) + tail(yt);
+    if (yf !== yt) return dayLabel(from) + " " + yf + " to " + dayLabel(to) + " " + yt;
+    if (from.slice(5, 7) === to.slice(5, 7)) return +from.slice(8, 10) + " to " + dayLabel(to) + tail(yt);
+    return dayLabel(from) + " to " + dayLabel(to) + tail(yt);
+  }
   // The previous period's value under each current period. Daily: by date, offset days back,
   // so a missing day stays empty. Weekly and monthly: by position.
   function alignPrevious(curPeriods, prevPeriods, prevValues, grain, offsetDays) {
@@ -90,6 +110,23 @@
 
   // ---------- heatmap ----------
   // One scale for all shown cells, rounded out to fives. bin(v): 0 (lightest) to steps-1, -1 for no value.
+  // Heatmap cell text. Wide cells show one decimal. Narrow cells show a whole number, but a value on the
+  // wrong side of the low line never rounds onto the line (79.6 under an 80% line reads 79, not 80).
+  function cellLabel(v, low, wide) {
+    if (v == null || !isFinite(v)) return "";
+    if (wide) return (Math.round(v * 10) / 10).toFixed(1);
+    let r = Math.round(v);
+    if (low && low.below != null && v < low.below && r >= low.below) r = Math.floor(v);
+    if (low && low.above != null && v > low.above && r <= low.above) r = Math.ceil(v);
+    return String(r);
+  }
+
+  // Width of one heatmap cell: as wide as the space allows, never wider than the card. Below 4 px the grid scrolls.
+  function heatCellWidth(inner, labelW, n) {
+    if (!n) return 0;
+    return Math.max(4, Math.floor((inner - labelW) / n));
+  }
+
   function heatScale(values, steps) {
     const xs = values.filter(finite);
     const k = steps || 7;
@@ -283,8 +320,8 @@
   global.HUFTTrendCalc = {
     DAY_MS: DAY_MS, LOW_DAYS_FOR_BAND: LOW_DAYS_FOR_BAND,
     addDays: addDays, dayCount: dayCount, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
-    movingAverage: movingAverage, alignPrevious: alignPrevious, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
-    rankMovers: rankMovers, heatScale: heatScale, change: change, treePath: treePath, averagePeriod: averagePeriod,
+    movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
+    rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, change: change, treePath: treePath, averagePeriod: averagePeriod,
     headlines: headlines, sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
     shortNum: shortNum, tableOf: tableOf, tsv: tsv, stackShares: stackShares,
   };

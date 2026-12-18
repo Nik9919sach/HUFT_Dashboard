@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-15b">
+  <link rel="stylesheet" href="styles.css?v=2026-12-18a">
 </head>
 <body>
   <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
@@ -423,70 +423,69 @@
     <main class="trends-main">
       <!-- Home's filter card moves here while Trends is open (its date field is hidden here). -->
       <div id="trend-filter-slot"></div>
-      <section class="trend-bar" aria-label="Dates and periods on Trends">
+      <section class="trend-bar" aria-label="Dates on Trends" data-el="tr-bar">
         <div class="field">
           <span class="field-label">Period</span>
-          <div class="chips" id="trend-presets" role="group" aria-label="Period on Trends"></div>
+          <div class="chips" id="tr-presets" role="group" aria-label="Period on Trends" data-el="tr-presets"></div>
+        </div>
+        <div class="field tr-custom" id="tr-custom" data-el="tr-custom" hidden>
+          <span class="field-label">From and to</span>
+          <div class="tr-dates">
+            <input type="date" id="tr-from" aria-label="From date" data-el="tr-from">
+            <span aria-hidden="true">to</span>
+            <input type="date" id="tr-to" aria-label="To date" data-el="tr-to">
+          </div>
         </div>
         <div class="field">
           <span class="field-label">Show by</span>
-          <div class="chips" id="trend-grain" role="group" aria-label="Show by">
+          <div class="chips" id="tr-grain" role="group" aria-label="Show by" data-el="tr-grain">
             <button type="button" class="chip" data-grain="day">Daily</button>
             <button type="button" class="chip" data-grain="week">Weekly</button>
             <button type="button" class="chip" data-grain="month">Monthly</button>
           </div>
         </div>
-        <p class="trend-range" id="trend-range"></p>
+        <div class="field">
+          <span class="field-label">Compare</span>
+          <div class="chips" id="tr-compare" role="group" aria-label="Compare with" data-el="tr-compare">
+            <button type="button" class="chip" data-compare="on" id="tr-compare-on">Previous 14 days</button>
+            <button type="button" class="chip" data-compare="off">Off</button>
+          </div>
+        </div>
+        <p class="trend-range" id="tr-range" data-el="tr-range" aria-live="polite"></p>
       </section>
       <p class="empty" id="trend-loading">Loading all dates…</p>
       <p class="empty" id="trend-empty" hidden>Pick at least one platform, one location and one product to see numbers.</p>
 
-      <section class="band" id="trend-summary" aria-labelledby="trend-summary-title">
-        <div class="band-head"><h2 id="trend-summary-title">Top line</h2><span class="trend-hint">Click a card to see it by period</span></div>
-        <div class="kpi-strip" id="trend-kpis"></div>
-        <div id="trend-drill"></div>
-        <p class="trend-gate" hidden></p>
-        <div class="trend-main" id="trend-main">
-          <div class="trend-main-chart" id="trend-main-chart"></div>
-          <div class="trend-main-ring" id="trend-main-ring"></div>
+      <section class="band tr-section" id="tr-top" aria-labelledby="tr-top-title" data-el="tr-top">
+        <div class="band-head"><h2 id="tr-top-title">Top line</h2></div>
+        <div id="tr-headlines"></div>
+        <div id="tr-kpis" class="tr-kpis"></div>
+        <p class="footnote">Card numbers are what Home shows for the same dates and filters. Net sales, orders and AOV are in the tree below.</p>
+      </section>
+
+      <section class="band tr-section" id="tr-tree-band" aria-labelledby="tr-tree-band-title" data-el="tr-tree-band">
+        <div class="band-head"><h2 id="tr-tree-band-title">Net sales tree</h2></div>
+        <div id="tr-tree"></div>
+      </section>
+
+      <section class="band tr-section" id="tr-mds" aria-labelledby="tr-mds-title" data-el="tr-mds">
+        <div class="band-head"><h2 id="tr-mds-title">Platform mix, discount and supply</h2></div>
+        <div class="tr-two">
+          <div id="tr-mix-slot"></div>
+          <div id="tr-discount-slot"></div>
         </div>
-        <p class="footnote">Card numbers are what Home shows for the same dates and filters. Each bar is what Home shows with that day, week or month as its date range. The 7-day average is worked out on the page from the daily bars. Hover a chart to see that period on every chart; Table shows the exact numbers. Estimates: the data has no order counts.</p>
+        <div id="tr-supply-slot"></div>
+        <p class="footnote">Discount is 1 minus net sales over GMV at MRP, from totals. Supply is by PO date, and the gap includes POs still open.</p>
       </section>
 
-      <section class="band" id="trend-tree" aria-labelledby="trend-tree-title">
-        <div class="band-head"><h2 id="trend-tree-title">Net sales tree</h2></div>
-        <p class="trend-gate" hidden></p>
-        <div class="trend-grid trend-tree-grid"></div>
-        <p class="footnote">Net sales = AOV x Orders. AOV = ASP x ATQ. Orders are counted as selling cities: there are no order counts in the data.</p>
+      <section class="band tr-section" id="tr-avail-band" aria-labelledby="tr-avail-band-title" data-el="tr-avail-band">
+        <div class="band-head"><h2 id="tr-avail-band-title">Availability by platform</h2></div>
+        <div id="tr-avail-slot"></div>
       </section>
 
-      <section class="band" id="trend-discount" aria-labelledby="trend-discount-title">
-        <div class="band-head"><h2 id="trend-discount-title">Discount</h2></div>
-        <p class="trend-gate" hidden></p>
-        <div class="trend-grid trend-grid-1"></div>
-        <p class="footnote">1 minus net sales over GMV at MRP, worked out from totals for each period, never by averaging days or platforms.</p>
-      </section>
-
-      <section class="band" id="trend-avail" aria-labelledby="trend-avail-title">
-        <div class="band-head"><h2 id="trend-avail-title">Availability by platform</h2></div>
-        <p class="trend-gate" hidden></p>
-        <div class="trend-grid trend-grid-2"></div>
-        <p class="footnote">Out-of-stock rate is 100% minus weighted OSA, as on Home.</p>
-      </section>
-
-      <section class="band" id="trend-supply" aria-labelledby="trend-supply-title">
-        <div class="band-head"><h2 id="trend-supply-title">Supply (Zepto and Instamart)</h2></div>
-        <div class="coming" id="trend-blinkit" hidden>
-          <img class="coming-logo" src="img/blinkit.png" alt="">
-          <div>
-            <p class="coming-title">Blinkit supply flow is coming in the next update</p>
-            <p class="coming-text">Blinkit sales and availability are ready above. The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file, which is being built now. Zepto and Instamart supply are shown here.</p>
-          </div>
-        </div>
-        <p class="trend-gate" hidden></p>
-        <p class="chart-empty" id="trend-supply-none" hidden>Pick Zepto or Instamart to see supply.</p>
-        <div class="trend-grid trend-grid-2"></div>
-        <p class="footnote">By PO date. Fill rate and units lost count closed POs only, so recent periods can look low.</p>
+      <section class="band tr-section" id="tr-movers-band" aria-labelledby="tr-movers-band-title" data-el="tr-movers-band">
+        <div class="band-head"><h2 id="tr-movers-band-title">Cities that moved</h2></div>
+        <div id="tr-movers-slot"></div>
       </section>
     </main>
   </section>
@@ -607,7 +606,7 @@
   <script src="category-icons.js?v=2026-12-14a"></script>
   <script src="app.js?v=2026-12-14a"></script>
   <script src="trends-core.js?v=2026-12-14a"></script>
-  <script src="trends.js?v=2026-12-15b"></script>
+  <script src="trends.js?v=2026-12-18a"></script>
   <script src="nav.js?v=2026-12-14a"></script>
   <script src="settings.js?v=2026-12-14a"></script>
 </body>

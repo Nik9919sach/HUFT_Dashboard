@@ -685,37 +685,56 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .set-more{margin-top:8px}
 @media (max-width:760px){.set-banner{flex-direction:column;align-items:flex-start}.set-steps{grid-template-columns:1fr}}
 
-/* ---------- Trends page (site/trends.js) ---------- */
+/* ---------- Trends page (site/trends.js, trends-view.js) ---------- */
+/* Muted chart colours, read by trends-view.js. The page keeps the dashboard's own look. */
+:root { --chart-main: #d8692e; --chart-main-soft: #f0bf9f; --chart-ghost: #9a958e; --chart-good: #3d8a6a; --chart-bad: #b5534a;
+  --chart-loss: rgba(181, 83, 74, 0.13); --chart-band: rgba(216, 105, 46, 0.10); --chart-grid: #ebe9e5; --chart-line2: #d6d3cd; }
 #page-trends .field-date, #page-trends .filter-summary { display: none; }
+.tr-section[hidden], .tr-custom[hidden] { display: none; }
 .trend-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; margin-top: 14px; background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; }
 .trend-bar .chips { flex-wrap: wrap; }
 .trend-range { font-size: 12px; color: var(--text-2); margin-left: auto; padding-bottom: 8px; }
-.trend-grid { display: grid; gap: 16px; }
-.trend-grid[hidden], .trend-gate[hidden], .trends-main .chart-empty[hidden] { display: none; }
-/* At most two charts a row, so a Daily chart keeps room for its 30 days. An odd last card spans the row. */
-.trend-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.trend-grid-2 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-.trend-grid-1 { grid-template-columns: minmax(0, 1fr); }
-.trend-tree-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "net net" "aov ord" "asp atq"; }
+.tr-dates { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2); }
+.tr-dates input { font: inherit; font-size: 13px; color: var(--ink); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 8px; background: var(--white); }
+.tr-dates input:focus { border-color: var(--orange); outline: none; box-shadow: 0 0 0 3px var(--orange-tint); }
+#tr-headlines { margin-bottom: 14px; }
+.tr-skel-insight { min-height: 78px; }
+.tr-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+/* chart cards */
 .trend-card { padding: 16px 18px 12px; min-width: 0; transition: opacity 0.2s ease; }
 .trend-card.w-stale { opacity: 0.55; }
 .trend-card figcaption { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
 .tc-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tc-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 .trend-card .chart-title { display: flex; align-items: center; gap: 8px; }
 .tv-toggle { font: inherit; font-size: 12px; color: var(--text-2); background: var(--white); border: 1px solid var(--line-strong); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
 .tv-toggle:hover { border-color: var(--ink); color: var(--ink); }
 .tv-toggle[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--white); }
-.t-wait { display: flex; align-items: center; justify-content: center; color: var(--text-3); font-size: 12px; background: linear-gradient(var(--page-bg), var(--page-bg)) center / 100% 1px no-repeat; }
-.t-wait span { background: var(--white); padding: 0 10px; }
-.trend-card .chart-empty { display: flex; align-items: center; justify-content: center; margin: 0; }
-/* legend: click a platform to hide or show its line */
+.tr-x { font: inherit; font-size: 12px; color: var(--text-2); background: none; border: 1px solid var(--line-strong); border-radius: 999px; padding: 3px 12px; cursor: pointer; }
+.tr-x:hover { border-color: var(--ink); color: var(--ink); }
+.tr-seg { display: inline-flex; gap: 6px; margin: 2px 0 10px; flex-wrap: wrap; }
+.trend-card .chart-empty, .tr-state { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; text-align: center; color: var(--text-2); }
+.tr-foot { margin-top: 8px; }
+.tr-subcap { font-size: 12px; color: var(--text-2); margin: 12px 0 2px; font-weight: 500; }
+.tr-sum { font-size: 13px; color: var(--ink); margin: 0 0 8px; }
+.tr-plot { position: relative; }
+.tr-plot svg { overflow: visible; }
+/* loading: a calm block, no spinner */
+.tr-skel { border-radius: 8px; background: linear-gradient(90deg, var(--page-bg) 0%, #efede9 50%, var(--page-bg) 100%); background-size: 200% 100%; animation: tr-shimmer 1.4s ease-in-out infinite; }
+@keyframes tr-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+/* legend: click a line's name to hide or show it */
 .tl { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 6px; font-size: 12px; color: var(--text-2); }
-.tl-one { display: inline-flex; align-items: center; padding: 3px 0; }
+.tl-one { display: inline-flex; align-items: center; padding: 3px 8px 3px 0; }
 .tl-btn { font: inherit; display: inline-flex; align-items: center; color: var(--ink); background: none; border: 1px solid transparent; border-radius: 999px; padding: 3px 9px 3px 7px; cursor: pointer; }
 .tl-btn:hover { border-color: var(--line-strong); }
 .tl-btn.off { color: var(--text-3); text-decoration: line-through; }
 .tl-btn.off .tl-key { opacity: 0.3; }
-.tl-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; }
+.tl-key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; flex: none; }
+.tl-key-dash { height: 0; border-top: 2px dashed var(--chart-ghost); background: none; border-radius: 0; }
+.tl-key-box { width: 11px; height: 11px; border-radius: 3px; }
+.tl-key-hatch { background: repeating-linear-gradient(45deg, var(--white) 0 2px, var(--chart-line2) 2px 4px); border: 1px solid var(--chart-line2); }
+.tl-key-dot { width: 10px; height: 10px; border-radius: 50%; }
+.tl-key-ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--chart-ghost); background: var(--white); }
 /* tooltip: the value leads, the series follows */
 .tt { background: var(--white); border-radius: 8px; box-shadow: var(--shadow-lift); padding: 8px 12px; font-size: 12px; color: var(--ink); min-width: 150px; pointer-events: none; }
 .tt-head { font-weight: 500; margin-bottom: 4px; }
@@ -724,17 +743,15 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .tt-key { width: 12px; height: 3px; border-radius: 2px; flex: none; }
 .tt-val { font-weight: 600; font-variant-numeric: tabular-nums; }
 .tt-name { color: var(--text-2); }
+.tt-avg .tt-name { color: var(--ink); }
 /* table view: every value of the chart, the same formats */
 .tv-wrap { max-height: 300px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
 .tv { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
 .tv th, .tv td { padding: 6px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .tv thead th { position: sticky; top: 0; background: var(--page-bg); color: var(--text-2); font-weight: 500; }
 .tv th[scope="row"], .tv thead th:first-child { text-align: left; font-weight: 400; }
-.tv-part::after { content: " part"; color: var(--text-3); font-size: 11px; }
-/* Summary cards: Home's number for the picked dates, the change against the days before, a sparkline. */
-.trend-hint { font-size: 12px; color: var(--text-3); }
+/* KPI tiles and tree boxes: Home's number for the picked dates, the change, a sparkline */
 .kpi-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-.kpi-strip[hidden], .trend-main[hidden] { display: none; }
 .kpi { font: inherit; color: var(--ink); text-align: left; border: 1px solid transparent; cursor: pointer; padding: 14px 16px 10px;
   display: grid; grid-template-rows: auto auto auto auto 1fr; gap: 2px; min-width: 0; position: relative;
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, opacity 0.2s ease; }
@@ -755,49 +772,55 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .kpi-spark { width: 100%; height: 34px; margin-top: 6px; display: block; }
 .kpi-spark-line { stroke-dasharray: 400; stroke-dashoffset: 400; animation: kpi-draw 0.8s ease-out forwards; }
 @keyframes kpi-draw { to { stroke-dashoffset: 0; } }
-/* The clicked card's chart, under the cards. */
-#trend-drill:not(:empty) { margin-top: 14px; }
+/* the net sales tree */
+.tr-tree { margin-top: 6px; }
+.tr-tree-links { position: absolute; left: 0; top: 0; pointer-events: none; }
+.tr-box { overflow: hidden; }
+.tr-box .kpi-spark { height: 30px; }
+.tr-open-hint { font-size: 11px; color: var(--text-3); align-self: end; }
+.tr-box.on .tr-open-hint { color: var(--mark); }
+.tr-tree-stack { display: flex; flex-direction: column; gap: 10px; }
+.tr-tree-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tr-eq { font-size: 12px; color: var(--text-2); text-align: center; }
+.tr-eq.hot { color: var(--mark); font-weight: 500; }
+.drv-note { font-size: 12px; color: var(--text-2); margin-top: 10px; }
+.tr-open { margin-top: 14px; }
 .drill-card { animation: drill-in 0.22s ease-out; border-top: 3px solid var(--orange); }
 @keyframes drill-in { from { opacity: 0; transform: translateY(-6px); } }
-/* Main chart and the platform ring, side by side. */
-.trend-main { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(280px, 1fr); gap: 16px; margin-top: 16px; }
-.main-card .chart-title { font-size: 15px; }
-.ring-card { display: flex; flex-direction: column; }
-.ring-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 6px 0 8px; }
-.ring-svg { width: 190px; height: 190px; overflow: visible; }
-.ring-seg { transition: stroke-width 0.15s ease, opacity 0.15s ease; cursor: default; animation: ring-in 0.7s ease-out; }
-@keyframes ring-in { from { opacity: 0; } }
-.ring-big { font-size: 20px; font-weight: 600; fill: var(--ink); font-variant-numeric: tabular-nums; }
-.ring-small { font-size: 12px; fill: var(--text-2); }
-.ring-list { list-style: none; margin: 0; padding: 0; width: 100%; font-size: 13px; }
-.ring-row { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; }
-.ring-row.on { background: var(--page-bg); }
-.ring-key { width: 10px; height: 10px; border-radius: 3px; }
-.ring-share { font-variant-numeric: tabular-nums; }
-.ring-val { color: var(--text-2); font-variant-numeric: tabular-nums; min-width: 90px; text-align: right; }
-/* Chart card bits. */
-.tc-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
-.tc-close { font: inherit; font-size: 18px; line-height: 1; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--white); color: var(--text-2); cursor: pointer; }
-.tc-close:hover { border-color: var(--ink); color: var(--ink); }
-.tl-key-bar { width: 10px; height: 10px; border-radius: 3px; }
-.tl-key-line { background: var(--ink); height: 2px; }
-.tl-avg { margin-left: 12px; }
-.tt-avg .tt-name { color: var(--ink); }
-.bar-label { pointer-events: none; font-variant-numeric: tabular-nums; }
-.recharts-bar-rectangle path { transition: fill 0.12s ease, fill-opacity 0.12s ease; }
+/* availability heatmap */
+.tr-heat-scroll { overflow-x: auto; }
+.tr-heat-tip { position: absolute; z-index: 2; }
+.tr-heat-legend { align-items: center; }
+.tr-ramp { display: inline-flex; margin: 0 6px; border-radius: 3px; overflow: hidden; }
+.tr-ramp span { width: 14px; height: 10px; }
+/* cities that moved */
+.tr-movers-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+.tr-movers-one > * + * { margin-top: 12px; }
+.tr-mover { cursor: pointer; outline: none; }
+.tr-mover:hover .tr-mover-hit, .tr-mover:focus-visible .tr-mover-hit { fill: var(--page-bg); }
+.tr-mover:focus-visible .tr-mover-hit { stroke: var(--orange); stroke-width: 2; }
 .recharts-wrapper:focus, .recharts-surface:focus { outline: none; }
 .recharts-wrapper:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; border-radius: 4px; }
 .trend-gate { padding: 12px 14px; background: var(--white); border-left: 4px solid var(--orange); border-radius: 6px; font-size: 13px; }
-/* Below about 1000px two charts would get narrow again: one a row. */
+/* Each band lays out from its own width (container queries), so it fits wherever it sits. */
+.tr-section { container-type: inline-size; container-name: trsec; }
+@container trsec (max-width: 860px) { .tr-two { grid-template-columns: minmax(0, 1fr); } .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container trsec (max-width: 340px) { .kpi-strip { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) {
-  .kpi, .drill-card, .ring-seg, .kpi-spark-line { animation: none; transition: none; stroke-dashoffset: 0; }
+  .kpi, .drill-card, .kpi-spark-line, .tr-skel, .trend-card { animation: none; transition: none; stroke-dashoffset: 0; }
 }
 @media (max-width: 1000px) {
   .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .trend-main { grid-template-columns: minmax(0, 1fr); }
-  .trend-grid-2 { grid-template-columns: minmax(0, 1fr); }
-  .trend-tree-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "net" "aov" "ord" "asp" "atq"; }
+  .tr-two { grid-template-columns: minmax(0, 1fr); }
   .trend-range { margin-left: 0; }
+}
+@media (max-width: 560px) {
+  .trend-bar { padding: 12px; gap: 10px 16px; }
+  .kpi-value { font-size: 20px; }
+  #page-trends .insights { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 380px) {
+  .kpi-strip { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------- sign-in and widget states (site/api.js, app.js widget runner) ---------- */

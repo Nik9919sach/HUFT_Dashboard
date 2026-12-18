@@ -231,6 +231,19 @@
     toast(already ? "Back to all regions" : "Showing the " + name + " region. Click again to see all regions.");
   }
 
+  // Trends' Cities that moved: one city only, or back to every city when it is the only one.
+  function setOnlyCity(name) {
+    const p = state.picked;
+    if (state.allCities.indexOf(name) < 0) return;
+    const already = p.cities.size === 1 && p.cities.has(name);
+    p.cities.clear();
+    if (already) state.allCities.forEach((c) => { p.regions.add(regionOf(c)); p.states.add(stateOf(c)); p.cities.add(c); });
+    else { p.regions.add(regionOf(name)); p.states.add(stateOf(name)); p.cities.add(name); }
+    refreshLocation();
+    render();
+    toast(already ? "Back to all cities" : "Showing " + name + " only. Click it again to see all cities.");
+  }
+
   function wireChips() {
     document.getElementById("platform-chips").addEventListener("click", (e) => {
       const b = e.target.closest(".chip");
@@ -1142,6 +1155,7 @@
     window.HUFT_STATE = state;
     window.HUFT_FILTERS = currentFilters;
     window.HUFT_REQUEST = requestBody;
+    window.HUFT_SET_CITY = setOnlyCity;
     dataReady();
     // Signed in again after a session ended: ask for every widget again with the same filters.
     document.addEventListener("huft:signedin", () => render());
