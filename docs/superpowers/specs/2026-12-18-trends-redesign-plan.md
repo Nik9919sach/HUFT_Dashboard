@@ -1,0 +1,236 @@
+# Trends redesign: audit and design plan
+
+Date: 18 Dec 2026. Status: plan only, waiting for Nikhil's go (brief step 5). No UI code is written for this yet.
+Look and tokens: `DESIGN.md` at the repo root. Element list: `docs/trends-ui-inventory.md`.
+Sample layouts to look at: the "HUFT Trends redesign samples" page (link in the report). Every number on it is made up.
+
+## 1. Audit of the current Trends page
+
+Read on branch `trends-redesign` at commit 6f52072 (my Dec 15 version) and its base `trends-ui`.
+
+### What it does
+
+- Quick periods (7, 30, 90 days, this month, all), a Daily / Weekly / Monthly switch and a date label.
+- Six summary cards with Home's numbers for the picked dates and a change against the same number of days before.
+- Net sales by day as bars with a 7-day average line, and a ring of each platform's share of net sales.
+- Clicking a card opens that metric by period as bars with value labels.
+- The tree (net sales, orders, AOV, ASP, ATQ), discount, availability by platform and Zepto and Instamart supply as small line charts.
+- Each chart has a table toggle and a Retry when it fails.
+- Numbers come from the API (`/api/v1/trends/...` and `/api/v1/home/cards/sales`), worked out by the same formulas as Home.
+
+### What it does badly
+
+1. The page answers no question at the top. There is no sentence that says what happened.
+2. Bars for a daily series of 30 to 90 days are thin and noisy. Nikhil called the earlier charts squeezed, static and childish.
+3. The ring compares three shares badly and changes nothing about what anyone does next.
+4. The tree is five separate small charts on five different scales. You can't see which driver moved net sales.
+5. The previous period appears only as a percent on the cards. No chart shows it.
+6. Availability is one line per platform. City level gaps, where the action is, don't show at all.
+7. Supply shows ordered and received on separate charts, so the gap is hard to see.
+8. No dark theme. No shared hover across charts. The text is too light and too small for a projector (`--text-3` is 3.4:1 on white, ticks are 11px).
+9. Rubik comes from Google Fonts. On a PC or projector without internet, and in the single-file copy, it falls back to the system font. The brief also says no CDN.
+10. `site/trends-tests.html` still checks the old SVG chart code (`TR.charts`, `.tchart-pt`), so it no longer tests the page.
+
+### Every place that draws a bar or the ring (all go)
+
+| File | What |
+|---|---|
+| `site/trends-view.js` line 15 | `Bar`, `Cell`, `LabelList` imported from Recharts |
+| `site/trends-view.js` lines 121 to 140 | `BarPlot`, used by the main chart and the drill chart |
+| `site/trends-view.js` line 196 | the card body that picks `BarPlot` |
+| `site/trends-view.js` lines 260 to 318 | `Ring`, the platform share donut |
+| `site/trends.js` | `ringProps`, `paintSummary` ring call, the `#trend-main-ring` element |
+| `site/index.html` | `#trend-main-ring` and its CSS hooks |
+| `site/styles.css` | `.ring*`, `.bar-label`, `.trend-main` two column grid |
+
+Home's bar charts (`app.js` platform and region charts) are not on Trends and are out of scope.
+
+### "Before" screenshots
+
+The cloud machine here has no browser (the Chromium download is blocked), so the screenshots have to come from Nikhil's PC. With the server running (`python -m api.serve`) and signed in:
+
+```
+python -m playwright screenshot --viewport-size=1440,900 --full-page "http://127.0.0.1:8060/#trends" docs/review/before-1440.png
+python -m playwright screenshot --viewport-size=1920,1080 --full-page "http://127.0.0.1:8060/#trends" docs/review/before-1920.png
+python -m playwright screenshot --viewport-size=390,844 --full-page "http://127.0.0.1:8060/#trends" docs/review/before-390.png
+```
+
+These open a fresh browser with no sign-in, so if the page asks for a login the shots show the login page. In that case the simplest way is the browser's own tool: F12, Ctrl+Shift+M, set the width, then Ctrl+Shift+P and "Capture full size screenshot".
+
+## 2. Where the brief and the code disagree
+
+CLAUDE.md wins on conflicts, and so does the code as it is now on facts.
+
+1. **Numbers come from the API now, not from `HUFT_METRICS` in the browser.** The brief and the Dec 11 spec both say the page computes in the browser with `metrics.js`. Commit f44ef50 moved Home and Trends to per-widget API calls, and `api/metrics.py` is the Python twin of `metrics.js`. The rule that matters still holds: a Trends period equals Home for the same dates. The plan keeps the API and keeps the equality tests.
+2. **Some charts in the brief have no endpoint yet, and server changes are out of scope.** See section 6.
+3. **The brief's skills.** UXKIN did not connect, so DESIGN.md is not based on UXKIN examples. The dataviz validator was run. The independent review agent at the end needs Nikhil's say-so, since I start agents only when he asks.
+
+## 3. Design plan, first pass
+
+### Palette (from DESIGN.md)
+
+| Name | Hex | Role |
+|---|---|---|
+| Ink | `#151515` | Text and numbers |
+| Page | `#f5f4f1` | Behind cards |
+| Surface | `#ffffff` | Cards |
+| HUFT orange | `#ff6d1f` | Picked controls, buttons |
+| Chart orange | `#e0560e` | The one main line per chart |
+| Ghost | `#8f8a83` | Previous period, dashed |
+
+### Type
+
+Rubik only, 400 / 500 / 600. Seven sizes from 12px to 40px (DESIGN.md section 3).
+
+### Layout concept
+
+The page reads top to bottom like the morning check: what happened (three sentences), how big (six tiles), the shape of it (hero), why (drivers), then where (mix, discount, availability, supply, movers). Everything is left aligned. Charts sit on a 12 column grid.
+
+### Principles
+
+1. The answer comes before the chart. Every chart title is a plain question and the subtitle is the answer for the current filters, written by the rule engine.
+2. One hero. The net sales chart is the only big, bold thing. Everything else is quiet and the same height.
+3. The previous period is always on screen as a dashed ghost, so "is this good" is answered without a second click.
+4. Every number has a unit and every estimate says so.
+
+## 4. Review of the first pass against the brief
+
+What read as a default, and what I changed:
+
+1. **A row of six identical tiles above the hero is the SaaS card kit.** Changed: the tiles are flat, sit in one bordered strip with hairline dividers (not six floating cards with shadows), and the first tile, Net sales, is wider because it is the number the page is about.
+2. **A big number with a small label and a coloured change is the default hero.** Changed: the hero is the chart itself. Its period total sits inside the chart's top left as part of the plot, with the change written as a sentence ("₹6.12 Cr, up 4.8% on the previous 14 days"), and the highest and lowest days are labelled on the line.
+3. **Warm off-white page with an orange accent is close to a common generated look.** Kept, because the brief pins the HUFT look and Home already uses it. The difference is carried by the chart work and by keeping orange to one line per chart.
+4. **Uppercase eyebrows above every chart.** Dropped. Titles are sentence case questions with no label above.
+
+## 5. Layouts
+
+### 1366 to 1440 px (main target)
+
+Numbers in these sketches are placeholders. The sample boards use their own made-up numbers.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│ HUFT  Home  Trends                                     Light Dark System    │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Platform ▾ Region ▾ State ▾ City ▾ Brand ▾ Category ▾ Variant ▾              │
+│ Daily Weekly Monthly │ Last 7 · Last 14 · Last 30 · Custom │ ◉ Compare  4–17 Dec│
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Net sales rose 4.8% to ₹6.12 Cr, led by Blinkit.                             │
+│ Discount fell 0.6 points to 19.4%, the lowest in 14 days.                    │
+│ OSA slipped to 91.2% as Zepto dropped in Pune and Delhi.                     │
+├────────────────┬───────────┬───────────┬───────────┬───────────┬────────────┤
+│ Net sales      │ GMV at MRP│ Units sold│ Discount  │ AOV  est. │ Weighted   │
+│ ₹6.12 Cr       │ ₹7.60 Cr  │ 3,21,450  │ 19.4%     │ ₹2,268    │ OSA 91.2%  │
+│ ▲ +4.8%  ~~~~  │ ▲ +3.9% ~~│ ▲ +2.1% ~~│ ▼ −0.6 pt │ ▲ +1.2% ~~│ ▼ −0.8 pt ~│
+├────────────────┴───────────┴───────────┴───────────┴───────────┴────────────┤
+│ How did net sales move day by day?                         Table  Copy data │
+│ ₹6.12 Cr, up 4.8% on the previous 14 days                                    │
+│        high 14 Dec ₹52.4 L ●                                                 │
+│   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7-day average (thick orange)  │
+│   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ daily (thin soft orange)     │
+│   - - - - - - - - - - - - - - - - - - - - - - - previous 14 days (ghost)     │
+│                     ● low 9 Dec ₹38.1 L                                      │
+├─────────────────────────────────────┬────────────────────────────────────────┤
+│ What drove net sales?               │ Which platform sold the most?          │
+│ Index, first day = 100              │ Share of units sold, %                 │
+│ lines: Net sales Orders AOV ASP ATQ │ 100% stacked area                      │
+│ "Orders did most of the work: +6%"  │ end labels, same share rule as Home    │
+├─────────────────────────────────────┼────────────────────────────────────────┤
+│ Was discount unusual?               │ Did we receive what we ordered?        │
+│ combined thick, platforms thin,     │ Zepto · Instamart · Both               │
+│ usual range band, ● above-band days │ ordered vs received, gap shaded,       │
+│                                     │ fill rate line under it                │
+├─────────────────────────────────────┴────────────────────────────────────────┤
+│ Where was stock missing?            OSA · OOS · Listing  Platforms · Cities  │
+│ heatmap, rows platforms or top 15 cities, columns days, sticky row labels    │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ Which cities moved the most?                          Cities · Products      │
+│ risers dumbbell (8)                 │ fallers dumbbell (8), click to filter  │
+└─────────────────────────────────────┴────────────────────────────────────────┘
+```
+
+### 1920 px
+
+```
+┌────────────────────────────────────────────────────────────────────────────────────────────┐
+│ header, filters, controls (one row)                                                        │
+├──────────────────────────┬─────────────────────────────────────────────────────────────────┤
+│ Three headline sentences │ Hero: how did net sales move day by day?                        │
+│                          │ (8 columns wide, 420px tall)                                    │
+│ KPI tiles, 2 by 3        │                                                                 │
+│ (4 columns)              │                                                                 │
+├──────────────────────────┴──────────────┬──────────────────────────────┬───────────────────┤
+│ Drivers                                 │ Platform mix                 │ Discount          │
+├─────────────────────────────────────────┴───────────┬──────────────────┴───────────────────┤
+│ Availability heatmap (wider, 7 columns)             │ Supply (5 columns)                   │
+├─────────────────────────────────────────────────────┴──────────────────────────────────────┤
+│ Movers, risers and fallers side by side                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 390 px
+
+```
+┌──────────────────────────────┐
+│ HUFT          ☰  Theme ◐     │
+│ Filters (one button, sheet)  │
+│ Daily Weekly Monthly         │
+│ 7d 14d 30d Custom  ◉ Compare │
+├──────────────────────────────┤
+│ Three headline sentences     │
+├──────────────┬───────────────┤
+│ Net sales    │ GMV at MRP    │  tiles 2 by 3, 44px+ targets
+│ Units        │ Discount      │
+│ AOV est.     │ OSA           │
+├──────────────┴───────────────┤
+│ Hero, 260px tall, ticks      │
+│ every 4th day, tap shows the │
+│ value under the chart        │
+├──────────────────────────────┤
+│ Drivers (end labels move to  │
+│ a legend under the chart)    │
+├──────────────────────────────┤
+│ Platform mix                 │
+│ Discount                     │
+│ Heatmap (sideways scroll,    │
+│ sticky row labels)           │
+│ Supply                       │
+│ Movers (stacked, risers then │
+│ fallers)                     │
+└──────────────────────────────┘
+```
+
+Responsive rules: container queries on each chart card (a chart lays itself out from its own width, not the window), `clamp()` for type and gaps, a `useSize` hook (ResizeObserver) that gives each chart its pixel width. Checked at 320, 390, 768, 1024, 1366, 1440, 1920 and 2560 px and at 200% zoom.
+
+## 6. Chart spec table
+
+All numbers come from the existing API, which uses Home's formulas. Units on every axis and tooltip. "Ghost" means the same metric for the previous period of equal length, lined up by day number (day 1 under day 1).
+
+| # | Chart | Question it answers | Form | Data source | Encoding | Hover | States |
+|---|---|---|---|---|---|---|---|
+| 1 | Headline sentences | What happened? | 3 sentences | KPI values now and previous | Scored rules: size of change × importance of metric. Ties and small moves give "held steady, within 2%" | none | "Not enough data for a comparison yet" |
+| 2 | KPI tiles (6) | How big? | Tile with sparkline | `home/cards/sales` and `home/cards/availability` for both ranges, sparklines from `trends/sales/<metric>` | Value with unit, arrow and sign, change. Sparkline 2px with ghost | Tile shows the previous value | Skeleton, "–" for no value |
+| 3 | Hero net sales | What shape did it have? | Line | `trends/sales/net_sales` now and previous | Daily thin `--chart-main-soft` 2px, 7-day average `--chart-main` 3px, ghost dashed 2px, high and low marked | Crosshair, tooltip with day, value, average, previous day value, change | Weekly and monthly: no average, ghost kept. Monthly gate message |
+| 4 | Drivers | Which driver moved net sales? | Indexed lines (first period = 100) | `trends/sales/` net_sales, cities_where_sold, aov, asp, atq | 5 lines, end labels, reference line at 100. Sentence from the tree: net sales = orders × AOV, AOV = ASP × ATQ | Click a day opens a panel with the real values and units | Estimate tags on Orders, AOV, ATQ |
+| 5 | Platform mix | Which platform sold the most? | 100% stacked area | `trends/sales/platform_mix` (unit share, Home's rule) | Platform colours, end labels in ink, 2px surface gaps | Tooltip with each share and the units behind it | One platform picked: its share of all platforms as a line, as Home does |
+| 6 | Discount | Was discount unusual? | Lines with a band | `trends/sales/discount_pct` (combined from totals, and per platform) | Combined 3px orange, platforms 2px, band p25 to p75 of the shown days, marker on days above the band | Tooltip with each platform and the band | Fewer than 7 periods: no band, a note says why |
+| 7 | Availability | Where was stock missing? | Heatmap (plain SVG) | Platforms: `trends/availability/<metric>`. Cities: needs a decision (below) | One hue scale with a legend, sticky row labels, hatched "no data" cells, a screen reader table | Cell tooltip with value, unit, city, platform, day | Switch OSA / OOS / Listing. Listing keeps its estimate note |
+| 8 | Supply | Did we receive what we ordered? | Two lines with a shaded gap, fill rate line under | `trends/supply/units_ordered`, `units_received`, `grn_fill_rate_pct` | Ordered `--ink` 2px, received orange 2px, gap `--chart-loss`. Fill rate on its own small chart below (never a second axis) | Tooltip with ordered, received, gap, fill rate | Switch Zepto / Instamart / Both. Blinkit note kept |
+| 9 | Movers | Which cities moved the most? | Dumbbell (plain SVG) | `home/city-table` for now and previous | Dot previous (ghost), dot now (good or bad colour), line between, value and change at the end. Top 8 risers, top 8 fallers, minimum net sales `MOVER_MIN_NET_SALES` | Row hover with both values. Click sets the City filter | Products switch needs a decision (below) |
+
+Shared: one hover day across all time charts, Table toggle on every chart, Copy data (tab separated, with units), legend items toggle series, skeleton loading, empty and error states, reduced motion.
+
+## 7. Decisions for Nikhil
+
+1. **Keep the API as the source.** The brief says browser `HUFT_METRICS`. The app moved to the API on purpose. I suggest keeping the API and keeping the Trends equals Home tests.
+2. **City heatmap.** There is no endpoint for availability by city by day. Server changes are out of scope. Options: (a) heatmap rows are platforms only for now, (b) 15 calls, one per city, which is slow, (c) allow one small new endpoint. I suggest (a) now and (c) as a later change he approves.
+3. **Product movers.** No endpoint gives product rows for two ranges. I suggest cities only for now.
+4. **Supply gap.** Units lost counts closed POs only. The gap between ordered and received also includes POs still open. I suggest the shaded gap is labelled "not received yet or lost" and the units lost number sits in the tooltip.
+5. **Quick periods change** from the Dec 15 pick (7, 30, 90 days, this month, all) to the brief's Last 7, 14, 30 and Custom, default 14.
+6. **Rubik.** It loads from Google Fonts today. I suggest adding the free Rubik font files to `site/vendor/fonts/` instead, so it works offline and fits the brief's no CDN rule. This adds files to the repo, not a new library.
+7. **Fill rate target.** The rulebook has a low fill rate rule (`lowFillRatePct`) but no target line. The rule is 85%, and the samples show it as a "Low below 85%" line. Keep it?
+8. **Independent review agent** at the end, as the brief asks. It needs his yes.
+
+## 8. What cannot run in the cloud
+
+Playwright, axe-core and the screenshot checks need a browser, and the Chromium download is blocked here. They will be written and committed, and he runs them on his PC with one command (`python -m pytest tests/ui`). Everything else (API tests, rule engine tests, tree tests, unit tests) runs here.
