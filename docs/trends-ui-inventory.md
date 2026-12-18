@@ -42,7 +42,7 @@ Date: 18 Dec 2026. Status: plan, waiting for Nikhil's go. Ids are the `id` or `d
 | Id | Element | Parts |
 |---|---|---|
 | `tr-hero` | Net sales by day | `-title`, `-total`, `-plot`, `-avg`, `-daily`, `-ghost`, `-high`, `-low`, `-tooltip`, `-table` |
-| `tr-drivers` | What drove net sales | `-plot`, `-ref100`, `-line-<metric>`, `-label-<metric>`, `-sentence`, `-panel` |
+| `tr-tree` | What drove net sales (tree as boxes) | `-box-<metric>` (button, `aria-pressed`), `-link-<parent>-<metric>`, `-sentence`, `-open` (the opened chart: `-open-title`, `-open-summary`, `-open-plot`, `-open-ghost`, `-open-labels`, `-open-close`, `-open-table`) |
 | `tr-mix` | Platform mix | `-plot`, `-band-<platform>`, `-label-<platform>`, `-single` (one platform picked) |
 | `tr-discount` | Discount | `-plot`, `-combined`, `-line-<platform>`, `-band`, `-above` markers, `-note` |
 | `tr-avail` | Availability heatmap | `-switch` (OSA, OOS, Listing), `-rows` (Platforms, Cities), `-grid`, `-cell`, `-legend`, `-sr-table` |

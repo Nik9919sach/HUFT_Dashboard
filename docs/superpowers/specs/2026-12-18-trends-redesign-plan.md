@@ -15,6 +15,17 @@ Nikhil's feedback on the first samples: he did not like the city heatmap, the ov
 5. **Same page width as Home (1320px).** The 1920 layout is the 1440 layout with more margin, as Home does. The wider 1920 grid below is no longer the plan.
 6. Where this file still mentions dark mode, the theme toggle, city rows or a wider 1920 grid, version 2 replaces it.
 
+## 0a. Changes after Nikhil's review (version 3, 18 Dec)
+
+Nikhil found the five-line net sales tree chart too much to read in one graph. Of three lighter options he liked the tree as boxes, and asked whether clicking a box shows that number's whole graph. It does.
+
+1. **The tree is drawn as five boxes.** Net sales on top, Orders and AOV under it, ASP and ATQ under AOV, joined by lines with "×" between the pair. Each box is a KPI tile (value, unit, change badge, small line with the previous 14 days dashed). The lines to the boxes that moved net sales the most are orange.
+2. **Click a box to open its full chart under the tree.** The chart shows every day of the picked dates, the previous period dashed, the unit, labels on the highest, lowest and last day, and a dot on each day. Only one is open at a time. Clicking the same box again, or Close, hides it. The open box gets the orange border.
+3. **Orders, AOV and ATQ charts show an average day at the top, not the box figure.** The box counts each selling city once over the whole period, so AOV and ATQ in the box are about 14 times a single day. The day chart can't use that figure, so it shows the average day and its change, with a note.
+4. **Platform mix moves down** next to discount, and supply goes full width under them. The tree needs the full width.
+5. **On a phone** the boxes stack as Net sales, then Orders and AOV side by side, then ASP and ATQ side by side. The chart opens under the last row.
+6. The five-line indexed chart and the drivers end labels are no longer the plan.
+
 ## 1. Audit of the current Trends page
 
 Read on branch `trends-redesign` at commit 6f52072 (my Dec 15 version) and its base `trends-ui`.
@@ -95,7 +106,7 @@ Rubik only, 400 / 500 / 600. Seven sizes from 12px to 40px (DESIGN.md section 3)
 
 ### Layout concept
 
-The page reads top to bottom like the morning check: what happened (three sentences), how big (six tiles), the shape of it (hero), why (drivers), then where (mix, discount, availability, supply, movers). Everything is left aligned. Charts sit on a 12 column grid.
+The page reads top to bottom like the morning check: what happened (three sentences), how big (six tiles), the shape of it (hero), why (the net sales tree), then where (mix, discount, availability, supply, movers). Everything is left aligned. Charts sit on a 12 column grid.
 
 ### Principles
 
@@ -141,16 +152,29 @@ Numbers in these sketches are placeholders. The sample boards use their own made
 │   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ daily (thin soft orange)     │
 │   - - - - - - - - - - - - - - - - - - - - - - - previous 14 days (ghost)     │
 │                     ● low 9 Dec ₹38.1 L                                      │
+├──────────────────────────────────────────────────────────────────────────────┤
+│ What drove net sales?   Net sales = Orders × AOV, AOV = ASP × ATQ             │
+│                          ┌──────────────┐                                     │
+│                          │ Net sales    │                                     │
+│                          └──────┬───────┘                                     │
+│            ┌────────────────────┴──────────────┐                              │
+│      ┌─────┴──────┐        ×           ┌───────┴─────┐                        │
+│      │ Orders est.│                    │ AOV est.    │ (orange path)          │
+│      └────────────┘             ┌──────┴──────┬──────┴──────┐                 │
+│                           ┌─────┴─────┐  ×  ┌─────┴─────┐                     │
+│                           │ ASP       │     │ ATQ est.  │                     │
+│                           └───────────┘     └───────────┘                     │
+│ ┌── clicked box opens here ───────────────────────────────────── Close × ──┐ │
+│ │ AOV each day: average day, change, previous, unit; line with dots,       │ │
+│ │ previous 14 days dashed, labels on high, low and last day                │ │
+│ └──────────────────────────────────────────────────────────────────────────┘ │
 ├─────────────────────────────────────┬────────────────────────────────────────┤
-│ What drove net sales?               │ Which platform sold the most?          │
-│ Index, first day = 100              │ Share of units sold, %                 │
-│ lines: Net sales Orders AOV ASP ATQ │ 100% stacked area                      │
-│ "Orders did most of the work: +6%"  │ end labels, same share rule as Home    │
-├─────────────────────────────────────┼────────────────────────────────────────┤
-│ Was discount unusual?               │ Did we receive what we ordered?        │
-│ combined thick, platforms thin,     │ Zepto · Instamart · Both               │
-│ usual range band, ● above-band days │ ordered vs received, gap shaded,       │
-│                                     │ fill rate line under it                │
+│ Which platform sold the most?       │ Was discount unusual?                  │
+│ Share of units sold, %              │ combined thick, platforms thin,        │
+│ 100% stacked area, end labels       │ usual range band, ● above-band days    │
+├─────────────────────────────────────┴────────────────────────────────────────┤
+│ Did we receive what we ordered?   Zepto · Instamart · Both                    │
+│ ordered vs received, gap shaded, fill rate line under it                      │
 ├─────────────────────────────────────┴────────────────────────────────────────┤
 │ Where was stock missing?            OSA · OOS · Listing  Platforms · Cities  │
 │ heatmap, rows platforms or top 15 cities, columns days, sticky row labels    │
@@ -198,8 +222,10 @@ Numbers in these sketches are placeholders. The sample boards use their own made
 │ every 4th day, tap shows the │
 │ value under the chart        │
 ├──────────────────────────────┤
-│ Drivers (end labels move to  │
-│ a legend under the chart)    │
+│ Tree: Net sales, then Orders │
+│ and AOV, then ASP and ATQ.   │
+│ Tap a box, its chart opens   │
+│ under the last row           │
 ├──────────────────────────────┤
 │ Platform mix                 │
 │ Discount                     │
@@ -222,7 +248,7 @@ All numbers come from the existing API, which uses Home's formulas. Units on eve
 | 1 | Headline sentences | What happened? | 3 sentences | KPI values now and previous | Scored rules: size of change × importance of metric. Ties and small moves give "held steady, within 2%" | none | "Not enough data for a comparison yet" |
 | 2 | KPI tiles (6) | How big? | Tile with sparkline | `home/cards/sales` and `home/cards/availability` for both ranges, sparklines from `trends/sales/<metric>` | Value with unit, arrow and sign, change. Sparkline 2px with ghost | Tile shows the previous value | Skeleton, "–" for no value |
 | 3 | Hero net sales | What shape did it have? | Line | `trends/sales/net_sales` now and previous | Daily thin `--chart-main-soft` 2px, 7-day average `--chart-main` 3px, ghost dashed 2px, high and low marked | Crosshair, tooltip with day, value, average, previous day value, change | Weekly and monthly: no average, ghost kept. Monthly gate message |
-| 4 | Drivers | Which driver moved net sales? | Indexed lines (first period = 100) | `trends/sales/` net_sales, cities_where_sold, aov, asp, atq | 5 lines, end labels, reference line at 100. Sentence from the tree: net sales = orders × AOV, AOV = ASP × ATQ | Click a day opens a panel with the real values and units | Estimate tags on Orders, AOV, ATQ |
+| 4 | Net sales tree | Which driver moved net sales? | Five boxes joined as a tree, click opens one full line chart | `trends/sales/` net_sales, cities_where_sold, aov, asp, atq | Each box: value, unit, change, small line with ghost. Orange lines to the boxes that moved net sales most. Open chart: that metric only, every day, ghost dashed, unit, dots, labels on high, low and last day | Click a box opens its chart under the tree, one at a time. Same box again or Close hides it. Hover a day on the open chart shows that day | Estimate tags on Orders, AOV, ATQ. Orders, AOV and ATQ charts show an average day at the top, with a note on why it differs from the box |
 | 5 | Platform mix | Which platform sold the most? | 100% stacked area | `trends/sales/platform_mix` (unit share, Home's rule) | Platform colours, end labels in ink, 2px surface gaps | Tooltip with each share and the units behind it | One platform picked: its share of all platforms as a line, as Home does |
 | 6 | Discount | Was discount unusual? | Lines with a band | `trends/sales/discount_pct` (combined from totals, and per platform) | Combined 3px orange, platforms 2px, band p25 to p75 of the shown days, marker on days above the band | Tooltip with each platform and the band | Fewer than 7 periods: no band, a note says why |
 | 7 | Availability | Where was stock missing? | Heatmap (plain SVG) | Platforms: `trends/availability/<metric>`. Cities: needs a decision (below) | One hue scale with a legend, sticky row labels, hatched "no data" cells, a screen reader table | Cell tooltip with value, unit, city, platform, day | Switch OSA / OOS / Listing. Listing keeps its estimate note |
@@ -240,7 +266,8 @@ Shared: one hover day across all time charts, Table toggle on every chart, Copy 
 5. **Quick periods change** from the Dec 15 pick (7, 30, 90 days, this month, all) to the brief's Last 7, 14, 30 and Custom, default 14.
 6. **Rubik.** It loads from Google Fonts today. I suggest adding the free Rubik font files to `site/vendor/fonts/` instead, so it works offline and fits the brief's no CDN rule. The font looks exactly the same. This adds files to the repo, not a new library.
 7. **Fill rate target.** The rulebook has a low fill rate rule (`lowFillRatePct`) but no target line. The rule is 85%, and the samples show it as a "Low below 85%" line. Keep it?
-8. **Independent review agent** at the end, as the brief asks. It needs his yes.
+8. **What the AOV and ATQ boxes count.** The box divides the whole period's sales by selling cities counted once, so it is about 14 times a single day. I suggest keeping Home's figure in the box and showing the average day in the opened chart, as the samples do.
+9. **Independent review agent** at the end, as the brief asks. It needs his yes.
 
 ## 8. What cannot run in the cloud
 

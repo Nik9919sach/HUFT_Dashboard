@@ -57,7 +57,7 @@ Home keeps its own platform colours in the filter chips and Home charts. Trends 
 
 The platform mix area uses these at 78% opacity.
 
-### Drivers (indexed lines)
+### Net sales tree (one colour per metric, used for the line in the opened chart)
 
 | Series | Colour |
 |---|---|
@@ -76,7 +76,7 @@ Seven steps of one muted slate blue, light to dark: #eef2f6 #d6e0ea #b8c9da #96a
 The dataviz palette validator, light mode, on white:
 
 - Platforms, all pairs: colour blind separation passes (worst 10.1), normal vision passes (15.3), all three pass 3:1 contrast. The muted green is just under the chroma floor, which is the point of muting it, and every platform line has a label.
-- Drivers, in the order drawn: colour blind separation passes (worst 8.9), normal vision passes (15.3), all five pass 3:1. The teal is under the chroma floor for the same reason, and every line has an end label.
+- Drivers, in the order drawn: colour blind separation passes (worst 8.9), normal vision passes (15.3), all five pass 3:1. The teal is under the chroma floor for the same reason, and every line has an end label. In version 3 only one metric line shows at a time, in the chart a box opens, so these colours never sit side by side.
 
 ## 3. Chart marks
 
@@ -91,7 +91,7 @@ The dataviz palette validator, light mode, on white:
 
 Trends keeps Home's page width (1320px), so a 1920 screen shows the same layout with more margin, as Home does. On phones the dashboard's own phone rules apply: the sidebar becomes the menu button, cards and charts go one per row, KPI tiles two per row.
 
-Order on the page: filters, period bar, Top line (three headline cards, six KPI tiles, the net sales chart), Net sales tree (drivers beside platform mix), Discount and supply (side by side), Availability by platform (heatmap), Cities that moved (risers and fallers side by side).
+Order on the page: filters, period bar, Top line (three headline cards, six KPI tiles, the net sales chart), Net sales tree (five boxes, a click opens that metric's full chart under the tree), Platform mix, discount and supply (mix beside discount, supply full width under them), Availability by platform (heatmap), Cities that moved (risers and fallers side by side).
 
 ## 5. Mapping to code (plan only, not built yet)
 
