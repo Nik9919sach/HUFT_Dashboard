@@ -29,11 +29,9 @@ Date: 18 Dec 2026. Status: plan, waiting for Nikhil's go. Ids are the `id` or `d
 |---|---|---|
 | `tr-headlines` | Three headline sentences | From `trends-rules.js` (new, pure, tested) |
 | `tr-kpis` | KPI strip | |
-| `tr-kpi-net_sales` | Net sales tile | Wider tile |
 | `tr-kpi-gmv_mrp` | GMV at MRP tile | |
 | `tr-kpi-units_sold` | Units sold tile | |
 | `tr-kpi-discount_pct` | Discount % tile | Change in points, neutral colour |
-| `tr-kpi-aov` | AOV tile | Estimate tag |
 | `tr-kpi-weighted_osa_pct` | Weighted OSA tile | Change in points |
 | `tr-kpi-*-spark` | Sparkline in each tile | 2px line plus ghost |
 
@@ -41,7 +39,7 @@ Date: 18 Dec 2026. Status: plan, waiting for Nikhil's go. Ids are the `id` or `d
 
 | Id | Element | Parts |
 |---|---|---|
-| `tr-hero` | Net sales by day | `-title`, `-total`, `-plot`, `-avg`, `-daily`, `-ghost`, `-high`, `-low`, `-tooltip`, `-table` |
+| `tr-hero` | Net sales by day, shown as `tr-tree-open` when the Net sales box is open (open by default) | `-title`, `-plot`, `-avg`, `-daily`, `-ghost`, `-high`, `-low`, `-tooltip`, `-table` |
 | `tr-tree` | What drove net sales (tree as boxes) | `-box-<metric>` (button, `aria-pressed`), `-link-<parent>-<metric>`, `-sentence`, `-open` (the opened chart: `-open-title`, `-open-summary`, `-open-plot`, `-open-ghost`, `-open-labels`, `-open-close`, `-open-table`) |
 | `tr-mix` | Platform mix | `-plot`, `-band-<platform>`, `-label-<platform>`, `-single` (one platform picked) |
 | `tr-discount` | Discount | `-plot`, `-combined`, `-line-<platform>`, `-band`, `-above` markers, `-note` |

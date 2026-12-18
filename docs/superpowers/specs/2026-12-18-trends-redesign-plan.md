@@ -15,6 +15,19 @@ Nikhil's feedback on the first samples: he did not like the city heatmap, the ov
 5. **Same page width as Home (1320px).** The 1920 layout is the 1440 layout with more margin, as Home does. The wider 1920 grid below is no longer the plan.
 6. Where this file still mentions dark mode, the theme toggle, city rows or a wider 1920 grid, version 2 replaces it.
 
+## 0b. Changes after Nikhil's review (version 4, 18 Dec)
+
+Nikhil saw net sales and AOV shown twice on the page and asked to cut that load. The rule now is that each number shows in one place.
+
+1. **Top tiles drop to four**: GMV at MRP, Units sold, Discount and Weighted OSA. Net sales and AOV left the tiles because the tree shows them.
+2. **The main net sales chart is the Net sales box's chart.** There is no separate net sales chart in Top line any more. The Net sales box is open when the page loads, so the chart is still the first thing you see under the tree. It keeps the 7-day average, each day, the previous 14 days dashed, high and low, and the hover tip.
+3. **Headline cards keep the story, not the numbers.** "Net sales rose, mostly through bigger orders", "Discount held steady", "Stock slipped on Zepto". The numbers live in the tiles and the tree.
+4. **Opened charts repeat nothing from their box.** No value, badge or unit line copied from the box, and no dates already in the period bar. Net sales and ASP show only the previous period's figure. Orders, AOV and ATQ show the average day, which the box doesn't have.
+5. **Card subtitles lose repeats.** Platform mix no longer says Blinkit's share (its end label does). Availability no longer repeats the Zepto sentence from the headline card. Cities that moved no longer names the top riser and faller (the rows do). Discount keeps "12 Dec went above it" and the headline card drops it.
+6. **The tree note is one line**: the orange path shows where most of the rise came from. The reason is in the headline card.
+
+Layout order is now: filters, period bar, Top line (three headline cards, four tiles), Net sales tree (five boxes, Net sales chart open under them), Platform mix, discount and supply, Availability by platform, Cities that moved.
+
 ## 0a. Changes after Nikhil's review (version 3, 18 Dec)
 
 Nikhil found the five-line net sales tree chart too much to read in one graph. Of three lighter options he liked the tree as boxes, and asked whether clicking a box shows that number's whole graph. It does.
@@ -106,7 +119,7 @@ Rubik only, 400 / 500 / 600. Seven sizes from 12px to 40px (DESIGN.md section 3)
 
 ### Layout concept
 
-The page reads top to bottom like the morning check: what happened (three sentences), how big (six tiles), the shape of it (hero), why (the net sales tree), then where (mix, discount, availability, supply, movers). Everything is left aligned. Charts sit on a 12 column grid.
+The page reads top to bottom like the morning check: what happened (three sentences), how big (four tiles), why and its shape (the net sales tree with its chart open), then where (mix, discount, availability, supply, movers). Everything is left aligned. Charts sit on a 12 column grid.
 
 ### Principles
 
@@ -137,21 +150,11 @@ Numbers in these sketches are placeholders. The sample boards use their own made
 │ Platform ▾ Region ▾ State ▾ City ▾ Brand ▾ Category ▾ Variant ▾              │
 │ Daily Weekly Monthly │ Last 7 · Last 14 · Last 30 · Custom │ ◉ Compare  4–17 Dec│
 ├──────────────────────────────────────────────────────────────────────────────┤
-│ Net sales rose 4.8% to ₹6.12 Cr, led by Blinkit.                             │
-│ Discount fell 0.6 points to 19.4%, the lowest in 14 days.                    │
-│ OSA slipped to 91.2% as Zepto dropped in Pune and Delhi.                     │
-├────────────────┬───────────┬───────────┬───────────┬───────────┬────────────┤
-│ Net sales      │ GMV at MRP│ Units sold│ Discount  │ AOV  est. │ Weighted   │
-│ ₹6.12 Cr       │ ₹7.60 Cr  │ 3,21,450  │ 19.4%     │ ₹2,268    │ OSA 91.2%  │
-│ ▲ +4.8%  ~~~~  │ ▲ +3.9% ~~│ ▲ +2.1% ~~│ ▼ −0.6 pt │ ▲ +1.2% ~~│ ▼ −0.8 pt ~│
-├────────────────┴───────────┴───────────┴───────────┴───────────┴────────────┤
-│ How did net sales move day by day?                         Table  Copy data │
-│ ₹6.12 Cr, up 4.8% on the previous 14 days                                    │
-│        high 14 Dec ₹52.4 L ●                                                 │
-│   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 7-day average (thick orange)  │
-│   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ daily (thin soft orange)     │
-│   - - - - - - - - - - - - - - - - - - - - - - - previous 14 days (ghost)     │
-│                     ● low 9 Dec ₹38.1 L                                      │
+│ Net sales rose, mostly through bigger orders · Discount held steady ·        │
+│ Stock slipped on Zepto (Watch)                                               │
+├───────────────────┬───────────────────┬───────────────────┬──────────────────┤
+│ GMV at MRP        │ Units sold        │ Discount          │ Weighted OSA     │
+│ ₹7.60 Cr ▲ ~~~    │ 3,21,450 ▲ ~~~    │ 19.4% ▼ ~~~       │ 91.2% ▼ ~~~      │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ What drove net sales?   Net sales = Orders × AOV, AOV = ASP × ATQ             │
 │                          ┌──────────────┐                                     │
@@ -165,8 +168,8 @@ Numbers in these sketches are placeholders. The sample boards use their own made
 │                           │ ASP       │     │ ATQ est.  │                     │
 │                           └───────────┘     └───────────┘                     │
 │ ┌── clicked box opens here ───────────────────────────────────── Close × ──┐ │
-│ │ AOV each day: average day, change, previous, unit; line with dots,       │ │
-│ │ previous 14 days dashed, labels on high, low and last day                │ │
+│ │ Net sales open by default: 7-day average, each day, previous dashed,     │ │
+│ │ high and low, hover tip. Other boxes: that metric's line with dots       │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 ├─────────────────────────────────────┬────────────────────────────────────────┤
 │ Which platform sold the most?       │ Was discount unusual?                  │
@@ -245,9 +248,9 @@ All numbers come from the existing API, which uses Home's formulas. Units on eve
 
 | # | Chart | Question it answers | Form | Data source | Encoding | Hover | States |
 |---|---|---|---|---|---|---|---|
-| 1 | Headline sentences | What happened? | 3 sentences | KPI values now and previous | Scored rules: size of change × importance of metric. Ties and small moves give "held steady, within 2%" | none | "Not enough data for a comparison yet" |
-| 2 | KPI tiles (6) | How big? | Tile with sparkline | `home/cards/sales` and `home/cards/availability` for both ranges, sparklines from `trends/sales/<metric>` | Value with unit, arrow and sign, change. Sparkline 2px with ghost | Tile shows the previous value | Skeleton, "–" for no value |
-| 3 | Hero net sales | What shape did it have? | Line | `trends/sales/net_sales` now and previous | Daily thin `--chart-main-soft` 2px, 7-day average `--chart-main` 3px, ghost dashed 2px, high and low marked | Crosshair, tooltip with day, value, average, previous day value, change | Weekly and monthly: no average, ghost kept. Monthly gate message |
+| 1 | Headline sentences | What happened? | 3 sentences, no numbers that the tiles or tree already show | KPI values now and previous | Scored rules: size of change × importance of metric. Ties and small moves give "held steady, within 2%" | none | "Not enough data for a comparison yet" |
+| 2 | KPI tiles (4: GMV at MRP, Units sold, Discount, Weighted OSA) | How big? | Tile with sparkline | `home/cards/sales` and `home/cards/availability` for both ranges, sparklines from `trends/sales/<metric>` | Value with unit, arrow and sign, change. Sparkline 2px with ghost | Tile shows the previous value | Skeleton, "–" for no value |
+| 3 | Net sales chart (opens from the Net sales box, open by default) | What shape did it have? | Line | `trends/sales/net_sales` now and previous | Daily thin `--chart-main-soft` 2px, 7-day average `--chart-main` 3px, ghost dashed 2px, high and low marked | Crosshair, tooltip with day, value, average, previous day value, change | Weekly and monthly: no average, ghost kept. Monthly gate message |
 | 4 | Net sales tree | Which driver moved net sales? | Five boxes joined as a tree, click opens one full line chart | `trends/sales/` net_sales, cities_where_sold, aov, asp, atq | Each box: value, unit, change, small line with ghost. Orange lines to the boxes that moved net sales most. Open chart: that metric only, every day, ghost dashed, unit, dots, labels on high, low and last day | Click a box opens its chart under the tree, one at a time. Same box again or Close hides it. Hover a day on the open chart shows that day | Estimate tags on Orders, AOV, ATQ. Orders, AOV and ATQ charts show an average day at the top, with a note on why it differs from the box |
 | 5 | Platform mix | Which platform sold the most? | 100% stacked area | `trends/sales/platform_mix` (unit share, Home's rule) | Platform colours, end labels in ink, 2px surface gaps | Tooltip with each share and the units behind it | One platform picked: its share of all platforms as a line, as Home does |
 | 6 | Discount | Was discount unusual? | Lines with a band | `trends/sales/discount_pct` (combined from totals, and per platform) | Combined 3px orange, platforms 2px, band p25 to p75 of the shown days, marker on days above the band | Tooltip with each platform and the band | Fewer than 7 periods: no band, a note says why |

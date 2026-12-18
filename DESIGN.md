@@ -91,8 +91,13 @@ The dataviz palette validator, light mode, on white:
 
 Trends keeps Home's page width (1320px), so a 1920 screen shows the same layout with more margin, as Home does. On phones the dashboard's own phone rules apply: the sidebar becomes the menu button, cards and charts go one per row, KPI tiles two per row.
 
-Order on the page: filters, period bar, Top line (three headline cards, six KPI tiles, the net sales chart), Net sales tree (five boxes, a click opens that metric's full chart under the tree), Platform mix, discount and supply (mix beside discount, supply full width under them), Availability by platform (heatmap), Cities that moved (risers and fallers side by side).
+Order on the page: filters, period bar, Top line (three headline cards, four KPI tiles: GMV at MRP, Units sold, Discount, Weighted OSA), Net sales tree (five boxes, Net sales chart open under them by default, a click opens another box's chart), Platform mix, discount and supply (mix beside discount, supply full width under them), Availability by platform (heatmap), Cities that moved (risers and fallers side by side).
 
 ## 5. Mapping to code (plan only, not built yet)
 
 Chart colours go into one `CHART` object in the Trends code and a few `--chart-*` variables added to the end of styles.css. No existing variable changes.
+
+
+## One number, one place
+
+Every number shows once on the page. Net sales, Orders, AOV, ASP and ATQ live in the tree. The tiles show only what the tree doesn't. Headline cards tell the story in words. A chart opened from a box shows the days, never the box's own figure again.
