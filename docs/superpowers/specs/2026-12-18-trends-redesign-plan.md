@@ -4,6 +4,17 @@ Date: 18 Dec 2026. Status: plan only, waiting for Nikhil's go (brief step 5). No
 Look and tokens: `DESIGN.md` at the repo root. Element list: `docs/trends-ui-inventory.md`.
 Sample layouts to look at: the "HUFT Trends redesign samples" page (link in the report). Every number on it is made up.
 
+## 0. Changes after Nikhil's review (version 2, 18 Dec)
+
+Nikhil's feedback on the first samples: he did not like the city heatmap, the overall dashboard design must stay the same (fonts and everything), and chart colours were too loud.
+
+1. **Dashboard look kept exactly.** The samples now use the real `site/styles.css` and the real sidebar, dark header, filter card, chips, cards, insight cards, KPI tiles, band headings and footnotes. Only the chart drawings are new. DESIGN.md is rewritten around this.
+2. **City heatmap dropped.** Availability shows platform rows only. The "Top 15 cities" switch is gone, so no new endpoint is needed.
+3. **Muted chart colours.** Softer versions of the same hues, told apart by end labels, thickness and dashes. Home keeps its own colours.
+4. **No dark theme and no theme switch**, since the dashboard has none today. The brief's theme toggle is left out unless Nikhil asks for it.
+5. **Same page width as Home (1320px).** The 1920 layout is the 1440 layout with more margin, as Home does. The wider 1920 grid below is no longer the plan.
+6. Where this file still mentions dark mode, the theme toggle, city rows or a wider 1920 grid, version 2 replaces it.
+
 ## 1. Audit of the current Trends page
 
 Read on branch `trends-redesign` at commit 6f52072 (my Dec 15 version) and its base `trends-ui`.
@@ -110,7 +121,7 @@ Numbers in these sketches are placeholders. The sample boards use their own made
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ HUFT  Home  Trends                                     Light Dark System    │
+│ Sidebar rail │ dark header "Trends" (as today)                              │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Platform ▾ Region ▾ State ▾ City ▾ Brand ▾ Category ▾ Variant ▾              │
 │ Daily Weekly Monthly │ Last 7 · Last 14 · Last 30 · Custom │ ◉ Compare  4–17 Dec│
@@ -223,11 +234,11 @@ Shared: one hover day across all time charts, Table toggle on every chart, Copy 
 ## 7. Decisions for Nikhil
 
 1. **Keep the API as the source.** The brief says browser `HUFT_METRICS`. The app moved to the API on purpose. I suggest keeping the API and keeping the Trends equals Home tests.
-2. **City heatmap.** There is no endpoint for availability by city by day. Server changes are out of scope. Options: (a) heatmap rows are platforms only for now, (b) 15 calls, one per city, which is slow, (c) allow one small new endpoint. I suggest (a) now and (c) as a later change he approves.
+2. **City heatmap.** Settled in version 2: dropped. Platform rows only.
 3. **Product movers.** No endpoint gives product rows for two ranges. I suggest cities only for now.
 4. **Supply gap.** Units lost counts closed POs only. The gap between ordered and received also includes POs still open. I suggest the shaded gap is labelled "not received yet or lost" and the units lost number sits in the tooltip.
 5. **Quick periods change** from the Dec 15 pick (7, 30, 90 days, this month, all) to the brief's Last 7, 14, 30 and Custom, default 14.
-6. **Rubik.** It loads from Google Fonts today. I suggest adding the free Rubik font files to `site/vendor/fonts/` instead, so it works offline and fits the brief's no CDN rule. This adds files to the repo, not a new library.
+6. **Rubik.** It loads from Google Fonts today. I suggest adding the free Rubik font files to `site/vendor/fonts/` instead, so it works offline and fits the brief's no CDN rule. The font looks exactly the same. This adds files to the repo, not a new library.
 7. **Fill rate target.** The rulebook has a low fill rate rule (`lowFillRatePct`) but no target line. The rule is 85%, and the samples show it as a "Low below 85%" line. Keep it?
 8. **Independent review agent** at the end, as the brief asks. It needs his yes.
 
