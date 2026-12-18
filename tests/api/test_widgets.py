@@ -125,3 +125,40 @@ def test_config_reads_an_api_section(tmp_path):
                  'secure_cookie = false\nsite_dir = "site"\n')
     cfg = load(str(p))
     assert cfg.data_db == "a.db" and cfg.secret_key == b"k" and cfg.secure_cookie is False and cfg.site_dir == "site"
+
+
+@pytest.fixture
+def trends_client(tmp_path):
+    """A viewer who can open Trends, with both supply platforms on 20 Sep."""
+    M.clear_cache()
+    from api import loader
+    path = small_db.make(tmp_path / "huft.db")
+    conn = dbmod.open_data_rw(path)
+    loader.replace_day(conn, "fact_supply", "2026-09-20", small_db.SUPPLY["2026-09-20"] + [
+        ("2026-09-20", "Instamart", "Delhi", 1, 1, 50, 50, 50, 50, 50, 0, 2.0, 1)])
+    conn.execute("INSERT INTO dim_product(platform, variant, variant_no, brand, category, variant_name, size, grp) "
+                 "VALUES('Instamart', '4', '4', 'B1', 'Dog Food', 'Var 4', '1 kg', '0')")
+    conn.commit()
+    conn.close()
+    cfg = Config(data_db=path, auth_db=str(tmp_path / "auth.db"),
+                 secret_key=Fernet.generate_key(), secure_cookie=False, clock=Clock())
+    app = create_app(cfg)
+    conn = dbmod.open_auth(cfg.auth_db)
+    store.create_user(conn, "viewer1", "correct-horse-battery", role="viewer", pages=["home", "trends"], now=cfg.clock())
+    conn.close()
+    c = app.test_client()
+    c.h = csrf(login(c, "viewer1", "correct-horse-battery"))
+    return c
+
+
+def test_trend_supply_gives_both_platforms_together_from_totals(trends_client):
+    body = dict(BODY, **{"from": "2026-09-20", "to": "2026-09-21", "grain": "day"})
+    r = post(trends_client, "/trends/supply/grn_fill_rate_pct", body).get_json()["data"]
+    assert r["platforms"] == ["Zepto", "Instamart"]
+    day = dict(BODY, **{"from": "2026-09-20", "to": "2026-09-20"})
+    home = post(trends_client, "/home/cards/supply", day).get_json()["data"]["top"]
+    assert r["all"][0] == pytest.approx(home["grn_fill_rate_pct"]) == pytest.approx(100 * 130 / 150)
+    per = [r["by_platform"][p][0] for p in r["platforms"]]
+    assert r["all"][0] != pytest.approx(sum(per) / len(per))     # not the plain mean of the platforms
+    ordered = post(trends_client, "/trends/supply/units_ordered", body).get_json()["data"]
+    assert ordered["all"] == [150, 50]

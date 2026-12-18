@@ -298,6 +298,8 @@ def trend_supply(conn, f, body, metric):
     series = M.supply_series(conn, f, ps, sp, grain) if picked else []
     return {"metric": metric, "grain": grain, "periods": ps if picked else [], "gated": gated, "months": months,
             "min_months": M.MIN_MONTHS, "platforms": picked,
+            # The picked supply platforms together, from their totals (never a mean of the platforms).
+            "all": [_finite(s["top"][metric]) for s in series],
             "by_platform": {p: [_finite(s["perPlatform"][p][metric]) for s in series] for p in picked}}
 
 
