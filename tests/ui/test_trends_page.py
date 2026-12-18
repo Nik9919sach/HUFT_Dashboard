@@ -357,7 +357,7 @@ def test_widths(site, browser, width):
 @el("reduced-motion")
 def test_reduced_motion(site, browser):
     pg = open_trends(browser, site, reduced_motion="reduce")
-    moving = pg.evaluate("""() => Array.from(document.querySelectorAll('#page-trends *')).filter(e => {
+    moving = pg.evaluate("""() => Array.from(document.querySelectorAll('#page-trends .tr-section *')).filter(e => {
         const s = getComputedStyle(e); return (s.animationName !== 'none' && parseFloat(s.animationDuration) > 0.01)
           || parseFloat(s.transitionDuration) > 0.01; }).length""")
     assert moving == 0
@@ -393,3 +393,83 @@ def test_bench_draws_every_part(site, browser, width):
     pg.screenshot(path=str(Path(__file__).parent / "screens" / f"bench-{width}.png"), full_page=True, animations="disabled")
     assert errors == []
     ctx.close()
+
+
+# ---------- regression tests for the independent review's findings (docs/trends-review.md) ----------
+@el("tr-custom")
+def test_custom_dates_past_the_data_end_at_the_last_day(page):
+    sd = page.evaluate("() => window.HUFT_STATE.salesDates")
+    click_and_settle(page, '[data-el="tr-preset-custom"]')
+    d = draws(page)
+    page.evaluate("""(v) => { const a = document.getElementById('tr-from'), b = document.getElementById('tr-to');
+      a.value = v[0]; b.value = v[1]; b.dispatchEvent(new Event('change', { bubbles: true })); }""", [sd[-3], "2099-01-31"])
+    settle(page, d)
+    st = page.evaluate("() => window.HUFT_TRENDS.state")
+    assert st["to"] == sd[-1], st
+    assert text(page, "tr-range").startswith("Data covers")
+    d = draws(page)
+    page.evaluate("""() => { const a = document.getElementById('tr-from'), b = document.getElementById('tr-to');
+      a.value = '2099-01-01'; b.value = '2099-01-31'; b.dispatchEvent(new Event('change', { bubbles: true })); }""")
+    page.wait_for_timeout(200)
+    assert text(page, "tr-range").startswith("No data in the picked dates")
+    assert page.locator("#trend-empty").is_visible()
+    click_and_settle(page, '[data-el="tr-preset-14d"]')
+
+
+@el("tr-headlines-error")
+def test_cards_failure_shows_retry_and_keeps_the_open_chart(site, browser):
+    pg = open_trends(browser, site)
+    pg.route("**/api/v1/home/cards/sales", lambda r: r.fulfill(status=500, body="{}"))
+    d = draws(pg)
+    pg.click('[data-el="tr-preset-7d"]')
+    wait(pg, f"() => window.HUFT_TRENDS.draws > {d}")
+    wait(pg, "() => !!document.querySelector('[data-el=\"tr-headlines-error\"]')")
+    assert pg.locator('[data-el="tr-headlines-error"] button').count() == 1
+    assert pg.locator('[data-el="tr-open-net-plot"]').count() == 1      # its own numbers loaded fine
+    pg.unroute("**/api/v1/home/cards/sales")
+    pg.locator('[data-el="tr-headlines-error"] button').click()
+    wait(pg, "() => document.querySelectorAll('[data-el^=\"tr-headline-\"]').length === 3")
+    pg.context.close()
+
+
+@el("tr-avail-cell")
+def test_heat_cells_work_from_the_keyboard(page):
+    cell = page.locator('[data-el="tr-avail-cell"][tabindex="0"]')
+    assert cell.count() == 1                                            # one tab stop for the grid
+    cell.focus()
+    assert page.locator(".tr-heat-tip").count() == 1                    # the value shows on focus
+    page.keyboard.press("ArrowRight")
+    assert page.evaluate("() => document.activeElement.getAttribute('data-ci')") == "1"
+    page.keyboard.press("End")
+    n = page.locator('[data-el="tr-avail-cell"][data-ri="0"]').count()
+    assert page.evaluate("() => document.activeElement.getAttribute('data-ci')") == str(n - 1)
+
+
+@el("tr-open-net-plot")
+def test_every_time_chart_takes_focus_and_has_a_summary(page):
+    for key in ("tr-open-net", "tr-mix", "tr-discount", "tr-supply"):
+        plot = page.locator(f'[data-el="{key}-plot"]')
+        label = plot.get_attribute("aria-label")
+        assert " from " in label and "Highest" in label, (key, label)
+        assert plot.locator('[tabindex="0"]').count() >= 1, key
+
+
+@pytest.mark.parametrize("width", [320, 390])
+@el("tr-bar")
+def test_touch_targets_on_a_phone(site, browser, width):
+    pg = open_trends(browser, site, width=width, height=900)
+    small = pg.evaluate("""() => Array.from(document.querySelectorAll('#page-trends .tr-section button, [data-el="tr-bar"] button')).filter((b) => b.offsetParent)
+      .filter((b) => !b.closest('.kpi-strip') && !b.classList.contains('tr-box')).map((b) => [b.textContent.trim(), b.getBoundingClientRect().height])
+      .filter((x) => x[1] < 44)""")
+    rows = pg.evaluate("() => Array.from(document.querySelectorAll('[data-el=\"tr-movers-row\"] .tr-mover-hit')).map((r) => r.getBoundingClientRect().height)")
+    pg.context.close()
+    assert not small, small
+    assert all(h >= 44 for h in rows), rows
+
+
+@el("tr-avail-grid")
+def test_no_text_under_12px_on_trends(page):
+    tiny = page.evaluate("""() => Array.from(document.querySelectorAll('#page-trends .tr-section *')).filter((n) => n.offsetParent !== null || n instanceof SVGElement)
+      .filter((n) => Array.from(n.childNodes).some((c) => c.nodeType === 3 && c.textContent.trim()))
+      .map((n) => [n.textContent.trim().slice(0, 30), parseFloat(getComputedStyle(n).fontSize)]).filter((x) => x[1] < 12)""")
+    assert not tiny, tiny[:10]

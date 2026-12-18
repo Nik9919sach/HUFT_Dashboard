@@ -173,11 +173,34 @@
     check("Narrow cell away from the line rounds as usual", C.cellLabel(84.6, { below: 80 }, false) === "85" && C.cellLabel(80.2, { below: 80 }, false) === "80");
     // ---------- heatmap cell width (bug 2: 14 days on a phone drew a grid wider than its card) ----------
     check("Heat cells shrink to fit a phone card", 76 + 14 * C.heatCellWidth(284, 76, 14) <= 284, String(C.heatCellWidth(284, 76, 14)));
-    check("Heat cells shrink to fit 30 days on a phone", 76 + 30 * C.heatCellWidth(284, 76, 30) <= 284, String(C.heatCellWidth(284, 76, 30)));
     check("Heat cells keep a usable width when space is wide", C.heatCellWidth(1204, 100, 14) === 78);
-    check("Heat cells never go below 4 px", C.heatCellWidth(100, 76, 60) === 4);
     check("Heat cells of no periods", C.heatCellWidth(500, 76, 0) === 0);
     check("Cell label of a gap is empty", C.cellLabel(null, { below: 80 }, true) === "");
+
+    // ---------- review findings (independent review, 18 Dec) ----------
+    const plat = (rows) => rows.map((r) => ({ platform: r[0], m: { weighted_osa_pct: r[1] } }));
+    const mixed = C.headlines({ now: { net_sales: 100, discount_pct: 10 }, prev: { net_sales: 100, discount_pct: 10 }, days: 14,
+      platformsNow: plat([["Blinkit", 84.4], ["Instamart", 83], ["Zepto", 80.2]]), platformsPrev: plat([["Blinkit", 80], ["Instamart", 80], ["Zepto", 80]]) })[2];
+    check("Stock: a rise on some platforms and none falling is not held steady", mixed.title === "Stock improved on Blinkit and Instamart" && mixed.text === "Zepto held.", JSON.stringify(mixed));
+    const fromZero = C.headlines({ now: { net_sales: 500, discount_pct: 10 }, prev: { net_sales: 0, discount_pct: 10 }, days: 7, platformsNow: [], platformsPrev: [] })[0];
+    check("Net sales up from nothing is not held steady", fromZero.title === "Net sales started" && /no sales in the previous 7 days/.test(fromZero.text), JSON.stringify(fromZero));
+    const bothZero = C.headlines({ now: { net_sales: 0, discount_pct: 0 }, prev: { net_sales: 0, discount_pct: 0 }, days: 7, platformsNow: [], platformsPrev: [] })[0];
+    check("No sales in either period says so", bothZero.title === "No sales in either period", JSON.stringify(bothZero));
+    const dd = ["2026-10-19", "2026-10-20", "2026-12-16", "2026-12-17"];
+    const cl = C.clampToData("2026-12-10", "2027-01-20", dd);
+    check("Custom dates past the data end at the last day of data", cl.from === "2026-12-10" && cl.to === "2026-12-17" && cl.clamped && !cl.none, JSON.stringify(cl));
+    const cl2 = C.clampToData("2026-09-01", "2026-10-25", dd);
+    check("Custom dates before the data start at the first day of data", cl2.from === "2026-10-19" && cl2.to === "2026-10-25" && cl2.clamped, JSON.stringify(cl2));
+    check("Custom dates wholly after the data have no data", C.clampToData("2027-02-01", "2027-02-10", dd).none === true);
+    check("Custom dates inside the data stay as picked", same(C.clampToData("2026-10-20", "2026-12-16", dd), { from: "2026-10-20", to: "2026-12-16", clamped: false, none: false }));
+    check("Tree path note stays quiet when net sales held steady", C.treeNote(3, 0.998) === null && C.treeNote(1, 1.2) === null, String(C.treeNote(3, 0.998)));
+    check("Tree path note names a rise", C.treeNote(3, 1.08) === "The orange path shows where most of the rise came from.");
+    check("Tree path note names a fall", C.treeNote(2, 0.9) === "The orange path shows where most of the fall came from.");
+    const fmtT = (v) => "₹" + v;
+    const sm = C.lineSummary("Net sales", ["4 Dec", "5 Dec", "6 Dec"], [1000, 3000, null], fmtT);
+    check("Chart summary gives first, last, high and low", sm === "Net sales from ₹1000 on 4 Dec to ₹3000 on 5 Dec. Highest ₹3000 on 5 Dec, lowest ₹1000 on 4 Dec.", sm);
+    check("Chart summary with no numbers says so", C.lineSummary("Net sales", ["4 Dec"], [null], fmtT) === "Net sales: no numbers in the picked dates.");
+    check("Heat cells stay at least 12 px wide and scroll after that", C.heatCellWidth(284, 76, 30) === 12 && C.heatCellWidth(100, 76, 60) === 12);
 
   }
 

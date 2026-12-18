@@ -20,7 +20,7 @@ Ids are the `data-el` (or `id`) each element carries in the page, so tests, the 
 
 | Id | Element | Notes |
 |---|---|---|
-| `tr-headlines` | Three headline cards (`tr-headline-0` to `-2`) | Home's `.insights` markup and rules |
+| `tr-headlines` | Three headline cards (`tr-headline-0` to `-2`) | Home's `.insights` markup. `tr-headlines-error` with Retry when Home's numbers fail |
 | `tr-kpis` | Four KPI tiles | GMV at MRP, Units sold, Discount (neutral, change in points), Weighted OSA (change in points) |
 | `tr-kpi-<key>` | One tile, a button | Value plus spark (line and dashed ghost). A click scrolls to its chart |
 
@@ -45,7 +45,7 @@ Ids are the `data-el` (or `id`) each element carries in the page, so tests, the 
 
 | Id | Element | Notes |
 |---|---|---|
-| `tr-avail` | Heatmap, platforms by period | `tr-avail-switch` (OSA, OOS, Listing), `tr-avail-grid`, `tr-avail-cell` (`data-low="1"` past the line: OSA under 80, OOS over 20, Listing under 50), `tr-avail-legend`, `tr-avail-sr-table` for screen readers |
+| `tr-avail` | Heatmap, platforms by period | `tr-avail-switch` (OSA, OOS, Listing), `tr-avail-grid`, `tr-avail-cell` (`data-low="1"` past the line: OSA under 80, OOS over 20, Listing under 50), `tr-avail-legend`, `tr-avail-sr-table` for screen readers. One tab stop, arrow keys move between cells |
 
 ### Cities that moved (`tr-movers-band`)
 

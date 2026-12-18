@@ -155,7 +155,7 @@
 
   async function pageChecks() {
     // ---------- The Trends page in the real dashboard (needs the API and a signed-in session) ----------
-    const w = window.open("index.html?navtest&v=2026-12-18a&t=" + Date.now() + "#trends", "huft-trends-check", "width=1320,height=900");
+    const w = window.open("index.html?navtest&v=2026-12-18b&t=" + Date.now() + "#trends", "huft-trends-check", "width=1320,height=900");
     if (!w) { check("The check window opened (allow pop-ups for this page)", false); return; }
     await new Promise((r) => w.addEventListener("load", r, { once: true }));
     const d = w.document;

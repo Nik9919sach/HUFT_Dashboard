@@ -19,7 +19,40 @@ need Chromium, which can't download in the cloud, so those run on Nikhil's PC.
 
 ## Found by the independent review
 
-See the section at the end, added after the review.
+A separate review agent got only the element list, the brief and the page. It ran the real page code against
+the made-up API and read the code. It reported 19 findings, 4 of them high. Numbers matched Home for every
+day, week and metric it tried.
+
+| # | Element | What was wrong | Fix | Guard |
+|---|---|---|---|---|
+| R1 (high) | `tr-headline-2` | OSA up on two platforms and flat on one read "Stock held steady" | New case: "Stock improved on Blinkit and Instamart. Zepto held." | calc test "a rise on some platforms and none falling" |
+| R2 (high) | `tr-custom`, `tr-range` | Dates past the data compared 8 days with 42 and showed GMV down 80%. Dates wholly outside showed ₹0 with no hint | Custom dates are kept inside the data and the range line says so. Wholly outside shows "No data in the picked dates" with the data's dates | calc tests for `clampToData`, `test_custom_dates_past_the_data_end_at_the_last_day` |
+| R3 (high) | Every Recharts chart | No chart could take keyboard focus | Recharts keyboard layer on every time chart (Tab to the chart, arrow keys step through the days), focus ring | `test_every_time_chart_takes_focus_and_has_a_summary`, static check |
+| R4 (high) | `tr-avail-cell` | Hover only, value never showed on keyboard focus. Cell text 11 px | One tab stop for the grid, arrow keys, Home and End move between cells and show the value. Text 12 px | `test_heat_cells_work_from_the_keyboard`, static check |
+| R7 | `tr-headlines`, `tr-kpis`, `tr-tree-open` | When Home's numbers failed, headlines stayed as skeletons forever, tiles showed "–" with no word, and the open chart vanished though its own numbers loaded | Headlines show the error with Retry, tiles say so, the open chart stays | `test_cards_failure_shows_retry_and_keeps_the_open_chart` |
+| R8 | Every chart's label | Screen readers heard a list of line names | One line summary: first, last, highest and lowest value. Dumbbells got a label too | calc tests for `lineSummary`, the focus test above |
+| R9 | Buttons on phone | Table, Copy, legend, Close and switches were about 24 px tall, mover rows 36 px | 44 px on phones and touch screens | `test_touch_targets_on_a_phone` (320 and 390 px) |
+| R10 | `tr-avail-grid` at 320 px | Cells shrank to 5 px and the row names scrolled away with the grid | Cells stay at least 12 px and the grid scrolls inside its card, row names stay put | calc test for `heatCellWidth`, the widths test |
+| R12 | `tr-headline-0` | Sales up from zero read "held steady" | "Net sales started" and "No sales in either period" | two calc tests |
+| R13 | `tr-discount` axis | Whole number % ticks could repeat (17%, 17%, 18%) | Axis shows one decimal when a tick is not whole | Seen on his PC only |
+| R14 | Empty states | Said nothing about what to change | "Try a longer range, or all cities and products." | Read in the harness |
+| R16 | `tr-tree-sentence` | Named "the fall" for a 0.2% move | Quiet when net sales held within 2%, as the headline says | calc tests for `treeNote` |
+| R17 | Wording | "₹76,923 INR per order", OSA unit starting with "%", orders note always "a little above", supply table "PO date" by week, "All" against "All picked platforms" | Fixed each | Read in the harness |
+| R18 | Small text and thin lines | Badges, units, tags and hints at 10 to 11 px; ghost spark, grey tree links and the 85% line at 1.5 px | 12 px and 2 px on Trends only, so Home looks the same | `test_no_text_under_12px_on_trends`, static check |
+
+Left as they are, with the reason:
+
+- R5, the monthly gate counts calendar months touched (31 Oct to 1 Dec passes). This is the rule in the agreed spec and the server applies it the same way. Tightening it needs a server change, which this redesign keeps out of scope.
+- R6, weekly ghost lines line up week by week, so a part week can sit on a full week. The current part weeks are marked, the ghost's are not yet. A fair fix needs a decision on how to compare part weeks.
+- R11, a filter change took 435 to 460 ms for the reviewer and 180 to 306 ms for me, on made-up data. Most of it is 29 API calls. Getting under 200 ms needs fewer, bigger API answers, a server change. To be measured on his PC by `test_filter_change_under_200ms_on_30_days`.
+- R15, one headline card when Compare is off or there is no earlier data. Kept on purpose: there is nothing to compare.
+- R19, the GMV at MRP tile opens the net sales chart, because GMV has no chart of its own on the page.
+- The server's message for an unknown city has a typo ("citie"). It is in the API, outside this page.
+
+## Self critique
+
+- Removed one decoration: the moving shimmer on loading blocks. The brief allows motion only for the first draw and filter changes, so the blocks are now calm and still.
+- The tiles lifted 2 px on hover while Home's cards lift 1 px. Now 1 px, the same as Home.
 
 ## Seen but not fixed (were there before this work)
 

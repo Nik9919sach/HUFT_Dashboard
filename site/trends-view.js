@@ -45,7 +45,7 @@
   };
   const AXIS = {
     money: (v) => C.shortNum(v, true), whole: (v) => C.shortNum(v, false),
-    one: (v) => (Math.abs(v) >= 1e5 ? C.shortNum(v, false) : dec1.format(v)), pct: (v) => inr0.format(v) + "%",
+    one: (v) => (Math.abs(v) >= 1e5 ? C.shortNum(v, false) : dec1.format(v)), pct: (v) => (Number.isInteger(v) ? inr0 : dec1).format(v) + "%",
   };
   const lastOf = (vals) => { for (let i = (vals || []).length - 1; i >= 0; i--) if (ok(vals[i])) return vals[i]; return null; };
 
@@ -236,14 +236,20 @@
     if (!width || width < 40) return html`<div style=${{ height: height + "px" }}></div>`;
     const every = C.labelEvery(periods.length, width - 80, 58);
     const right = rightPad != null ? rightPad : ends && ends.length ? 84 : 16;
-    return html`<div className="tr-plot" data-el=${id + "-plot"} role="img" aria-label=${lines.filter((l) => !l.hide && !l.noTip).map((l) => l.name).join(", ")}>
-      <${ComposedChart} width=${width} height=${height} data=${data} margin=${{ top: 18, right: right, bottom: 4, left: 0 }}
+    // What a screen reader says: the main line's first, last, high and low. Arrow keys then step through the days.
+    const shown = lines.filter((l) => !l.hide && !l.noTip);
+    const main = shown.find((l) => l.strong) || shown[0];
+    const summary = main ? C.lineSummary(main.name, periods.map((p) => p.label), main.values, main.fmt || axisFmt) +
+      (shown.length > 1 ? " Also shows " + shown.filter((l) => l !== main).map((l) => l.name).join(", ") + "." : "") : "No lines to show.";
+    return html`<div className="tr-plot" data-el=${id + "-plot"} role="group" aria-label=${summary}>
+      <${ComposedChart} width=${width} height=${height} data=${data} margin=${{ top: 18, right: right, bottom: 4, left: 0 }} accessibilityLayer=${true}
+        title=${summary}
         syncId=${SYNC} syncMethod="value" ...${chartHover}>
         <${CartesianGrid} vertical=${false} stroke=${CH.grid} />
         <${XAxis} dataKey="label" interval=${every - 1} tickLine=${false} axisLine=${{ stroke: CH.line2 }} tickMargin=${8} tick=${TICK} padding=${{ left: 8, right: 8 }} />
         <${YAxis} width=${64} tickLine=${false} axisLine=${false} tickCount=${5} tickFormatter=${axisFmt} domain=${yDomain || ["auto", "auto"]} tick=${TICK} />
         ${band ? html`<${ReferenceArea} y1=${band.lo} y2=${band.hi} fill=${CH.band} fillOpacity=${1} stroke="none" ifOverflow="extendDomain" />` : null}
-        ${refLine ? html`<${ReferenceLine} y=${refLine.y} stroke=${CH.bad} strokeDasharray="4 4" strokeWidth=${1.5} ifOverflow="extendDomain"
+        ${refLine ? html`<${ReferenceLine} y=${refLine.y} stroke=${CH.bad} strokeDasharray="4 4" strokeWidth=${2} ifOverflow="extendDomain"
           label=${{ value: refLine.label, position: "insideTopRight", fill: CH.bad, fontSize: 12, fontFamily: CH.font }} />` : null}
         <${Tooltip} content=${html`<${Tip} lines=${lines} grain=${grain} extra=${extraTip} />`} cursor=${{ stroke: CH.line2, strokeWidth: 1 }} isAnimationActive=${false} />
         ${lines.map((l) => (l.area
@@ -265,7 +271,9 @@
     percent: html`<svg viewBox="0 0 24 24"><path d="M5 19L19 5" /><circle cx="7" cy="7" r="2.2" /><circle cx="17" cy="17" r="2.2" /></svg>`,
     shelf: html`<svg viewBox="0 0 24 24"><path d="M3 4h18M3 12h18M3 20h18" /><path d="M6 4v4h4V4M13 12v4h5v-4" /></svg>`,
   };
-  function Headlines({ items, status }) {
+  function Headlines({ items, status, error, onRetry }) {
+    if (!items && status === "error") return html`<div className="insights" data-el="tr-headlines"><p className="chart-empty tr-state" data-el="tr-headlines-error">
+      ${"Couldn't load the headlines. " + (error || "")}${onRetry ? html` <button type="button" className="tv-toggle" onClick=${onRetry}>Retry</button>` : null}</p></div>`;
     if (!items) return html`<div className="insights" data-el="tr-headlines" aria-busy=${status === "loading"}>${[0, 1, 2].map((i) => html`<div className="insight tr-skel-insight" key=${i}></div>`)}</div>`;
     return html`<div className="insights" data-el="tr-headlines">${items.map((x, i) => html`<article className=${"insight insight-" + x.tone} key=${i} data-el=${"tr-headline-" + i}>
       <span className="insight-icon" aria-hidden="true">${ICON[x.icon] || ICON.crown}</span>
@@ -291,7 +299,7 @@
       return d.trim();
     };
     return html`<svg className="kpi-spark" viewBox=${"0 0 " + W + " " + H} preserveAspectRatio="none" aria-hidden="true">
-      ${prev ? html`<path d=${path(prev)} fill="none" stroke=${CH.ghost} strokeWidth="1.5" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />` : null}
+      ${prev ? html`<path d=${path(prev)} fill="none" stroke=${CH.ghost} strokeWidth="2" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />` : null}
       <path className="kpi-spark-line" d=${path(cur || [])} fill="none" stroke=${color || CH.main} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>`;
   }
@@ -349,7 +357,7 @@
       kids.forEach((k) => {
         const [kx, ky] = mid(k), on = hot.has(parent) && hot.has(k);
         links.push(html`<path key=${parent + k} data-el=${"tr-tree-link-" + parent + "-" + k} className=${on ? "hot" : ""} d=${"M" + px + "," + py + " V" + ys + " H" + kx + " V" + ky}
-          fill="none" stroke=${on ? CH.main : CH.line2} strokeWidth=${on ? 2.5 : 1.5} />`);
+          fill="none" stroke=${on ? CH.main : CH.line2} strokeWidth=${on ? 2.5 : 2} />`);
       });
       const gx = (pos[kids[0]][0] + bw + pos[kids[1]][0]) / 2;
       links.push(html`<text key=${parent + "x"} x=${gx} y=${pos[kids[0]][1] + bh / 2 + 7} textAnchor="middle" fontSize="22" fill=${CH.text2} fontFamily=${CH.font}>×</text>`);
@@ -424,7 +432,7 @@
           <span className="chart-sub" data-el="tr-tree-sub">${sub}</span></figcaption>
         ${body}
       </figure>
-      ${chart && open && s.status !== "error" && s.status !== "empty" ? html`<${OpenChart} o=${chart} onClose=${() => onOpen(null)} />` : null}
+      ${chart && open && s.status !== "empty" ? html`<${OpenChart} o=${chart} onClose=${() => onOpen(null)} />` : null}
     </div>`;
   }
 
@@ -463,7 +471,7 @@
     if (band) legendItems.push({ id: "band", name: "Usual range", kind: "box", color: CH.band });
     if (above.length) legendItems.push({ id: "above", name: "Above the usual range", kind: "dot", color: CH.main });
     const table = C.tableOf(p.periods, lines.slice().reverse().map((l) => ({ name: l.name, unit: "%", values: l.values, fmt: F.pct })), F.pct, p.grainCol);
-    const ends = w >= 420 ? lines.filter((l) => !l.hide).map((l) => ({ key: l.key, text: l.strong ? "All" : l.name, ink: !!l.strong, strong: !!l.strong })) : null;
+    const ends = w >= 420 ? lines.filter((l) => !l.hide).map((l) => ({ key: l.key, text: l.strong ? "All picked" : l.name, ink: !!l.strong, strong: !!l.strong })) : null;
     const sub = band ? "% of GMV at MRP. The shaded band is the usual range, the middle half of the periods shown." : "% of GMV at MRP";
     const shown = p.combined.filter(ok).length;
     const foot = !band && shown && !hidden.has("all") ? "Fewer than " + C.LOW_DAYS_FOR_BAND + " periods shown, so there is no usual range yet." : null;
@@ -489,7 +497,7 @@
     const fillLines = [{ key: "f", name: "Fill rate, closed POs", color: CH.ink, width: 2, values: p.fill, fmt: F.pct, dots: p.periods.length <= 31 }];
     const low = p.fill.map((v, i) => (ok(v) && v < p.lowFill ? { i: i, y: v, color: CH.bad } : null)).filter(Boolean);
     const table = C.tableOf(p.periods, [{ name: "Units ordered", unit: "units", values: p.ordered, fmt: F.whole }, { name: "Units received", unit: "units", values: p.received, fmt: F.whole },
-      { name: "Units lost, closed POs", unit: "units", values: p.lost, fmt: F.whole }, { name: "Fill rate, closed POs", unit: "%", values: p.fill, fmt: F.pct }], F.whole, "PO date");
+      { name: "Units lost, closed POs", unit: "units", values: p.lost, fmt: F.whole }, { name: "Fill rate, closed POs", unit: "%", values: p.fill, fmt: F.pct }], F.whole, p.grain === "week" ? "PO week" : p.grain === "month" ? "PO month" : "PO date");
     const fillVals = p.fill.filter(ok);
     const lo = fillVals.length ? Math.max(0, Math.min(p.lowFill - 5, Math.floor(Math.min.apply(null, fillVals) / 5) * 5)) : 0;
     return html`<div ref=${ref} data-el="tr-supply-wrap"><${Card} id="tr-supply" title="Did we receive what we ordered?" sub=${p.sub} table=${table} st=${p.st} h=${330}
@@ -510,34 +518,55 @@
   function Heat({ p }) {
     const [ref, w] = useSize();
     const [tip, setTip] = useState(null);
+    const [cur, setCur] = useState({ ri: 0, ci: 0 });
+    const gridRef = useRef(null);
     const hl = useHoverLabel();
     const inner = Math.max(0, w - 36);
     const labelW = inner < 480 ? 76 : 100;
     const n = p.periods.length;
     const cellW = C.heatCellWidth(inner, labelW, n);
     const cellH = 34;
-    const plotW = labelW + cellW * n;
+    const gridW = cellW * n, gridH = p.rows.length * cellH + 26;
     const scale = C.heatScale([].concat.apply([], p.rows.map((r) => r.values)), CH.heat.length);
     const isLow = (v) => ok(v) && p.low && (p.low.below != null ? v < p.low.below : v > p.low.above);
-    const showVals = cellW >= 34, wideVals = cellW >= 46, gap = cellW < 12 ? 0.5 : 1;
+    const showVals = cellW >= 34, wideVals = cellW >= 46, gap = cellW < 16 ? 0.5 : 1;
     const every = C.labelEvery(n, Math.max(1, inner - labelW), 50);
     const table = C.tableOf(p.periods, p.rows.map((r) => ({ name: r.name, unit: "%", values: r.values, fmt: F.pct })), F.pct, p.grainCol);
-    const svg = html`<svg width=${plotW} height=${p.rows.length * cellH + 26} role="img" aria-label=${p.metricName + " by platform, one cell per " + (p.grain || "day") + ". The table below has the same numbers."} data-el="tr-avail-grid">
+    const at = { ri: Math.min(cur.ri, Math.max(0, p.rows.length - 1)), ci: Math.min(cur.ci, Math.max(0, n - 1)) };
+    // One tab stop for the grid. Arrow keys, Home and End move between cells, and the value shows as on hover.
+    const move = (e, ri, ci) => {
+      const step = { ArrowRight: [0, 1], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key];
+      let to = null;
+      if (step) to = { ri: Math.max(0, Math.min(p.rows.length - 1, ri + step[0])), ci: Math.max(0, Math.min(n - 1, ci + step[1])) };
+      else if (e.key === "Home") to = { ri: ri, ci: 0 };
+      else if (e.key === "End") to = { ri: ri, ci: n - 1 };
+      if (!to) return;
+      e.preventDefault();
+      setCur(to);
+      const el = gridRef.current && gridRef.current.querySelector('[data-ri="' + to.ri + '"][data-ci="' + to.ci + '"]');
+      if (el && el.focus) el.focus();
+    };
+    // Row names sit outside the scrolling grid, so they stay in view when the grid scrolls sideways.
+    const names = html`<svg width=${labelW} height=${gridH} aria-hidden="true" className="tr-heat-names">
+      ${p.rows.map((r, ri) => html`<text key=${r.name} x=${0} y=${ri * cellH + cellH / 2 + 4} fontSize="13" fontFamily=${CH.font} fill=${CH.ink}>${r.name}</text>`)}</svg>`;
+    const svg = html`<svg ref=${gridRef} width=${gridW} height=${gridH} role="group" aria-label=${p.metricName + " by platform, one cell per " + (p.grain || "day") + ". Use the arrow keys to move between cells. The table below has the same numbers."} data-el="tr-avail-grid">
       <defs><pattern id="tr-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill=${CH.surface} /><line x1="0" y1="0" x2="0" y2="6" stroke=${CH.line2} strokeWidth="2" /></pattern></defs>
       ${p.rows.map((r, ri) => html`<g key=${r.name}>
-        <text x=${0} y=${ri * cellH + cellH / 2 + 4} fontSize="13" fontFamily=${CH.font} fill=${CH.ink}>${r.name}</text>
         ${r.values.map((v, ci) => {
-          const b = scale.bin(v), x = labelW + ci * cellW, y = ri * cellH;
-          const on = hl != null && p.periods[ci].label === hl;
+          const b = scale.bin(v), x = ci * cellW, y = ri * cellH;
+          const on = (hl != null && p.periods[ci].label === hl) || (tip && tip.ri === ri && tip.ci === ci);
           const lowNow = isLow(v);
-          return html`<g key=${ci} data-el="tr-avail-cell" data-low=${lowNow ? "1" : "0"} onMouseEnter=${() => setTip({ ri: ri, ci: ci })} onMouseLeave=${() => setTip(null)}>
-            <rect x=${x + gap} y=${y + 1} width=${cellW - 2 * gap} height=${cellH - 2} rx=${cellW < 12 ? 1 : 3} fill=${b < 0 ? "url(#tr-hatch)" : CH.heat[b]}
-              stroke=${lowNow ? CH.bad : on ? CH.ink : "none"} strokeWidth=${lowNow || on ? (cellW < 12 ? 1 : 2) : 0} />
-            ${showVals && ok(v) ? html`<text x=${x + cellW / 2} y=${y + cellH / 2 + 4} textAnchor="middle" fontSize="11" fontFamily=${CH.font} fill=${b >= 4 ? CH.surface : CH.ink}>${C.cellLabel(v, p.low, wideVals)}</text>` : null}
+          return html`<g key=${ci} data-el="tr-avail-cell" data-low=${lowNow ? "1" : "0"} data-ri=${ri} data-ci=${ci} className="tr-cell"
+            tabIndex=${at.ri === ri && at.ci === ci ? 0 : -1} role="img" aria-label=${r.name + ", " + p.periods[ci].label + ", " + p.metricName + " " + F.pct(v) + (lowNow ? ", " + p.low.label : "")}
+            onMouseEnter=${() => setTip({ ri: ri, ci: ci })} onMouseLeave=${() => setTip(null)}
+            onFocus=${() => { setCur({ ri: ri, ci: ci }); setTip({ ri: ri, ci: ci }); }} onBlur=${() => setTip(null)} onKeyDown=${(e) => move(e, ri, ci)}>
+            <rect x=${x + gap} y=${y + 1} width=${cellW - 2 * gap} height=${cellH - 2} rx=${cellW < 16 ? 1 : 3} fill=${b < 0 ? "url(#tr-hatch)" : CH.heat[b]}
+              stroke=${lowNow ? CH.bad : on ? CH.ink : "none"} strokeWidth=${lowNow || on ? 2 : 0} />
+            ${showVals && ok(v) ? html`<text x=${x + cellW / 2} y=${y + cellH / 2 + 4} textAnchor="middle" fontSize="12" fontFamily=${CH.font} fill=${b >= 4 ? CH.surface : CH.ink}>${C.cellLabel(v, p.low, wideVals)}</text>` : null}
           </g>`;
         })}
       </g>`)}
-      ${p.periods.map((pp, ci) => (ci % every === 0 ? html`<text key=${"x" + ci} x=${labelW + ci * cellW + cellW / 2} y=${p.rows.length * cellH + 18} textAnchor="middle" fontSize="12" fontFamily=${CH.font} fill=${CH.text2}>${pp.label}</text>` : null))}
+      ${p.periods.map((pp, ci) => (ci % every === 0 ? html`<text key=${"x" + ci} x=${ci * cellW + cellW / 2} y=${p.rows.length * cellH + 18} textAnchor="middle" fontSize="12" fontFamily=${CH.font} fill=${CH.text2}>${pp.label}</text>` : null))}
     </svg>`;
     const t = tip && p.rows[tip.ri] ? { name: p.rows[tip.ri].name, label: p.periods[tip.ci].label, v: p.rows[tip.ri].values[tip.ci] } : null;
     const legend = scale.lo != null ? html`<div className="tl tr-heat-legend" data-el="tr-avail-legend">
@@ -548,10 +577,13 @@
     return html`<div ref=${ref} data-el="tr-avail-wrap"><${Card} id="tr-avail" title="Where was stock missing?" sub=${p.sub} table=${table} st=${p.st} h=${p.rows.length * 34 + 60}
       switches=${html`<${Switch} id="tr-avail-switch" label="Availability measure" options=${p.metrics} value=${p.metric} onPick=${p.onMetric} />`}
       legend=${legend} foot=${p.foot}>
-      <div className="tr-heat-scroll" style=${{ position: "relative" }}>
-        ${svg}
-        ${t ? html`<div className="tt tr-heat-tip" role="status" style=${{ left: Math.max(0, Math.min(labelW + tip.ci * cellW, plotW - 180)) + "px", top: (tip.ri + 1) * cellH + 4 + "px" }}>
-          <div className="tt-head">${t.label}</div><div className="tt-row"><strong className="tt-val">${F.pct(t.v)}</strong><span className="tt-name">${t.name}, ${p.metricName}</span></div></div>` : null}
+      <div className="tr-heat">
+        ${names}
+        <div className="tr-heat-scroll" style=${{ position: "relative" }}>
+          ${svg}
+          ${t ? html`<div className="tt tr-heat-tip" role="status" style=${{ left: Math.max(0, Math.min(tip.ci * cellW, gridW - 180)) + "px", top: (tip.ri + 1) * cellH + 4 + "px" }}>
+            <div className="tt-head">${t.label}</div><div className="tt-row"><strong className="tt-val">${F.pct(t.v)}</strong><span className="tt-name">${t.name}, ${p.metricName}</span></div></div>` : null}
+        </div>
       </div>
       <table className="sr-only" data-el="tr-avail-sr-table"><caption>${p.metricName} by platform</caption>
         <thead><tr><th scope="col">Platform</th>${p.periods.map((pp, i) => html`<th scope="col" key=${i}>${pp.label}</th>`)}</tr></thead>
@@ -563,11 +595,12 @@
   // p: { risers, fallers, st, onCity, prevName, foot }
   function DumbbellList({ id, rows, max, width, onCity, rose, prevName }) {
     const narrow = width < 420;
-    const labelW = narrow ? 84 : 112, valueW = narrow ? 96 : 124, rowH = narrow ? 36 : 30;
+    const labelW = narrow ? 84 : 112, valueW = narrow ? 96 : 124, rowH = narrow ? 44 : 30;
     const plot = Math.max(40, width - labelW - valueW - 8);
     const x = (v) => labelW + (max > 0 ? (Math.max(0, v) / max) * plot : 0);
     if (!rows.length) return html`<p className="chart-empty" data-el=${id + "-none"}>${rose ? "No city rose by enough to show." : "No city fell by enough to show."}</p>`;
-    return html`<svg width=${width} height=${rows.length * rowH + 4} data-el=${id}>
+    return html`<svg width=${width} height=${rows.length * rowH + 4} data-el=${id} role="group"
+      aria-label=${(rose ? "Cities that rose most: " : "Cities that fell most: ") + rows.map((r) => r.city).join(", ") + ". Each row is a button that sets the City filter."}>
       ${rows.map((r, i) => {
         const y = i * rowH + rowH / 2, col = rose ? CH.good : CH.bad;
         const name = r.city.length > 13 && narrow ? r.city.slice(0, 12) + "…" : r.city;

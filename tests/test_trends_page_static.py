@@ -82,3 +82,12 @@ def test_test_pages_run_under_the_api_server():
     assert not re.search(r"<script>(?!\s*</script>)", page)
     bench = (SITE / "trends-bench.html").read_text(encoding="utf-8")
     assert not re.search(r"<script>(?!\s*</script>)", bench)
+
+
+def test_charts_take_keyboard_focus_and_no_tiny_text():
+    """Review findings 3, 4 and 18: every Recharts chart has its keyboard layer, heat cells take focus,
+    and no chart text is drawn under 12 px."""
+    view = (SITE / "trends-view.js").read_text(encoding="utf-8")
+    assert "accessibilityLayer=${true}" in view
+    assert "onFocus=" in view and "tabIndex=${at.ri === ri" in view
+    assert not re.search(r'fontSize=(?:"|\$\{)(?:[0-9]|1[01])(?:\.\d+)?(?:"|\})', view)

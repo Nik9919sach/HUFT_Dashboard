@@ -16,7 +16,7 @@
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-18a";
+  const VERSION = "2026-12-18b";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
     "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
@@ -90,7 +90,9 @@
     $("tr-to").value = state.to;
     const prev = c.previousRange(state.from, state.to);
     const canCompare = c.hasPrevious(sd, prev.from);
-    $("tr-range").textContent = c.rangeText(state.from, state.to) + (state.compare
+    const ends = c.rangeText(sd[0], sd[sd.length - 1]);
+    if (state.outside) { $("tr-range").textContent = "No data in the picked dates. The data covers " + ends + "."; return; }
+    $("tr-range").textContent = (state.clamped ? "Data covers " + ends + ", so the range is " : "") + c.rangeText(state.from, state.to) + (state.compare
       ? canCompare ? ", against " + c.rangeText(prev.from, prev.to, state.to.slice(0, 4)) : ". The data doesn't reach back far enough to compare."
       : "");
   }
@@ -98,6 +100,7 @@
     const b = e.target.closest("[data-preset]");
     if (!b) return;
     state.preset = b.dataset.preset;
+    state.outside = state.clamped = false;
     if (state.preset !== "custom") Object.assign(state, C().presetRange(state.preset, window.HUFT_STATE.salesDates));
     refresh();
     if (state.preset === "custom") $("tr-from").focus();
@@ -106,7 +109,9 @@
     let a = $("tr-from").value, b = $("tr-to").value;
     if (!a || !b) return;
     if (a > b) { const t = a; a = b; b = t; }
-    Object.assign(state, { preset: "custom", from: a, to: b });
+    // Keep the range inside the data, so a few days are never compared with many.
+    const k = C().clampToData(a, b, window.HUFT_STATE.salesDates);
+    Object.assign(state, { preset: "custom", from: k.from, to: k.to, outside: k.none, clamped: k.clamped });
     refresh();
   }
   $("tr-from").addEventListener("change", setCustom);
@@ -168,8 +173,10 @@
     if (!state.from) Object.assign(state, c.presetRange(state.preset, S.salesDates));
     const f = window.HUFT_FILTERS();
     renderControls();
-    nothing = f.platforms.length === 0 || (f.cities && f.cities.length === 0) || (f.products && f.products.length === 0);
+    nothing = f.platforms.length === 0 || (f.cities && f.cities.length === 0) || (f.products && f.products.length === 0) || !!state.outside;
     $("trend-empty").hidden = !nothing;
+    $("trend-empty").textContent = state.outside ? "No data in the picked dates. Pick dates inside the range shown above, or go back to 14D."
+      : "Pick at least one platform, one location and one product to see numbers.";
     document.querySelectorAll("#page-trends .tr-section").forEach((el) => { el.hidden = nothing; });
     if (drawCtl) drawCtl.abort();
     if (nothing) return;
@@ -240,7 +247,10 @@
   function headlineProps() {
     const n = val("cards"), p = val("cards:prev");
     const r = res.cards;
-    if (!n) return { items: null, status: r ? r.status : "loading" };
+    if (!n) {
+      const st = stOf(["cards"]);
+      return { items: null, status: st.status, error: st.error, onRetry: st.onRetry };
+    }
     return { items: C().headlines({ now: n.top, prev: ctx.compare ? p && p.top : null, platformsNow: n.per_platform, platformsPrev: p ? p.per_platform : [],
       days: ctx.days, off: !ctx.offOn }), status: "ok" };
   }
@@ -249,7 +259,7 @@
     { key: "gmv_mrp", label: "GMV at MRP", fmt: "money", unit: "INR, at MRP" },
     { key: "units_sold", label: "Units sold", fmt: "whole", unit: "units" },
     { key: "discount_pct", label: "Discount", fmt: "pct", unit: "of GMV at MRP, from totals", neutral: true },
-    { key: "weighted_osa_pct", label: "Weighted OSA", fmt: "pct", unit: "% of shelf time in stock, weighted by units" },
+    { key: "weighted_osa_pct", label: "Weighted OSA", fmt: "pct", unit: "of shelf time in stock, weighted by units" },
   ];
   function sparkOf(nowKey, prevKey) {
     const r = val(nowKey), pr = val(prevKey);
@@ -266,7 +276,7 @@
       return { key: t.key, label: t.label, unit: t.unit, stale: stale,
         value: n ? UI.FMT[t.fmt](a) : res.cards && res.cards.status === "error" ? "–" : "…",
         badge: n && p ? C().change(t, a, b) : null,
-        note: !n ? "" : !ctx.offOn ? "Compare is off" : !p ? "No earlier data to compare" : "",
+        note: !n ? (res.cards && res.cards.status === "error" ? "Couldn't load. Retry in the headlines." : "") : !ctx.offOn ? "Compare is off" : !p ? "No earlier data to compare" : "",
         prevText: p ? UI.FMT[t.fmt](b) : null,
         spark: osa ? sparkOf("avail:weighted_osa_pct", "prev:avail:weighted_osa_pct") : sparkOf("now:" + t.key, "prev:" + t.key) };
     });
@@ -285,7 +295,7 @@
   const BOXES = {
     net: { label: "Net sales", api: "net_sales", fmt: "money", unit: "INR, after platform discount" },
     orders: { label: "Orders", api: "cities_where_sold", fmt: "whole", unit: "selling cities, the stand-in for orders", estimate: true },
-    aov: { label: "AOV", api: "aov", fmt: "money", unit: "INR per order", estimate: true },
+    aov: { label: "AOV", api: "aov", fmt: "money", unit: "INR per order", say: "per order", estimate: true },
     asp: { label: "ASP", api: "asp", fmt: "money", unit: "INR per unit" },
     atq: { label: "ATQ", api: "atq", fmt: "one", unit: "units per order", estimate: true },
   };
@@ -302,13 +312,12 @@
         spark: ctx.salesGate ? null : sparkOf("now:" + d.api, "prev:" + d.api) };
     });
     const path = n && p ? c.treePath(n.top, p.top) : [];
-    const rise = n && p && n.top.net_sales >= p.top.net_sales;
-    const st = stOf(["cards"].concat(ctx.compare ? ["cards:prev"] : []), "No sales in the picked dates.", () => !n.top.units_sold);
+    const st = stOf(["cards"].concat(ctx.compare ? ["cards:prev"] : []), "No sales in the picked dates. Try a longer range, or all cities and products.", () => !n.top.units_sold);
     return {
       boxes: boxes, path: path, open: state.open, st: st,
       onOpen: (k) => { state.open = k; paint(); },
       sub: "Net sales = Orders × AOV, and AOV = ASP × ATQ. Click any box to see it " + BY[ctx.grain] + ".",
-      note: path.length > 1 ? "The orange path shows where most of the " + (rise ? "rise" : "fall") + " came from." : null,
+      note: n && p ? c.treeNote(path.length, n.top.net_sales / p.top.net_sales) : null,
       chart: state.open ? openChart(state.open, n, p) : null,
     };
   }
@@ -317,7 +326,7 @@
     const key = "now:" + d.api, r = val(key), pr = ctx.compare ? val("prev:" + d.api) : null;
     const fmt = UI.FMT[d.fmt], axisFmt = V().AXIS[AXIS_OF[d.fmt]];
     const need = [key].concat(ctx.compare ? ["prev:" + d.api] : []).concat(ctx.grain === "day" && k === "net" && !ctx.compare ? ["lead"] : []);
-    let st = stOf(need, "No sales in the picked dates.", () => !r.periods.length);
+    let st = stOf(need, "No sales in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const periods = periodsOf(r, pr);
     const values = r ? clean(r.all) : [];
@@ -346,9 +355,9 @@
     const avgPrev = ctx.compare ? c.averagePeriod(k, sums("prev:")) : null;
     const box = n ? n.top[d.api] : null;
     if (k === "orders" || k === "aov" || k === "atq") {
-      o.summary = fmt(avgNow) + " " + (k === "orders" ? "selling cities" : d.unit) + " on an average " + word +
+      o.summary = fmt(avgNow) + " " + (k === "orders" ? "selling cities" : d.say || d.unit) + " on an average " + word +
         (avgPrev != null ? ", against " + fmt(avgPrev) + " in the " + prevName().toLowerCase() : "") + ".";
-      if (k === "orders") o.note = "The box counts each city once across all " + plural(r.periods.length, word) + ", so it is a little above an average " + word + ".";
+      if (k === "orders") o.note = "The box counts each city once across all " + plural(r.periods.length, word) + ", so it is higher than the selling cities on an average " + word + ".";
       else if (box && avgNow) {
         const times = Math.round(box / avgNow);
         if (times >= 2) o.note = "The box is about " + times + " times a single " + word + ", because it counts each city once across the whole range. Read the shape here.";
@@ -362,7 +371,7 @@
   const PLAT_ORDER = ["Blinkit", "Zepto", "Instamart"];
   function mixProps() {
     const r = val("now:platform_mix");
-    let st = stOf(["now:platform_mix"], "No sales in the picked dates.", () => !r.periods.length);
+    let st = stOf(["now:platform_mix"], "No sales in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const names = ctx.picked.slice().sort((a, b) => PLAT_ORDER.indexOf(a) - PLAT_ORDER.indexOf(b));
     const solo = names.length === 1;
@@ -372,7 +381,7 @@
   }
   function discountProps() {
     const r = val("now:discount_pct");
-    let st = stOf(["now:discount_pct"], "No sales in the picked dates.", () => !r.periods.length);
+    let st = stOf(["now:discount_pct"], "No sales in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const solo = ctx.picked.length === 1;
     return { periods: periodsOf(r, null), combined: r ? clean(r.all) : [], combinedName: solo ? ctx.picked[0] : "All picked platforms",
@@ -405,7 +414,7 @@
   };
   function availProps() {
     const m = state.availMetric, d = AVAIL_DEF[m], r = val("avail:" + m);
-    let st = stOf(["avail:" + m], "No availability data in the picked dates.", () => !r.periods.length);
+    let st = stOf(["avail:" + m], "No availability data in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const rows = r ? ctx.picked.slice().sort((a, b) => PLAT_ORDER.indexOf(a) - PLAT_ORDER.indexOf(b)).map((p) => ({ name: p, values: clean(r.by_platform[p]) })) : [];
     return { periods: periodsOf(r, null), rows: rows, metric: m, metricName: d.name, sub: d.sub + (r && r.estimate && m === "ds_listing_pct" ? ". Estimate: with single variants picked, listing covers only the cities where they sold" : ""),

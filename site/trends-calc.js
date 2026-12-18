@@ -122,9 +122,32 @@
   }
 
   // Width of one heatmap cell: as wide as the space allows, never wider than the card. Below 4 px the grid scrolls.
+  // Custom dates kept inside the data, so a range past the last day never compares a few days with many.
+  function clampToData(from, to, dates) {
+    const d = dates || [];
+    if (!d.length) return { from: from, to: to, clamped: false, none: true };
+    const first = d[0], last = d[d.length - 1];
+    if (from > last || to < first) return { from: from, to: to, clamped: false, none: true };
+    const a = from < first ? first : from, b = to > last ? last : to;
+    return { from: a, to: b, clamped: a !== from || b !== to, none: false };
+  }
+  // The note under the tree. Quiet when net sales held steady (within 2%), as the headline says.
+  function treeNote(pathLen, ratio) {
+    if (pathLen < 2 || !finite(ratio) || Math.abs(ratio - 1) < 0.02) return null;
+    return "The orange path shows where most of the " + (ratio > 1 ? "rise" : "fall") + " came from.";
+  }
+  // One line a screen reader says for a time chart.
+  function lineSummary(name, labels, values, fmt) {
+    const pts = [];
+    (values || []).forEach((v, i) => { if (finite(v)) pts.push({ v: v, l: labels[i] }); });
+    if (!pts.length) return name + ": no numbers in the picked dates.";
+    const hi = pts.reduce((a, b) => (b.v > a.v ? b : a)), lo = pts.reduce((a, b) => (b.v < a.v ? b : a));
+    const f = pts[0], l = pts[pts.length - 1];
+    return name + " from " + fmt(f.v) + " on " + f.l + " to " + fmt(l.v) + " on " + l.l + ". Highest " + fmt(hi.v) + " on " + hi.l + ", lowest " + fmt(lo.v) + " on " + lo.l + ".";
+  }
   function heatCellWidth(inner, labelW, n) {
     if (!n) return 0;
-    return Math.max(4, Math.floor((inner - labelW) / n));
+    return Math.max(12, Math.floor((inner - labelW) / n));
   }
 
   function heatScale(values, steps) {
@@ -200,6 +223,10 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const joinAnd = (list) => (list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]);
   function netHeadline(now, prev, days) {
+    if (!(prev.net_sales > 0)) {
+      if (now.net_sales > 0) return { tone: "info", icon: "crown", title: "Net sales started", text: "There were no sales in the previous " + days + " days." };
+      return { tone: "info", icon: "crown", title: "No sales in either period", text: "Try a longer range or all cities." };
+    }
     const chg = now.net_sales / prev.net_sales - 1;
     if (!finite(chg) || Math.abs(chg) < 0.02) return { tone: "info", icon: "crown", title: "Net sales held steady", text: "Within 2% of the previous " + days + " days." };
     const path = treePath(now, prev);
@@ -236,6 +263,11 @@
     if (moves.every((m) => m.d >= 1)) {
       return { tone: "info", icon: "shelf", title: "Stock improved" + (moves.length === 1 ? " on " + moves[0].name : ""),
         text: moves.length === 1 ? "Weighted OSA rose." : "Weighted OSA rose on every picked platform." };
+    }
+    const rose = moves.filter((m) => m.d >= 1).sort((a, b) => b.d - a.d);
+    if (rose.length) {
+      return { tone: "info", icon: "shelf", title: "Stock improved on " + joinAnd(rose.map((m) => m.name)),
+        text: joinAnd(moves.filter((m) => m.d < 1).map((m) => m.name)) + " held." };
     }
     return { tone: "info", icon: "shelf", title: "Stock held steady", text: "Weighted OSA stayed within a point on " + (moves.length === 1 ? moves[0].name : "every platform") + "." };
   }
@@ -321,7 +353,7 @@
     DAY_MS: DAY_MS, LOW_DAYS_FOR_BAND: LOW_DAYS_FOR_BAND,
     addDays: addDays, dayCount: dayCount, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
     movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
-    rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, change: change, treePath: treePath, averagePeriod: averagePeriod,
+    rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, clampToData: clampToData, treeNote: treeNote, lineSummary: lineSummary, change: change, treePath: treePath, averagePeriod: averagePeriod,
     headlines: headlines, sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
     shortNum: shortNum, tableOf: tableOf, tsv: tsv, stackShares: stackShares,
   };
