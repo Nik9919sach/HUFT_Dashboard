@@ -86,12 +86,26 @@ def test_kpis_equal_home(page, site):
 
 
 @el("tr-kpi-discount_pct")
-def test_kpi_jumps_to_its_chart(page):
-    page.evaluate("() => window.scrollTo(0, 0)")
+def test_kpi_opens_its_chart(page, site):
+    """A tile click opens that number's full chart under the tiles, like a tree box. A second click closes it."""
     page.click('[data-el="tr-kpi-discount_pct"]')
-    page.wait_for_timeout(700)
-    top = page.eval_on_selector('[data-el="tr-discount"]', "e => e.getBoundingClientRect().top")
-    assert -20 <= top < 400, top
+    page.wait_for_selector('[data-el="tr-kpi-open-discount_pct-plot"] svg')
+    assert page.get_attribute('[data-el="tr-kpi-discount_pct"]', "aria-pressed") == "true"
+    d = api(site, page, "trends/sales/discount_pct")
+    head, rows = table(page, "tr-kpi-open-discount_pct")
+    assert len(rows) == len(d["periods"])
+    assert rows[0][1] == fmt.pct(d["all"][0])
+    page.click('[data-el="tr-kpi-discount_pct"]')
+    assert page.locator('[data-el="tr-kpi-open"]').count() == 0
+
+
+@el("tr-kpi-weighted_osa_pct-spark")
+def test_tile_lines_are_daily_and_name_their_best_day(page):
+    click_and_settle(page, '#tr-grain [data-grain="week"]')
+    n = page.evaluate("() => document.querySelectorAll('[data-el=\"tr-kpi-gmv_mrp-spark\"] text').length")
+    labels = page.locator('[data-el="tr-kpi-gmv_mrp-spark"] text').all_inner_texts()
+    click_and_settle(page, '#tr-grain [data-grain="day"]')
+    assert n == 2 and all(re.search(r"\d+ [A-Z][a-z]{2}$", t) for t in labels), labels
 
 
 # ---------- net sales tree ----------
@@ -214,6 +228,9 @@ def test_heatmap(page, site):
 def test_movers_and_click(page, site):
     rows = page.locator('[data-el="tr-movers-row"]')
     assert 1 <= rows.count() <= 16
+    head, trs = table(page, "tr-movers")                               # one list, biggest rise to biggest fall
+    change = [float(re.sub(r"[^0-9.-]", "", r[3].replace("−", "-")) or 0) for r in trs]
+    assert change == sorted(change, reverse=True), change
     city = rows.first.get_attribute("data-city")
     shot(page, "tr-movers")
     d = draws(page)
@@ -253,6 +270,8 @@ def test_weekly_and_monthly_gate(page):
 def test_compare_off(page):
     click_and_settle(page, '#tr-compare [data-compare="off"]')
     assert "Turn Compare on" in text(page, "tr-movers")
+    assert page.locator('[data-el="tr-headline-note"]').count() == 1      # one quiet line, not a card
+    assert page.locator('[data-el^="tr-headline-"].insight').count() == 0
     assert "vs previous" not in text(page, "tr-kpis")
     assert ", against" not in text(page, "tr-range")
     click_and_settle(page, '#tr-compare [data-compare="on"]')

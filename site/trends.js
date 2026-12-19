@@ -16,7 +16,7 @@
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-18b";
+  const VERSION = "2026-12-19a";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
     "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
@@ -28,6 +28,7 @@
   const SALES_NOW = ["net_sales", "cities_where_sold", "aov", "asp", "atq", "units_sold", "gmv_mrp", "discount_pct", "platform_mix"];
   const SALES_PREV = ["net_sales", "cities_where_sold", "aov", "asp", "atq", "units_sold", "gmv_mrp", "discount_pct"];
   const AVAIL = ["weighted_osa_pct", "out_of_stock_pct", "ds_listing_pct"];
+  const TILE_SALES = ["gmv_mrp", "units_sold", "discount_pct"];
   const SUPPLY = ["units_ordered", "units_received", "grn_fill_rate_pct", "units_lost"];
 
   const page = document.getElementById("page-trends");
@@ -41,7 +42,7 @@
   };
 
   // open: the tree box whose chart shows under the tree (net by default), or null.
-  const state = { preset: "14d", grain: "day", from: null, to: null, compare: true, open: "net", supplyPick: "both", availMetric: "weighted_osa_pct" };
+  const state = { preset: "14d", grain: "day", from: null, to: null, compare: true, open: "net", kpiOpen: null, supplyPick: "both", availMetric: "weighted_osa_pct" };
   // One entry per answer: { status: "loading" | "ok" | "error", value, error, retry }. While a new
   // answer loads, the old value stays (the section fades instead of flashing).
   const res = {};
@@ -209,6 +210,13 @@
     if (state.grain === "day" && !compare) ask("lead", "/trends/sales/net_sales", Object.assign({}, base, { from: c.addDays(state.from, -(AVG_DAYS - 1)), to: c.addDays(state.from, -1), grain: "day" }));
     AVAIL.forEach((m) => ask("avail:" + m, "/trends/availability/" + m, nowG));
     if (compare) ask("prev:avail:weighted_osa_pct", "/trends/availability/weighted_osa_pct", beforeG);
+    // The tile lines are always daily. On weekly or monthly they need their own daily answers.
+    if (state.grain !== "day") {
+      const nowD = Object.assign({}, now, { grain: "day" }), beforeD = Object.assign({}, before, { grain: "day" });
+      TILE_SALES.forEach((m) => { ask("day:" + m, "/trends/sales/" + m, nowD); if (compare) ask("dayprev:" + m, "/trends/sales/" + m, beforeD); });
+      ask("day:avail:weighted_osa_pct", "/trends/availability/weighted_osa_pct", nowD);
+      if (compare) ask("dayprev:avail:weighted_osa_pct", "/trends/availability/weighted_osa_pct", beforeD);
+    }
     if (supplyPicked.length) SUPPLY.forEach((m) => ask("supply:" + m, "/trends/supply/" + m, nowG));
     ask("city:now", "/home/city-table", now);
     if (compare) ask("city:prev", "/home/city-table", before);
@@ -261,35 +269,55 @@
     { key: "discount_pct", label: "Discount", fmt: "pct", unit: "of GMV at MRP, from totals", neutral: true },
     { key: "weighted_osa_pct", label: "Weighted OSA", fmt: "pct", unit: "of shelf time in stock, weighted by units" },
   ];
+  // Where each tile's numbers come from, for its spark and its full chart.
+  const TILE_SRC = { gmv_mrp: "gmv_mrp", units_sold: "units_sold", discount_pct: "discount_pct", weighted_osa_pct: "avail:weighted_osa_pct" };
+  const SPARK_FMT = { money: (v) => C().shortNum(v, true), whole: (v) => C().shortNum(v, false), pct: (v) => UI.FMT.pct(v) };
+  // A tile's line: always daily, so it has a point for every day, with the previous period as a ghost.
+  // A tree box's small line, at the picked grain.
   function sparkOf(nowKey, prevKey) {
     const r = val(nowKey), pr = val(prevKey);
     if (!r || r.gated) return null;
-    const cur = clean(r.all);
-    return { cur: cur, prev: ctx.compare && pr ? prevValues(r, pr, clean(pr.all)) : null };
+    return { cur: clean(r.all), prev: ctx.compare && pr ? prevValues(r, pr, clean(pr.all)) : null };
+  }
+  function tileSpark(t) {
+    const src = TILE_SRC[t.key], daily = ctx.grain === "day", avail = src.indexOf("avail:") === 0;
+    const use = daily ? val(avail ? src : "now:" + src) : val("day:" + src);
+    const pr = val((daily ? "prev:" : "dayprev:") + src);
+    if (!use || use.gated) return null;
+    return { cur: clean(use.all), prev: ctx.compare && pr ? prevValues(use, pr, clean(pr.all)) : null,
+      labels: use.periods.map((q) => C().dayLabel(q.key)), fmt: SPARK_FMT[t.fmt] };
   }
   function kpiProps() {
     const n = val("cards"), p = ctx.compare ? val("cards:prev") : null;
     const stale = res.cards && res.cards.status === "loading";
     const items = TILES.map((t) => {
-      const osa = t.key === "weighted_osa_pct";
       const a = n ? n.top[t.key] : null, b = p ? p.top[t.key] : null;
       return { key: t.key, label: t.label, unit: t.unit, stale: stale,
         value: n ? UI.FMT[t.fmt](a) : res.cards && res.cards.status === "error" ? "–" : "…",
         badge: n && p ? C().change(t, a, b) : null,
-        note: !n ? (res.cards && res.cards.status === "error" ? "Couldn't load. Retry in the headlines." : "") : !ctx.offOn ? "Compare is off" : !p ? "No earlier data to compare" : "",
+        // With nothing to compare, the note line above the tiles says so once.
+        note: !n && res.cards && res.cards.status === "error" ? "Couldn't load. Retry in the headlines." : "",
         prevText: p ? UI.FMT[t.fmt](b) : null,
-        spark: osa ? sparkOf("avail:weighted_osa_pct", "prev:avail:weighted_osa_pct") : sparkOf("now:" + t.key, "prev:" + t.key) };
+        spark: tileSpark(t) };
     });
-    return { items: items, compareText: compareText(), onJump: jump };
+    return { items: items, compareText: compareText(), open: state.kpiOpen, chart: state.kpiOpen ? tileChart(state.kpiOpen, n, p) : null,
+      onOpen: (k) => { state.kpiOpen = k; paint(); } };
   }
-  // A tile click goes to the chart that shows that number over time.
-  function jump(key) {
-    const to = { gmv_mrp: "tr-tree", units_sold: "tr-mix", discount_pct: "tr-discount", weighted_osa_pct: "tr-avail" }[key];
-    if (key === "gmv_mrp") state.open = "net";
-    if (key === "weighted_osa_pct") state.availMetric = "weighted_osa_pct";
-    paint();
-    const el = $(to);
-    if (el) el.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  // A tile's full chart, opened under the tiles, built the same way as a tree box's chart.
+  function tileChart(key, n, p) {
+    const t = TILES.find((x) => x.key === key), src = TILE_SRC[key], word = GRAIN_WORD[ctx.grain];
+    const nowKey = src.indexOf("avail:") === 0 ? src : "now:" + src, prevKey = "prev:" + src;
+    const r = val(nowKey), pr = ctx.compare ? val(prevKey) : null;
+    const need = [nowKey].concat(ctx.compare ? [prevKey] : []);
+    let st = stOf(need, "No numbers in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
+    if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
+    const pv = r && pr ? prevValues(r, pr, clean(pr.all)) : null;
+    const o = { key: key, title: t.label + " " + BY[ctx.grain], colName: t.label, sub: t.unit.charAt(0).toUpperCase() + t.unit.slice(1) + ", each " + word,
+      unit: t.fmt === "money" ? "₹" : t.fmt === "pct" ? "%" : "units", estimate: false, periods: periodsOf(r, pr), values: r ? clean(r.all) : [], prevValues: pv,
+      fmt: UI.FMT[t.fmt], axisFmt: V().AXIS[AXIS_OF[t.fmt]], grain: ctx.grain, st: st, compare: !!pv, prevName: prevName(),
+      summary: p && n ? UI.FMT[t.fmt](p.top[key]) + " in the " + prevName().toLowerCase() + ", against " + UI.FMT[t.fmt](n.top[key]) + " now." : null,
+      note: "High and low mark the best and worst " + word + "." };
+    return o;
   }
 
   const BOXES = {

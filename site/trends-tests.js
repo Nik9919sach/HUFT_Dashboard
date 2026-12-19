@@ -155,7 +155,7 @@
 
   async function pageChecks() {
     // ---------- The Trends page in the real dashboard (needs the API and a signed-in session) ----------
-    const w = window.open("index.html?navtest&v=2026-12-18b&t=" + Date.now() + "#trends", "huft-trends-check", "width=1320,height=900");
+    const w = window.open("index.html?navtest&v=2026-12-19a&t=" + Date.now() + "#trends", "huft-trends-check", "width=1320,height=900");
     if (!w) { check("The check window opened (allow pop-ups for this page)", false); return; }
     await new Promise((r) => w.addEventListener("load", r, { once: true }));
     const d = w.document;
@@ -186,7 +186,7 @@
       check("Net sales chart is open under the tree", !!$('[data-el="tr-open-net-plot"] svg.recharts-surface'));
       check("Tree connectors drawn, one path in orange", $$('[data-el^="tr-tree-link-"]').length === 4 && $$('[data-el^="tr-tree-link-"].hot').length >= 1);
       check("No bar charts and no donut", !$("#page-trends .recharts-bar-rectangle, #page-trends .recharts-pie"));
-      const charts = ["tr-mix-plot", "tr-discount-plot", "tr-supply-plot", "tr-avail-grid", "tr-movers-risers"];
+      const charts = ["tr-mix-plot", "tr-discount-plot", "tr-supply-plot", "tr-avail-grid", "tr-movers-plot"];
       check("Every chart drawn", charts.every((k) => shown(el(k))), charts.filter((k) => !shown(el(k))).join());
       el("tr-tree-box-orders").click();
       check("A tree box opens its own chart", await until(() => !!$('[data-el="tr-open-orders"] svg.recharts-surface')));

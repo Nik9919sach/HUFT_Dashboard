@@ -58,3 +58,12 @@ Left as they are, with the reason:
 
 - `site/nav-tests.html` and `site/settings-tests.html` likely have the same inline script and iframe problem as bug 4.
 - `scripts/build_single_file.py` was already broken by the move to the API. It also leaves out the lazy loaded chart files.
+
+## 19 Dec: Nikhil's picks after seeing the build
+
+He pulled the build, didn't like Top line and Cities that moved, and picked options from new samples.
+
+- Top line, option A. With nothing to compare, one quiet line replaces the headline card and the four "No earlier data" notes. Each tile's line is daily (its own daily answers on weekly or monthly), in its own muted colour, with the best and worst day named. Guard: calc tests for the note, `test_compare_off`, `test_tile_lines_are_daily_and_name_their_best_day`.
+- Tiles open their full chart under the tiles, like the tree boxes, and close on a second click. Guard: `test_kpi_opens_its_chart`.
+- Cities that moved, option A. One chart of the rupee change, biggest rise first and biggest fall last, with the change, % and before to now beside each dot. The old dumbbells put before and now on top of each other because a city's move is 1 to 9% of its sales. Guard: calc tests for `moverList` and `changeDomain`, `test_movers_and_click`.
+- Cost: on weekly or monthly the tile lines add up to 8 small API calls.

@@ -118,7 +118,7 @@
     check("Discount went up", down[1].title === "Discount went up", down[1].title);
     check("Stock improved", down[2].title === "Stock improved on Zepto", down[2].title);
     const none = C.headlines({ now: base, prev: null, platformsNow: [], platformsPrev: [], days: 14 });
-    check("No previous period: one headline says so", none.length === 1 && none[0].title === "Not enough data for a comparison yet");
+    check("No previous period: one headline says so", none.length === 1 && none[0].title === "Nothing to compare yet" && none[0].note === true);
     const off = C.headlines({ now: base, prev: null, off: true, platformsNow: [], platformsPrev: [], days: 14 });
     check("Compare off: one headline says so", off.length === 1 && off[0].title === "Compare is off");
 
@@ -200,6 +200,20 @@
     const sm = C.lineSummary("Net sales", ["4 Dec", "5 Dec", "6 Dec"], [1000, 3000, null], fmtT);
     check("Chart summary gives first, last, high and low", sm === "Net sales from ₹1000 on 4 Dec to ₹3000 on 5 Dec. Highest ₹3000 on 5 Dec, lowest ₹1000 on 4 Dec.", sm);
     check("Chart summary with no numbers says so", C.lineSummary("Net sales", ["4 Dec"], [null], fmtT) === "Net sales: no numbers in the picked dates.");
+
+    // ---------- Top line option A and Cities option A (19 Dec) ----------
+    const offH = C.headlines({ off: true, days: 14 });
+    check("Compare off gives one note line, not a card", offH.length === 1 && offH[0].note === true && /Compare is off/.test(offH[0].text), JSON.stringify(offH));
+    const noPrevH = C.headlines({ now: { net_sales: 1 }, prev: null, days: 30 });
+    check("No earlier data gives one note line", noPrevH.length === 1 && noPrevH[0].note === true && /nothing earlier to compare/.test(noPrevH[0].text), JSON.stringify(noPrevH));
+    check("Headlines with a comparison are cards, not a note", C.headlines({ now: { net_sales: 100, discount_pct: 10 }, prev: { net_sales: 100, discount_pct: 10 }, days: 7, platformsNow: [], platformsPrev: [] }).every((h) => !h.note));
+    const ml = C.moverList([{ city: "A", change: 5 }, { city: "B", change: 2 }], [{ city: "C", change: -4 }, { city: "D", change: -1 }]);
+    check("Movers in one list: biggest rise first, biggest fall last", ml.map((r) => r.city).join("") === "ABDC", ml.map((r) => r.city).join(""));
+    const cd = C.changeDomain([310000, -120000, 50000]);
+    check("Change scale holds zero and every change, on round steps", cd.lo === -200000 && cd.hi === 400000 && same(cd.ticks, [-200000, -100000, 0, 100000, 200000, 300000, 400000]), JSON.stringify(cd));
+    const cdUp = C.changeDomain([12, 3]);
+    check("Change scale with only rises starts at zero", cdUp.lo === 0 && cdUp.hi >= 12 && cdUp.ticks[0] === 0, JSON.stringify(cdUp));
+    check("Change scale of nothing still has a zero line", same(C.changeDomain([]).ticks, [0]));
     check("Heat cells stay at least 12 px wide and scroll after that", C.heatCellWidth(284, 76, 30) === 12 && C.heatCellWidth(100, 76, 60) === 12);
 
   }

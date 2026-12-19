@@ -768,16 +768,22 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .kpi-badge.good { background: #e6f4ee; color: #0b6b4a; }
 .kpi-badge.bad { background: #fbeaea; color: #a1231b; }
 .kpi-badge.flat { background: var(--page-bg); color: var(--text-2); }
-.kpi-spark { width: 100%; height: 34px; margin-top: 6px; display: block; }
+.kpi-spark-box { display: block; width: 100%; margin-top: 6px; min-height: 72px; }
+.tr-box .kpi-spark-box { min-height: 30px; }
+.kpi-spark { display: block; overflow: visible; }
 .kpi-spark-line { stroke-dasharray: 400; stroke-dashoffset: 400; animation: kpi-draw 0.8s ease-out forwards; }
 @keyframes kpi-draw { to { stroke-dashoffset: 0; } }
 /* the net sales tree */
 .tr-tree { margin-top: 6px; }
 .tr-tree-links { position: absolute; left: 0; top: 0; pointer-events: none; }
 .tr-box { overflow: hidden; }
-.tr-box .kpi-spark { height: 30px; }
 .tr-open-hint { font-size: 12px; color: var(--text-3); align-self: end; }
-.tr-box.on .tr-open-hint { color: var(--mark); }
+.tr-box.on .tr-open-hint, .tr-kpi.on .tr-open-hint { color: var(--mark); }
+.tr-kpi.on { border-color: var(--orange); }
+#tr-kpi-open { margin-top: 14px; }
+.tr-note-wrap { display: block; }
+.tr-note { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--text-2); }
+.tr-note-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--chart-ghost); flex: none; }
 .tr-tree-stack { display: flex; flex-direction: column; gap: 10px; }
 .tr-tree-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tr-eq { font-size: 12px; color: var(--text-2); text-align: center; }
@@ -803,8 +809,6 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .tr-ramp { display: inline-flex; margin: 0 6px; border-radius: 3px; overflow: hidden; }
 .tr-ramp span { width: 14px; height: 10px; }
 /* cities that moved */
-.tr-movers-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
-.tr-movers-one > * + * { margin-top: 12px; }
 .tr-mover { cursor: pointer; outline: none; }
 .tr-mover:hover .tr-mover-hit, .tr-mover:focus-visible .tr-mover-hit { fill: var(--page-bg); }
 .tr-mover:focus-visible .tr-mover-hit { stroke: var(--orange); stroke-width: 2; }

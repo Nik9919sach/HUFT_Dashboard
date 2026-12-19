@@ -145,6 +145,22 @@
     const f = pts[0], l = pts[pts.length - 1];
     return name + " from " + fmt(f.v) + " on " + f.l + " to " + fmt(l.v) + " on " + l.l + ". Highest " + fmt(hi.v) + " on " + hi.l + ", lowest " + fmt(lo.v) + " on " + lo.l + ".";
   }
+  // Cities that moved, one list: the biggest rise first, the biggest fall last.
+  function moverList(risers, fallers) {
+    return (risers || []).slice().concat((fallers || []).slice().reverse());
+  }
+  // The change scale: always holds zero and every change, on round steps of 1, 2 or 5.
+  function changeDomain(changes) {
+    const v = (changes || []).filter(finite);
+    if (!v.length) return { lo: -1, hi: 1, ticks: [0] };
+    const min = Math.min(0, Math.min.apply(null, v)), max = Math.max(0, Math.max.apply(null, v));
+    const raw = (max - min) / 5 || 1, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw);
+    const lo = Math.floor(min / step) * step, hi = Math.ceil(max / step) * step;
+    const ticks = [];
+    for (let t = lo; t <= hi + step / 2; t += step) ticks.push(Math.round(t / step) * step);
+    return { lo: lo, hi: hi, ticks: ticks };
+  }
   function heatCellWidth(inner, labelW, n) {
     if (!n) return 0;
     return Math.max(12, Math.floor((inner - labelW) / n));
@@ -272,8 +288,9 @@
     return { tone: "info", icon: "shelf", title: "Stock held steady", text: "Weighted OSA stayed within a point on " + (moves.length === 1 ? moves[0].name : "every platform") + "." };
   }
   function headlines(x) {
-    if (x.off) return [{ tone: "info", icon: "crown", title: "Compare is off", text: "Turn Compare back on to see what changed." }];
-    if (!x.now || !x.prev) return [{ tone: "info", icon: "crown", title: "Not enough data for a comparison yet", text: "The data does not reach back far enough for the previous " + x.days + " days." }];
+    // Nothing to compare: one quiet line, not a card.
+    if (x.off) return [{ note: true, tone: "info", title: "Compare is off", text: "Compare is off, so changes are hidden. Turn it back on to see what changed." }];
+    if (!x.now || !x.prev) return [{ note: true, tone: "info", title: "Nothing to compare yet", text: "There is nothing earlier to compare with for the previous " + x.days + " days yet, so changes are hidden." }];
     return [netHeadline(x.now, x.prev, x.days), discountHeadline(x.now, x.prev, x.platformsNow || [], x.platformsPrev || [], x.days),
       stockHeadline(x.platformsNow || [], x.platformsPrev || [])];
   }
@@ -353,7 +370,7 @@
     DAY_MS: DAY_MS, LOW_DAYS_FOR_BAND: LOW_DAYS_FOR_BAND,
     addDays: addDays, dayCount: dayCount, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
     movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
-    rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, clampToData: clampToData, treeNote: treeNote, lineSummary: lineSummary, change: change, treePath: treePath, averagePeriod: averagePeriod,
+    rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, clampToData: clampToData, moverList: moverList, changeDomain: changeDomain, treeNote: treeNote, lineSummary: lineSummary, change: change, treePath: treePath, averagePeriod: averagePeriod,
     headlines: headlines, sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
     shortNum: shortNum, tableOf: tableOf, tsv: tsv, stackShares: stackShares,
   };

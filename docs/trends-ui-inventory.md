@@ -20,9 +20,9 @@ Ids are the `data-el` (or `id`) each element carries in the page, so tests, the 
 
 | Id | Element | Notes |
 |---|---|---|
-| `tr-headlines` | Three headline cards (`tr-headline-0` to `-2`) | Home's `.insights` markup. `tr-headlines-error` with Retry when Home's numbers fail |
+| `tr-headlines` | Three headline cards (`tr-headline-0` to `-2`) | Home's `.insights` markup. With nothing to compare, one quiet line `tr-headline-note` in place of the cards. `tr-headlines-error` with Retry when Home's numbers fail |
 | `tr-kpis` | Four KPI tiles | GMV at MRP, Units sold, Discount (neutral, change in points), Weighted OSA (change in points) |
-| `tr-kpi-<key>` | One tile, a button | Value plus spark (line and dashed ghost). A click scrolls to its chart |
+| `tr-kpi-<key>` | One tile, a toggle button | Value plus a daily line in the tile's own muted colour, dashed ghost, best and worst day named (`-spark`). A click opens its full chart `tr-kpi-open` (card `tr-kpi-open-<key>`, `tr-kpi-open-close`) under the tiles, like a tree box |
 
 ### Net sales tree (`tr-tree-band`)
 
@@ -51,7 +51,7 @@ Ids are the `data-el` (or `id`) each element carries in the page, so tests, the 
 
 | Id | Element | Notes |
 |---|---|---|
-| `tr-movers` | Dumbbells, top 8 risers and top 8 fallers by change in net sales | `tr-movers-risers`, `tr-movers-fallers`, rows `tr-movers-row` (`data-city`). Cities under ₹2 L in both periods left out. A click or Enter sets the City filter |
+| `tr-movers` | One chart of the change in net sales (₹), top 8 risers and top 8 fallers in one list, biggest rise first and biggest fall last. A dot per city with a thin guide from zero | `tr-movers-plot`, rows `tr-movers-row` (`data-city`), change, % and before to now on the right. Cities under ₹2 L in both periods left out. A click or Enter sets the City filter |
 
 ### Shared parts on every chart card
 
@@ -77,7 +77,7 @@ While new numbers load, the old ones stay on screen, faded, and all sections swi
 5. **Keyboard and screen reader.** Tab reaches it, focus ring shows, a table or label gives the same facts.
 6. **Projector.** Text 12px or more, lines 2px or more.
 7. **Speed and motion.** Home does not get slower, a filter change redraws in under 200 ms on 30 days, reduced motion respected.
-8. **No bars, no donut.** Dumbbells only, for the movers.
+8. **No bars, no donut.** The movers use dots with a thin guide line from zero.
 
 ## 3. Review layer
 

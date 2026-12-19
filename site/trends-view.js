@@ -28,7 +28,8 @@
     grid: css("--chart-grid", "#ebe9e5"), line2: css("--chart-line2", "#d6d3cd"), surface: "#ffffff",
     font: "Rubik, system-ui, sans-serif",
     platform: { Blinkit: "#2e7a5e", Zepto: "#8473c6", Instamart: "#d27a97", "Other platforms": "#d6d3cd" },
-    metric: { net: "#d8692e", orders: "#4a76b0", aov: "#3f8f8a", asp: "#a7832e", atq: "#8a74c4" },
+    metric: { net: "#d8692e", orders: "#4a76b0", aov: "#3f8f8a", asp: "#a7832e", atq: "#8a74c4",
+      gmv_mrp: "#d8692e", units_sold: "#4a76b0", discount_pct: "#a7832e", weighted_osa_pct: "#3f8f8a" },
     heat: ["#eef2f6", "#d6e0ea", "#b8c9da", "#96afc6", "#7593b0", "#587896", "#3e5d79"],
   };
   const MOTION = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -274,6 +275,8 @@
   function Headlines({ items, status, error, onRetry }) {
     if (!items && status === "error") return html`<div className="insights" data-el="tr-headlines"><p className="chart-empty tr-state" data-el="tr-headlines-error">
       ${"Couldn't load the headlines. " + (error || "")}${onRetry ? html` <button type="button" className="tv-toggle" onClick=${onRetry}>Retry</button>` : null}</p></div>`;
+    if (items && items.length === 1 && items[0].note) return html`<div className="insights tr-note-wrap" data-el="tr-headlines">
+      <p className="tr-note" data-el="tr-headline-note"><span className="tr-note-dot" aria-hidden="true"></span>${items[0].text}</p></div>`;
     if (!items) return html`<div className="insights" data-el="tr-headlines" aria-busy=${status === "loading"}>${[0, 1, 2].map((i) => html`<div className="insight tr-skel-insight" key=${i}></div>`)}</div>`;
     return html`<div className="insights" data-el="tr-headlines">${items.map((x, i) => html`<article className=${"insight insight-" + x.tone} key=${i} data-el=${"tr-headline-" + i}>
       <span className="insight-icon" aria-hidden="true">${ICON[x.icon] || ICON.crown}</span>
@@ -281,39 +284,56 @@
         <p className="insight-text">${x.text}</p></div></article>`)}</div>`;
   }
 
-  // A small line with the previous period dashed under it. Plain SVG: tiny, and no axis.
-  function Spark({ cur, prev, color }) {
-    const W = 100, H = 30;
-    const all = (cur || []).concat(prev || []).filter(ok);
-    if (all.length < 2) return html`<svg className="kpi-spark" viewBox=${"0 0 " + W + " " + H} aria-hidden="true"></svg>`;
-    const lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), pad = (hi - lo) * 0.12 || 1;
-    const n = Math.max((cur || []).length, (prev || []).length);
-    const path = (vals) => {
+  // A small line with the previous period dashed under it, drawn at its real width so the labels stay sharp.
+  // The highest and lowest day are marked and named. Plain SVG: tiny, and no axis.
+  function Spark({ cur, prev, color, labels, fmt, mini }) {
+    const [ref, W] = useSize();
+    const H = mini ? 30 : 72, top = mini ? 3 : 18, bottom = mini ? 3 : 18;
+    const vals = cur || [];
+    const all = vals.concat(prev || []).filter(ok);
+    const box = (body) => html`<span ref=${ref} className="kpi-spark-box">${W > 40 ? html`<svg className="kpi-spark" width=${W} height=${H} aria-hidden="true">${body}</svg>` : null}</span>`;
+    if (all.length < 2) return box(null);
+    const lo = Math.min.apply(null, all), hi = Math.max.apply(null, all), pad = (hi - lo) * 0.08 || 1;
+    const n = Math.max(vals.length, (prev || []).length);
+    const X = (i) => (n > 1 ? 4 + (i * (W - 8)) / (n - 1) : W / 2);
+    const Y = (v) => top + (H - top - bottom) * (1 - (v - lo + pad) / (hi - lo + 2 * pad));
+    const path = (list) => {
       let d = "", pen = false;
-      vals.forEach((v, i) => {
-        if (!ok(v)) { pen = false; return; }
-        const x = n > 1 ? (i * (W - 4)) / (n - 1) + 2 : W / 2, y = H - 3 - ((H - 6) * (v - lo + pad)) / (hi - lo + 2 * pad);
-        d += (pen ? " L" : " M") + x.toFixed(1) + "," + y.toFixed(1);
-        pen = true;
-      });
+      list.forEach((v, i) => { if (!ok(v)) { pen = false; return; } d += (pen ? " L" : " M") + X(i).toFixed(1) + "," + Y(v).toFixed(1); pen = true; });
       return d.trim();
     };
-    return html`<svg className="kpi-spark" viewBox=${"0 0 " + W + " " + H} preserveAspectRatio="none" aria-hidden="true">
-      ${prev ? html`<path d=${path(prev)} fill="none" stroke=${CH.ghost} strokeWidth="2" strokeDasharray="3 3" vectorEffect="non-scaling-stroke" />` : null}
-      <path className="kpi-spark-line" d=${path(cur || [])} fill="none" stroke=${color || CH.main} strokeWidth="2" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-    </svg>`;
+    const line = path(vals);
+    const firstI = vals.findIndex(ok), lastI = vals.length - 1 - vals.slice().reverse().findIndex(ok);
+    const area = line && firstI >= 0 ? line + " L" + X(lastI).toFixed(1) + "," + (H - bottom + 4) + " L" + X(firstI).toFixed(1) + "," + (H - bottom + 4) + " Z" : "";
+    const lp = C.labelPoints(vals);
+    const anchor = (i) => (X(i) < 70 ? "start" : X(i) > W - 70 ? "end" : "middle");
+    const mark = (i, above) => (i < 0 ? null : html`<g key=${above ? "hi" : "lo"}>
+      <circle cx=${X(i)} cy=${Y(vals[i])} r="3.5" fill=${color} stroke="#ffffff" strokeWidth="1.5" />
+      <text x=${X(i)} y=${above ? Y(vals[i]) - 8 : Y(vals[i]) + 16} textAnchor=${anchor(i)} fontSize="12" fontFamily=${CH.font} fill=${CH.text2}>${(fmt ? fmt(vals[i]) : vals[i]) + (labels && labels[i] ? ", " + labels[i] : "")}</text></g>`);
+    return box(html`
+      ${area ? html`<path d=${area} fill=${color} fillOpacity="0.10" stroke="none" />` : null}
+      ${prev ? html`<path d=${path(prev)} fill="none" stroke=${CH.ghost} strokeWidth="2" strokeDasharray="3 3" />` : null}
+      <path className="kpi-spark-line" d=${line} fill="none" stroke=${color} strokeWidth="2" strokeLinejoin="round" />
+      ${mini ? null : mark(lp.hi, true)}${mini || lp.lo === lp.hi ? null : mark(lp.lo, false)}`);
   }
   // items: { key, label, value, unit, badge, note, spark: { cur, prev }, stale, estimate, prevText }
-  function Tiles({ items, compareText, onJump }) {
-    return html`<div className="kpi-strip" data-el="tr-kpis">${items.map((t) => html`<button type="button" key=${t.key} id=${"tr-kpi-" + t.key} data-el=${"tr-kpi-" + t.key}
-        className=${"panel kpi tr-kpi" + (t.stale ? " w-stale" : "")} onClick=${() => onJump && onJump(t.key)}
-        title=${t.prevText ? "Previous period " + t.prevText + ". Click to see its chart." : "Click to see its chart."}>
+  function Tiles({ items, compareText, open, onOpen, chart }) {
+    return html`<div data-el="tr-kpis-wrap"><div className="kpi-strip" data-el="tr-kpis">${items.map((t) => {
+      const on = open === t.key;
+      return html`<button type="button" key=${t.key} id=${"tr-kpi-" + t.key} data-el=${"tr-kpi-" + t.key}
+        className=${"panel kpi tr-kpi" + (on ? " on" : "") + (t.stale ? " w-stale" : "")} aria-pressed=${on} aria-controls="tr-kpi-open"
+        onClick=${() => onOpen && onOpen(on ? null : t.key)}
+        title=${(t.prevText ? "Previous period " + t.prevText + ". " : "") + (on ? "Click to close its chart." : "Click to see its chart.")}>
       <span className="kpi-label">${t.label}${t.estimate ? html` <${Tag} />` : null}</span>
       <span className="kpi-value" data-el=${"tr-kpi-" + t.key + "-value"}>${t.value}</span><span className="kpi-unit">${t.unit}</span>
       <span className="kpi-foot">${t.badge ? html`<span className=${"kpi-badge " + t.badge.tone}>${t.badge.text}</span><span className="kpi-note">${compareText}</span>`
         : html`<span className="kpi-note">${t.note || ""}</span>`}</span>
-      <span data-el=${"tr-kpi-" + t.key + "-spark"}><${Spark} cur=${t.spark && t.spark.cur} prev=${t.spark && t.spark.prev} /></span>
-    </button>`)}</div>`;
+      <span data-el=${"tr-kpi-" + t.key + "-spark"}><${Spark} cur=${t.spark && t.spark.cur} prev=${t.spark && t.spark.prev} labels=${t.spark && t.spark.labels}
+        fmt=${t.spark && t.spark.fmt} color=${CH.metric[t.key] || CH.main} /></span>
+      <span className="tr-open-hint" aria-hidden="true">${on ? "Close chart" : "Open chart"}</span>
+    </button>`;
+    })}</div>
+    ${chart && open ? html`<${OpenChart} o=${chart} place="kpi" onClose=${() => onOpen(null)} />` : null}</div>`;
   }
 
   // ---------- the net sales tree ----------
@@ -327,7 +347,7 @@
       <span className="kpi-value" data-el=${"tr-tree-box-" + b.key + "-value"}>${b.value}</span><span className="kpi-unit">${b.unit}</span>
       <span className="kpi-foot">${b.badge ? html`<span className=${"kpi-badge " + b.badge.tone}>${b.badge.text}</span><span className="kpi-note">${b.compareText}</span>`
         : html`<span className="kpi-note">${b.note || ""}</span>`}</span>
-      ${compact ? null : html`<${Spark} cur=${b.spark && b.spark.cur} prev=${b.spark && b.spark.prev} color=${CH.metric[b.key]} />`}
+      ${compact ? null : html`<${Spark} cur=${b.spark && b.spark.cur} prev=${b.spark && b.spark.prev} color=${CH.metric[b.key]} mini=${true} />`}
       <span className="tr-open-hint">${on ? "Showing below. Click again to close" : "Click to see each " + (b.grainWord || "day")}</span>
     </button>`;
   }
@@ -370,7 +390,9 @@
   }
   // The opened chart: one metric for every period, the previous period dashed.
   // o: { key, title, sub, unit, summary, note, estimate, periods, values, prevValues, avgValues, fmt, axisFmt, grain, st, compare, prevName }
-  function OpenChart({ o, onClose }) {
+  function OpenChart({ o, onClose, place }) {
+    const at = place === "kpi" ? "tr-kpi-open" : "tr-tree-open";
+    const cid = (place === "kpi" ? "tr-kpi-open-" : "tr-open-") + o.key;
     const [ref, w] = useSize();
     const [hidden, toggle] = useHidden();
     const isNet = o.key === "net";
@@ -403,14 +425,14 @@
     if (o.compare) series.push({ name: o.prevName, unit: o.unit, values: o.prevValues, fmt: o.fmt });
     const table = C.tableOf(o.periods, series, o.fmt, o.grain === "day" ? "Day" : o.grain === "week" ? "Week" : "Month");
     const ends = o.compare && !hidden.has("prev") && !isNet && ok(lastOf(o.prevValues)) ? [{ key: "prev", text: o.axisFmt(lastOf(o.prevValues)) }] : null;
-    const close = html`<button type="button" className="tr-x" data-el="tr-tree-open-close" onClick=${onClose} aria-label=${"Close the " + o.title + " chart"}>Close ×</button>`;
-    return html`<div id="tr-tree-open" data-el="tr-tree-open" className="tr-open" ref=${ref}>
-      <${Card} id=${"tr-open-" + o.key} title=${o.title} estimate=${o.estimate} sub=${o.sub} table=${table} st=${o.st} h=${small ? 240 : 300}
+    const close = html`<button type="button" className="tr-x" data-el=${at + "-close"} onClick=${onClose} aria-label=${"Close the " + o.title + " chart"}>Close ×</button>`;
+    return html`<div id=${at} data-el=${at} className="tr-open" ref=${ref}>
+      <${Card} id=${cid} title=${o.title} estimate=${o.estimate} sub=${o.sub} table=${table} st=${o.st} h=${small ? 240 : 300}
         className="drill-card" head=${close}
-        legend=${html`<${Legend} id=${"tr-open-" + o.key} items=${legend} hidden=${hidden} onToggle=${toggle} />`}
-        switches=${o.summary ? html`<p className="tr-sum" data-el="tr-tree-open-summary">${o.summary}</p>` : null}
+        legend=${html`<${Legend} id=${cid} items=${legend} hidden=${hidden} onToggle=${toggle} />`}
+        switches=${o.summary ? html`<p className="tr-sum" data-el=${at + "-summary"}>${o.summary}</p>` : null}
         foot=${o.note}>
-        <${TimeChart} id=${"tr-open-" + o.key} periods=${o.periods} lines=${lines} width=${w - 36} height=${small ? 240 : isNet ? 320 : 280} axisFmt=${o.axisFmt}
+        <${TimeChart} id=${cid} periods=${o.periods} lines=${lines} width=${w - 36} height=${small ? 240 : isNet ? 320 : 280} axisFmt=${o.axisFmt}
           markers=${markers} ends=${ends} grain=${o.grain} rightPad=${ends ? 70 : 24} />
       </${Card}>
     </div>`;
@@ -593,28 +615,38 @@
 
   // ---------- cities that moved (plain SVG dumbbells) ----------
   // p: { risers, fallers, st, onCity, prevName, foot }
-  function DumbbellList({ id, rows, max, width, onCity, rose, prevName }) {
-    const narrow = width < 420;
-    const labelW = narrow ? 84 : 112, valueW = narrow ? 96 : 124, rowH = narrow ? 44 : 30;
-    const plot = Math.max(40, width - labelW - valueW - 8);
-    const x = (v) => labelW + (max > 0 ? (Math.max(0, v) / max) * plot : 0);
-    if (!rows.length) return html`<p className="chart-empty" data-el=${id + "-none"}>${rose ? "No city rose by enough to show." : "No city fell by enough to show."}</p>`;
-    return html`<svg width=${width} height=${rows.length * rowH + 4} data-el=${id} role="group"
-      aria-label=${(rose ? "Cities that rose most: " : "Cities that fell most: ") + rows.map((r) => r.city).join(", ") + ". Each row is a button that sets the City filter."}>
+  // One list, biggest rise first and biggest fall last. Each dot is the change in rupees, with a thin guide back
+  // to zero (a guide, not a bar). The change, the % and before to now sit on the right, next to the dot.
+  function ChangeList({ rows, width, onCity, prevName }) {
+    const narrow = width < 640;
+    const nameW = narrow ? 92 : 132, valW = narrow ? 128 : 300, rowH = narrow ? 44 : 34, axisH = 24;
+    const plot = Math.max(60, width - nameW - valW - 16);
+    const dom = C.changeDomain(rows.map((r) => r.change));
+    const X = (v) => nameW + 8 + ((v - dom.lo) / (dom.hi - dom.lo || 1)) * plot;
+    const h = axisH + rows.length * rowH + 4;
+    const sign = (v) => (v > 0 ? "+" : v < 0 ? "−" : "");
+    const every = Math.max(1, Math.ceil(dom.ticks.length / Math.max(2, Math.floor(plot / 70))));
+    const label = "Change in net sales by city, from the biggest rise to the biggest fall: " +
+      rows.map((r) => r.city + " " + sign(r.change) + C.shortNum(Math.abs(r.change), true)).join(", ") + ". Each row is a button that sets the City filter.";
+    return html`<svg width=${width} height=${h} data-el="tr-movers-plot" role="group" aria-label=${label}>
+      ${dom.ticks.map((t, i) => html`<g key=${"t" + t}>
+        <line x1=${X(t)} x2=${X(t)} y1=${axisH - 4} y2=${h - 2} stroke=${t === 0 ? CH.ink : CH.grid} strokeWidth=${t === 0 ? 1.5 : 1} />
+        ${i % every === 0 || t === 0 ? html`<text x=${X(t)} y=${12} textAnchor="middle" fontSize="12" fontFamily=${CH.font} fill=${CH.text2}>${t === 0 ? "₹0" : sign(t) + C.shortNum(Math.abs(t), true)}</text>` : null}
+      </g>`)}
       ${rows.map((r, i) => {
-        const y = i * rowH + rowH / 2, col = rose ? CH.good : CH.bad;
-        const name = r.city.length > 13 && narrow ? r.city.slice(0, 12) + "…" : r.city;
+        const y = axisH + i * rowH + rowH / 2, col = r.change >= 0 ? CH.good : CH.bad;
+        const name = narrow && r.city.length > 11 ? r.city.slice(0, 10) + "…" : r.city;
         const pick = () => { if (onCity) onCity(r.city); };
+        const pct = r.pct == null ? "new" : (r.pct >= 0 ? "▲ " : "▼ ") + Math.abs(r.pct).toFixed(0) + "%";
         return html`<g key=${r.city} role="button" tabIndex="0" className="tr-mover" data-el="tr-movers-row" data-city=${r.city}
             onClick=${pick} onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } }}
-            aria-label=${r.city + ", " + F.money(r.now) + " now against " + F.money(r.prev) + ", " + prevName.toLowerCase() + ". Press to set the City filter to " + r.city + "."}>
-          <title>${r.city}. ${F.money(r.now)} now, ${F.money(r.prev)} before. Click to set the City filter.</title>
+            aria-label=${r.city + ", " + sign(r.change) + F.money(Math.abs(r.change)) + ", " + F.money(r.prev) + " in the " + prevName.toLowerCase() + " to " + F.money(r.now) + " now. Press to set the City filter to " + r.city + "."}>
+          <title>${r.city}. ${F.money(r.prev)} before, ${F.money(r.now)} now. Click to set the City filter.</title>
           <rect x="0" y=${y - rowH / 2} width=${width} height=${rowH} fill="transparent" className="tr-mover-hit" />
           <text x="0" y=${y + 4} fontSize="13" fontFamily=${CH.font} fill=${CH.ink}>${name}</text>
-          <line x1=${x(r.prev)} x2=${x(r.now)} y1=${y} y2=${y} stroke=${col} strokeWidth="2" strokeOpacity="0.55" />
-          <circle cx=${x(r.prev)} cy=${y} r="5" fill=${CH.surface} stroke=${CH.ghost} strokeWidth="2" />
-          <circle cx=${x(r.now)} cy=${y} r="5.5" fill=${col} />
-          <text x=${labelW + plot + 12} y=${y + 4} fontSize="12" fontFamily=${CH.font} fill=${CH.ink}>${C.shortNum(r.now, true)}<tspan fill=${col} fontWeight="500" dx="6">${r.pct == null ? "new" : (r.pct > 0 ? "▲ " : "▼ ") + Math.abs(r.pct).toFixed(0) + "%"}</tspan></text>
+          <line x1=${X(0)} x2=${X(r.change)} y1=${y} y2=${y} stroke=${col} strokeWidth="2" strokeOpacity="0.6" />
+          <circle cx=${X(r.change)} cy=${y} r="6" fill=${col} />
+          <text x=${width - valW + 12} y=${y + 4} fontSize="13" fontFamily=${CH.font} fill=${CH.ink}>${sign(r.change) + C.shortNum(Math.abs(r.change), true)}<tspan fill=${col} fontWeight="500" dx="8">${pct}</tspan>${narrow ? null : html`<tspan fill=${CH.text2} dx="12">${C.shortNum(r.prev, true)} to ${C.shortNum(r.now, true)}</tspan>`}</text>
         </g>`;
       })}
     </svg>`;
@@ -622,19 +654,14 @@
   function Movers({ p }) {
     const [ref, w] = useSize();
     const inner = Math.max(0, w - 36);
-    const two = inner >= 760;
-    const colW = two ? Math.floor((inner - 32) / 2) : inner;
-    const all = p.risers.concat(p.fallers);
-    const max = all.reduce((m, r) => Math.max(m, r.now, r.prev), 0);
-    const rows = (list) => list.map((r) => [r.city, F.money(r.now), F.money(r.prev), F.money(r.change), r.pct == null ? "new" : F.pct(r.pct)]);
-    const table = { header: ["City", "Net sales now (₹)", "Net sales before (₹)", "Change (₹)", "Change (%)"], rows: rows(p.risers).concat(rows(p.fallers)) };
-    return html`<div ref=${ref} data-el="tr-movers-wrap"><${Card} id="tr-movers" title="Which cities moved the most?" sub=${"Net sales in INR, now against the " + p.prevName.toLowerCase()} table=${table} st=${p.st} h=${280}
-      legend=${html`<${Legend} id="tr-movers" items=${[{ id: "p", name: p.prevName, kind: "ring" }, { id: "u", name: "Now, rose", kind: "dot", color: CH.good }, { id: "d", name: "Now, fell", kind: "dot", color: CH.bad }]} />`}
-      foot=${p.foot}>
-      <div className=${two ? "tr-movers-two" : "tr-movers-one"}>
-        <div data-el="tr-movers-risers"><p className="tr-subcap">Rose the most</p><${DumbbellList} id="tr-movers-risers-plot" rows=${p.risers} max=${max} width=${colW} onCity=${p.onCity} rose=${true} prevName=${p.prevName} /></div>
-        <div data-el="tr-movers-fallers"><p className="tr-subcap">Fell the most</p><${DumbbellList} id="tr-movers-fallers-plot" rows=${p.fallers} max=${max} width=${colW} onCity=${p.onCity} rose=${false} prevName=${p.prevName} /></div>
-      </div>
+    const list = C.moverList(p.risers, p.fallers);
+    const rows = (l) => l.map((r) => [r.city, F.money(r.prev), F.money(r.now), F.money(r.change), r.pct == null ? "new" : F.pct(r.pct)]);
+    const table = { header: ["City", "Net sales before (₹)", "Net sales now (₹)", "Change (₹)", "Change (%)"], rows: rows(list) };
+    const legend = html`<${Legend} id="tr-movers" items=${[{ id: "u", name: "Rose", kind: "dot", color: CH.good }, { id: "d", name: "Fell", kind: "dot", color: CH.bad }]} />`;
+    return html`<div ref=${ref} data-el="tr-movers-wrap"><${Card} id="tr-movers" title="Which cities moved the most?" sub=${"Change in net sales in INR, against the " + p.prevName.toLowerCase()} table=${table} st=${p.st} h=${280}
+      legend=${legend} foot=${p.foot}>
+      ${list.length ? html`<${ChangeList} rows=${list} width=${inner} onCity=${p.onCity} prevName=${p.prevName} />`
+        : html`<p className="chart-empty" data-el="tr-movers-none">No city moved by enough to show.</p>`}
     </${Card}></div>`;
   }
 
