@@ -21,6 +21,13 @@ def new_request():
 
 
 def _data_version(cfg):
+    conn = g.get("data")       # the call's own data connection, when it has one: no second file open
+    if conn is not None:
+        try:
+            row = conn.execute("SELECT value FROM meta WHERE key='data_version'").fetchone()
+            return int(row[0]) if row else None
+        except (sqlite3.Error, ValueError):
+            return None
     try:
         c = dbmod.open_data_ro(cfg.data_db)
         try:

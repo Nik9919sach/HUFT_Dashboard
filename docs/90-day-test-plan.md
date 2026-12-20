@@ -49,33 +49,53 @@ Run these from the project folder, in this order. None of them changes your live
 
    It starts its own copy of the service on port 8099 with throwaway users, so your accounts are not touched. Each pretend user clicks a filter every 3 to 8 seconds. A level passes when 95% of clicks finish within 1 second and nothing fails. The second line also reloads the latest day while people click.
 
-## What the made-up data already shows (cloud, 4 cores)
+## What the made-up data shows (cloud, 4 cores)
 
 These numbers come from random numbers shaped like the real data (about 4.4 lakh sales rows for 91 days). Your PC and the real data will differ, so read them as an early warning, not as the result.
 
-| Click | All calls, ms | Slowest call, ms | Result |
+### One click, server only (first time that filter is clicked)
+
+| Click | Before the fix, ms | After, ms | Slowest call after, ms |
 |---|---|---|---|
-| Home, latest day | 120 | 21 | PASS |
-| Home, last 7 days | 196 | 36 | PASS |
-| Home, last 30 days | 485 | 96 | PASS |
-| Home, last 30 days, one brand | 673 | 478 | FAIL |
-| Home, all dates | 1,345 | 291 | FAIL |
-| Trends, weekly, last 90 days | 530 | 335 | FAIL |
-| Trends, monthly, all dates | 966 | 654 | FAIL |
+| Home, latest day | 120 | 54 | 9 |
+| Home, last 7 days | 196 | 58 | 12 |
+| Home, last 30 days | 485 | 88 | 22 |
+| Home, last 30 days, Zepto | 376 | 58 | 15 |
+| Home, last 30 days, top city | 375 | 52 | 16 |
+| Home, last 30 days, one brand | 673 | 365 | 319 (over the 150 ms target) |
+| Home, all dates | 1,345 | 185 | 53 |
+| Trends, daily, last 30 days | 258 | 62 | 21 |
+| Trends, weekly, last 90 days | 530 | 156 | 86 |
+| Trends, daily, all dates | 507 | 103 | 50 |
+| Trends, monthly, all dates | 966 | 114 | 66 |
 
-| Users | Typical click | Slowest 5% | Errors |
-|---|---|---|---|
-| 10 | 0.7 s | 11.3 s | 0 |
-| 50 | 30.7 s | 33.8 s | 0 |
+Reading the 90 days into memory after a data load takes about 0.3 s, once.
 
-With waitress's default limit of 100 open connections (what `api.serve` uses today), 50 users also got 202 failed calls. Each browser keeps up to six connections open, so the limit is reached at about 17 people.
+### Many users (each clicks a filter every 3 to 8 seconds, without a break)
 
-Why many users slow it down so much: the server adds up the numbers in Python, and Python runs one calculation at a time even with 16 threads. Each of the 14 Home widgets adds up the same rows again, so one Home click over 30 days costs about half a second of work. A second person clicking the same filter does all of it again.
+| Users | Typical click before | Typical click after | Slowest 5% after | Errors after |
+|---|---|---|---|---|
+| 10 | 0.7 s | 0.06 s | 0.35 s | 0 |
+| 50 | 30.7 s | 0.6 s | 2.5 s | 0 |
+| 150 | did not finish | 1.5 s | 4.3 s | 0 |
 
-## Fixes to consider (not built yet)
+10 users pass. 50 and 150 users clicking without a break still wait more than a second at the slow end. The cost left is the fixed work of each call (sign-in check, reading the answer out), times 29 calls a click. The next fix for that is fewer, bigger calls per page.
 
-1. Keep each finished answer for its filter and data load, so a repeated click costs nothing.
-2. Let the database do the adding up. SQLite does it in fast compiled code and can work on several requests at the same time.
-3. Work out the totals once per click and let every widget read them, instead of each widget adding up again.
-4. Raise the service's connection limit from 100 to about 1,000.
-5. Send 3 or 4 calls per page instead of 29.
+With the data reloaded every 5 seconds while people click (much more often than the real daily load), 17 of 123 clicks got answers from two different loads. The page should check that every answer of a click carries the same data version, and ask again if not.
+
+## What changed in the code (branch `scale-test`)
+
+Every Home and Trends answer was checked against the code before the change, for 274 calls over 16 filters. All 274 came out byte for byte the same. All 313 Python tests pass.
+
+1. **Adding up with numpy.** The rows are added up in the same order as before, so every total is the same number to the last digit, just much faster.
+2. **Groups worked out once.** Region, day, week and month are worked out once per city or date, not once per row.
+3. **Answers kept per data load.** The 14 Home widgets of one click share their totals, and the next person who clicks the same filter gets them at once. New data clears them.
+4. **Day totals held in memory.** The service reads the day totals once after each data load, and every date range is then a slice of them. A click over 3 months costs about the same as over 30 days.
+5. **Connection limit 1,000.** Waitress allowed 100 open connections, full at about 17 people. `api.serve` now allows 1,000.
+6. **Fewer writes per call.** The sign-in check now writes "last used" at most every 15 seconds instead of on every call, and the data version is read on the call's own connection.
+
+## Still open
+
+1. **Brand filter, first click.** 319 ms on the first click of a brand, because it reads the product rows from disk. Cached after that.
+2. **Fewer calls per page.** 29 calls a click is what limits 50 and more people clicking at once.
+3. **Mixed data loads in one click.** The page should check the data version of every answer.

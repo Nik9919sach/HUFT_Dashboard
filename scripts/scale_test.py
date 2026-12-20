@@ -240,11 +240,18 @@ def time_size(db_path):
         for name in ("platforms", "dates", "locations", "products"):
             assert c.get(f"/api/v1/meta/{name}", headers=c.h).status_code == 200
         meta_ms = (time.perf_counter() - t) * 1000
-        out = {"meta_first_open_ms": round(meta_ms, 1), "clicks": {}}
+        # what the service does once after each data load: read the day totals into memory
+        M.clear_cache()
+        conn = dbmod.open_data_ro(str(db_path))
+        t = time.perf_counter()
+        M.warm(conn)
+        warm_ms = (time.perf_counter() - t) * 1000
+        out = {"meta_first_open_ms": round(meta_ms, 1), "warm_after_load_ms": round(warm_ms, 1), "clicks": {}}
         for name, page, body, fixed in clicks:
             cold, warm, slow = [], [], None
             for _ in range(RUNS):
-                M.clear_cache()            # first time this filter is clicked
+                M.clear_cache()            # first time this filter is clicked (day totals already in memory)
+                M.warm(conn)
                 total, s_url, s_ms = _one_click(c, page, body)
                 cold.append(total)
                 slow = (s_url.rsplit("/api/v1/", 1)[1], round(s_ms, 1))
@@ -252,6 +259,7 @@ def time_size(db_path):
                 warm.append(total)
             out["clicks"][name] = {"fixed": fixed, "calls": len(_calls(page)), "cold_ms": round(statistics.median(cold), 1),
                                    "warm_ms": round(statistics.median(warm), 1), "slowest_call": slow}
+        conn.close()
         return out
 
 
@@ -303,6 +311,8 @@ def main():
         res = "PASS" if ok else "FAIL"
         fails += res == "FAIL"
         print(n.ljust(w) + "".join(f"{v:>10.0f}" for v in row) + f"  {growth:>5.2f}x  {slow_ms:>17.0f}  {res}")
+    print("Read data into memory after a load, ms".ljust(w) + "".join(
+        f"{report['sizes'][m]['warm_after_load_ms']:>10.0f}" for m in args.months))
     print("Page open (meta calls), ms".ljust(w) + "".join(f"{report['sizes'][m]['meta_first_open_ms']:>10.0f}"
                                                          for m in args.months))
     report["fails"] = fails

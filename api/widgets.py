@@ -94,6 +94,7 @@ def _finite(v):
 
 
 # ---------------------------------------------------------------- shared pieces of a click
+@M.per_version
 def sales_view(conn, f):
     """app.js render(): top, each picked platform, all platforms, platform mix."""
     plats = M.ordered_platforms(conn, f)
@@ -112,6 +113,7 @@ def sales_view(conn, f):
     return {"top": top, "per_platform": per_platform, "all_platforms": all_sales, "mix": mix}
 
 
+@M.per_version
 def supply_view(conn, f):
     sp = M.supply_platforms(conn)
     covered = [p for p in M.ordered_platforms(conn, f) if p in sp]
@@ -251,6 +253,7 @@ def detail_city(conn, f, body, city):
 
 
 # ---------------------------------------------------------------- Trends
+@M.per_version
 def _dates(conn, table, col):
     return [r[0] for r in conn.execute(f"SELECT DISTINCT {col} FROM {table} ORDER BY {col}")]
 

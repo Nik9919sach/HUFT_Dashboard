@@ -112,6 +112,9 @@ def create_session(conn, uid, now):
     return sid, csrf
 
 
+SEEN_EVERY = 15
+
+
 def live_session(conn, sid, now, idle, absolute):
     """Returns (session, user) if the session is still valid, and counts this call as use."""
     s = conn.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()
@@ -120,8 +123,12 @@ def live_session(conn, sid, now, idle, absolute):
     u = get_user(conn, s["user_id"])
     if u is None or u["disabled"]:
         return None
-    conn.execute("UPDATE sessions SET last_seen=? WHERE id=?", (now, sid))
-    conn.commit()
+    # Count the call as use, but write it down at most once every SEEN_EVERY seconds: with many
+    # people clicking, a write per call queues every call behind the others on one file. The idle
+    # limit is 30 minutes, so a few seconds of slack changes nothing for the user.
+    if now - s["last_seen"] >= SEEN_EVERY:
+        conn.execute("UPDATE sessions SET last_seen=? WHERE id=?", (now, sid))
+        conn.commit()
     return s, u
 
 

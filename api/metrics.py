@@ -16,9 +16,14 @@ Listing rule (from metrics.js parts()):
 - part of a group picked (single variants): the listing of the rows that sold only, flagged
   with ds_listing_estimate.
 """
+import bisect
 import collections
 import datetime
+import functools
+import json
 import threading
+
+import numpy as np
 
 PLATFORM_ORDER = ("Blinkit", "Zepto", "Instamart")
 REGION_ORDER = ("North", "South", "East", "West", "Other")
@@ -28,6 +33,22 @@ SUPPLY_SUMS = ("pos_raised", "po_lines", "units_ordered", "units_dispatched", "u
                "closed_ordered", "closed_received", "units_lost", "days_sum", "days_lines")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MIN_MONTHS = 3
+
+
+_ANSWERS = collections.OrderedDict()
+ANSWER_CACHE_SIZE = 512
+
+
+def per_version(fn):
+    """Keep fn's answer per data version and arguments, so the widgets of one click (and the
+    next person who clicks the same filter) reuse it instead of adding up again.
+    Callers must not change what it returns."""
+    @functools.wraps(fn)
+    def wrapped(conn, *args):
+        key = (fn.__module__, fn.__name__, _data_version(conn),
+               tuple(tuple(a) if isinstance(a, list) else a for a in args))
+        return _single_flight(_ANSWERS, ANSWER_CACHE_SIZE, key, lambda: fn(conn, *args))
+    return wrapped
 
 
 # ---------------------------------------------------------------- ratios (metrics.js)
@@ -142,12 +163,14 @@ def with_(f, **kw):
     return replace(f, **conv)
 
 
+@per_version
 def all_platforms(conn):
     have = {r[0] for r in conn.execute("SELECT DISTINCT platform FROM dim_product")}
     have |= {r[0] for r in conn.execute("SELECT DISTINCT platform FROM rollup_sales_day")}
     return [p for p in PLATFORM_ORDER if p in have]
 
 
+@per_version
 def supply_platforms(conn):
     have = {r[0] for r in conn.execute("SELECT DISTINCT platform FROM fact_supply")}
     return sorted(have)
@@ -159,6 +182,7 @@ def ordered_platforms(conn, f):
     return every if f.platforms is None else [p for p in PLATFORM_ORDER if p in f.platforms]
 
 
+@per_version
 def is_estimate(conn, f, platforms):
     """True when a picked variant's brand x category group has an unpicked variant on the platforms."""
     if not f.products:
@@ -183,10 +207,124 @@ CUBE_CACHE_SIZE = 8
 
 
 class Cube:
-    __slots__ = ("sales", "listing", "sizes", "first_seen")
+    """The rows of one date range and product pick, per (date, platform, city): sales, listing, size."""
+    __slots__ = ("sales", "listing", "sizes")
 
     def __init__(self, sales, listing, sizes):
-        self.sales, self.listing, self.sizes = sales, listing, sizes   # dicts keyed (date, platform, city)
+        # each a _Part, or a list of (date, platform, city, value, ...) rows in the order the database gave them
+        part = lambda x, w: x if isinstance(x, _Part) else _Part(x, w)  # noqa: E731
+        self.sales, self.listing, self.sizes = part(sales, SUMS), part(listing, 2), part(sizes, 1)
+
+    def arrays(self):
+        return self.sales, self.listing, self.sizes
+
+
+class _Part:
+    """One table of the cube as arrays: date, platform and city codes (numbered in sorted order,
+    so comparing codes compares the text), and the values, one row per (date, platform, city)."""
+    __slots__ = ("vals", "d", "p", "c", "dv", "pv", "cv", "pidx", "cidx", "_keys")
+
+    def __init__(self, rows, width):
+        if rows:
+            arr = np.array(rows, dtype=object)
+            self.vals = arr[:, 3:3 + width].astype(float)
+            (self.dv, self.d), (self.pv, self.p), (self.cv, self.c) = (_codes(arr[:, i]) for i in range(3))
+        else:
+            self.vals = np.empty((0, width))
+            (self.dv, self.d), (self.pv, self.p), (self.cv, self.c) = (([], np.empty(0, np.int64)),) * 3
+        self.pidx = {v: i for i, v in enumerate(self.pv)}
+        self.cidx = {v: i for i, v in enumerate(self.cv)}
+        self._keys = None
+
+    def __len__(self):
+        return len(self.vals)
+
+    def between(self, date_from, date_to):
+        """The rows of these dates, for a table held in date order. Shares the codes, so the rows
+        and their order are exactly what the database gives for WHERE date BETWEEN."""
+        lo = np.searchsorted(self.d, bisect.bisect_left(self.dv, date_from), "left")
+        hi = np.searchsorted(self.d, bisect.bisect_right(self.dv, date_to), "left")
+        out = _Part.__new__(_Part)
+        out.vals, out.d, out.p, out.c = self.vals[lo:hi], self.d[lo:hi], self.p[lo:hi], self.c[lo:hi]
+        out.dv, out.pv, out.cv, out.pidx, out.cidx, out._keys = self.dv, self.pv, self.cv, self.pidx, self.cidx, None
+        return out
+
+    @property
+    def keys(self):
+        """(date, platform, city) of every row, for a key function that is not a GroupBy."""
+        if self._keys is None:
+            self._keys = list(zip((self.dv[i] for i in self.d.tolist()), (self.pv[i] for i in self.p.tolist()),
+                                  (self.cv[i] for i in self.c.tolist())))
+        return self._keys
+
+    def kept(self, plats, cities):
+        """Row numbers that pass the platform and city filter, in cube order."""
+        mask = np.ones(len(self.vals), bool)
+        if plats is not None:
+            mask &= np.isin(self.p, [self.pidx[x] for x in plats if x in self.pidx])
+        if cities is not None:
+            mask &= np.isin(self.c, [self.cidx[x] for x in cities if x in self.cidx])
+        return np.nonzero(mask)[0]
+
+    def groups(self, rows, key):
+        """Group number per kept row, and the group keys, numbered in order of first appearance."""
+        if key is ALL:
+            return np.zeros(len(rows), np.int64), ([()] if len(rows) else [])
+        if key is BY_PLATFORM or key is BY_CITY:
+            codes, names = (self.p, self.pv) if key is BY_PLATFORM else (self.c, self.cv)
+            return _first_order(codes[rows], lambda u: names[u])
+        if isinstance(key, GroupBy):
+            n_p = max(len(self.pv), 1)
+            codes, args = {"city": (self.c, lambda k: (self.cv[k],)),
+                           "date": (self.d, lambda k: (self.dv[k],)),
+                           "date_platform": (self.d * n_p + self.p, lambda k: (self.dv[k // n_p], self.pv[k % n_p]))}[key.on]
+            raw = codes[rows]
+            if not len(raw):
+                return raw, []
+            uniq, inv = np.unique(raw, return_inverse=True)
+            labels, lab_ids = {}, np.empty(len(uniq), np.int64)
+            for i, u in enumerate(uniq.tolist()):
+                g = key.fn(*args(u))
+                lab_ids[i] = labels.setdefault(g, len(labels))
+            names = list(labels)
+            return _first_order(lab_ids[inv.reshape(-1)], lambda u: names[u])
+        index, gid, keys = {}, np.empty(len(rows), np.int64), self.keys
+        for n, i in enumerate(rows.tolist()):
+            g = key(*keys[i])
+            j = index.get(g)
+            if j is None:
+                j = index[g] = len(index)
+            gid[n] = j
+        return gid, list(index)
+
+
+def _codes(col):
+    """Distinct values of one key column (sorted), and each row's number in that list."""
+    vals, inv = np.unique(col.astype(str), return_inverse=True)
+    return vals.tolist(), inv.reshape(-1).astype(np.int64)
+
+
+def _first_order(raw, name):
+    """Renumber codes 0, 1, 2... in the order each first appears, as a dict filled row by row would."""
+    if not len(raw):
+        return raw, []
+    uniq, first, inv = np.unique(raw, return_index=True, return_inverse=True)
+    order = np.argsort(first, kind="stable")
+    rank = np.empty(len(order), np.int64)
+    rank[order] = np.arange(len(order))
+    return rank[inv.reshape(-1)], [name(uniq[o]) for o in order]
+
+
+class GroupBy:
+    """A grouping that depends on one part of the row key only, so it is worked out once per
+    distinct city, date, or date and platform, not once per row. Called like any key function."""
+    __slots__ = ("on", "fn")
+
+    def __init__(self, on, fn):
+        self.on, self.fn = on, fn
+
+    def __call__(self, d, p, c):
+        return self.fn(c) if self.on == "city" else self.fn(d) if self.on == "date" else self.fn(d, p)
 
 
 def _data_version(conn):
@@ -242,17 +380,38 @@ def clear_cache():
     with _CUBES_LOCK:
         _CUBES.clear()
         _SERIES.clear()
+        _ANSWERS.clear()
+        _FULL.clear()
+
+
+# The day rollups, whole, in memory as arrays in key order: one read per data load. A cube with no
+# product pick is then a slice of these, whatever its dates, so a click costs the same with 3 months
+# of data or 12.
+_FULL = collections.OrderedDict()
+ROLLUPS_HELD = {"rollup_sales_day": ", ".join(SALES_SUMS), "rollup_listing_day": "listing_sum, listing_count",
+                "rollup_size_day": "category_size_sp"}
+
+
+def _full(conn, table):
+    cols = ROLLUPS_HELD[table]
+    key = ("full", _data_version(conn), table)
+    return _single_flight(_FULL, 6, key, lambda: _Part(conn.execute(
+        f"SELECT date, platform, city, {cols} FROM {table} ORDER BY date, platform, city").fetchall(),
+        cols.count(",") + 1))
+
+
+def warm(conn):
+    """Read the day rollups into memory now (after a data load), so the first click does not wait."""
+    for table in ROLLUPS_HELD:
+        _full(conn, table)
 
 
 def _build_cube(conn, f):
     dates = [f.date_from, f.date_to]
     sums = ", ".join(f"TOTAL(s.{c})" for c in SALES_SUMS)
     if f.products is None:
-        sales = {r[:3]: r[3:] for r in conn.execute(
-            f"SELECT s.date, s.platform, s.city, {', '.join('s.' + c for c in SALES_SUMS)} FROM rollup_sales_day s "
-            "WHERE s.date BETWEEN ? AND ?", dates)}
-        sizes = {r[:3]: r[3] for r in conn.execute(
-            "SELECT date, platform, city, category_size_sp FROM rollup_size_day WHERE date BETWEEN ? AND ?", dates)}
+        sales = _full(conn, "rollup_sales_day").between(*dates)
+        sizes = _full(conn, "rollup_size_day").between(*dates)
     else:
         sales, sold = {}, collections.defaultdict(set)
         if f.products:
@@ -270,22 +429,28 @@ def _build_cube(conn, f):
         # Category size only where the picked products sold (same date, platform, city, category).
         sizes = {}
         if sold:
-            for d, p, c, cat, size in conn.execute(
-                    "SELECT date, platform, city, category, category_size_sp FROM fact_size WHERE date BETWEEN ? AND ?",
-                    dates):
-                if cat in sold.get((d, p, c), ()):
-                    sizes[(d, p, c)] = sizes.get((d, p, c), 0.0) + size
+            # Only the size rows of the (date, platform, city, category) where the picks sold, in the
+            # table's key order, added up here in that order (the same additions as before).
+            # The sold list goes in as one JSON text, since the API's connection may not write.
+            picked = json.dumps([list(k) + [cat] for k, cats in sold.items() for cat in cats])
+            for d, p, c, size in conn.execute(
+                    "WITH sold AS (SELECT json_extract(value, '$[0]') AS date, json_extract(value, '$[1]') AS platform, "
+                    "json_extract(value, '$[2]') AS city, json_extract(value, '$[3]') AS category FROM json_each(?)) "
+                    "SELECT z.date, z.platform, z.city, z.category_size_sp FROM sold s JOIN fact_size z "
+                    "ON z.date = s.date AND z.platform = s.platform AND z.city = s.city AND z.category = s.category "
+                    "WHERE z.date BETWEEN ? AND ? ORDER BY z.date, z.platform, z.city, z.category", [picked] + dates):
+                sizes[(d, p, c)] = sizes.get((d, p, c), 0.0) + size
+        sales = [k + tuple(v) for k, v in sales.items()]
+        sizes = [k + (v,) for k, v in sizes.items()]
     if f.products is not None and (f.brands is not None or f.categories is not None):
         parts, params = ["date BETWEEN ? AND ?"], list(dates)
         _in("brand", f.brands, parts, params)
         _in("category", f.categories, parts, params)
-        listing = {r[:3]: (r[3], r[4]) for r in conn.execute(
+        listing = conn.execute(
             "SELECT date, platform, city, TOTAL(listing_sum), TOTAL(listing_count) FROM fact_listing "
-            f"WHERE {' AND '.join(parts)} GROUP BY 1, 2, 3", params)}
+            f"WHERE {' AND '.join(parts)} GROUP BY 1, 2, 3", params).fetchall()
     else:
-        listing = {r[:3]: (r[3], r[4]) for r in conn.execute(
-            "SELECT date, platform, city, listing_sum, listing_count FROM rollup_listing_day WHERE date BETWEEN ? AND ?",
-            dates)}
+        listing = _full(conn, "rollup_listing_day").between(*dates)
     return Cube(sales, listing, sizes)
 
 
@@ -305,39 +470,40 @@ def group_totals(cb, f, key, keys="sales", estimate=False):
     keys: "sales" = groups with sales rows (metrics.js groupedTotals); or a list of group keys
     (topLine per group: listing and size count even where nothing sold, empty groups are zeros).
     estimate: one flag for every group, or a function group key -> flag.
+
+    The rows are added up with numpy in cube order (bincount adds in row order, starting from 0),
+    so every total is the same number, to the last digit, as adding the rows one by one in Python.
     """
-    keep = _keep(f.platforms, f.cities)
+    sales_p, listing_p, sizes_p = cb.arrays()
     sales, cities = {}, {}
-    for k3, v in cb.sales.items():
-        if keep and not keep(k3[1], k3[2]):
-            continue
-        g = key(*k3)
-        acc = sales.get(g)
-        if acc is None:
-            sales[g] = acc = [0.0] * SUMS
-            cities[g] = set()
-        for i in range(SUMS):
-            acc[i] += v[i]
-        if v[2] > 0:
-            cities[g].add(k3[2])
+    rows = sales_p.kept(f.platforms, f.cities)
+    gid, names = sales_p.groups(rows, key)
+    if names:
+        vals = sales_p.vals[rows]
+        sums = np.column_stack([np.bincount(gid, weights=vals[:, i], minlength=len(names)) for i in range(SUMS)])
+        sold = vals[:, 2] > 0
+        nc = max(len(sales_p.cv), 1)
+        pairs = np.unique(gid[sold] * nc + sales_p.c[rows][sold])
+        n_cities = np.bincount(pairs // nc, minlength=len(names))
+        for j, g in enumerate(names):
+            sales[g] = sums[j].tolist()
+            cities[g] = int(n_cities[j])
     listing, sizes = {}, {}
-    for k3, (ls, lc) in cb.listing.items():
-        if keep and not keep(k3[1], k3[2]):
-            continue
-        g = key(*k3)
-        acc = listing.get(g)
-        listing[g] = (ls, lc) if acc is None else (acc[0] + ls, acc[1] + lc)
-    for k3, size in cb.sizes.items():
-        if keep and not keep(k3[1], k3[2]):
-            continue
-        g = key(*k3)
-        sizes[g] = sizes.get(g, 0.0) + size
+    for part, out in ((listing_p, listing), (sizes_p, sizes)):
+        rows = part.kept(f.platforms, f.cities)
+        gid, names = part.groups(rows, key)
+        if names:
+            vals = part.vals[rows]
+            sums = np.column_stack([np.bincount(gid, weights=vals[:, i], minlength=len(names))
+                                    for i in range(vals.shape[1])])
+            for j, g in enumerate(names):
+                out[g] = tuple(sums[j].tolist()) if part is listing_p else sums[j, 0].item()
     out = {}
     for g in (list(sales) if keys == "sales" else keys):
         t = empty_totals()
         if g in sales:
             t.update(zip(SALES_SUMS, sales[g]))
-            t["cities_where_sold"] = len(cities[g])
+            t["cities_where_sold"] = cities[g]
         est = estimate(g) if callable(estimate) else bool(estimate)
         if not est:
             t["listing_sum"], t["listing_count"] = listing.get(g, (0.0, 0))
@@ -357,16 +523,19 @@ def _units_base(conn, f, by=()):
 
 def _first_seen(cb, f, pos):
     """Where each group first appears in the row order the page uses (date, platform, city), to
-    break ties the way a stable sort over those rows does. pos: 1 = platform, 2 = city."""
-    keep = _keep(f.platforms, f.cities)
-    seen = {}
-    for k3 in cb.sales:
-        if keep and not keep(k3[1], k3[2]):
-            continue
-        g = k3[pos]
-        if g not in seen or k3 < seen[g]:
-            seen[g] = k3
-    return seen
+    break ties the way a stable sort over those rows does. pos: 1 = platform, 2 = city.
+    That is the smallest (date, platform, city) of the group's sales rows."""
+    t = cb.sales
+    rows = t.kept(f.platforms, f.cities)
+    if not len(rows):
+        return {}
+    n_p, n_c = max(len(t.pv), 1), max(len(t.cv), 1)
+    lex = (t.d[rows] * n_p + t.p[rows]) * n_c + t.c[rows]       # codes are in sorted order, so this sorts as the text
+    grp = (t.p if pos == 1 else t.c)[rows]
+    order = np.lexsort((lex, grp))
+    first = order[np.r_[True, grp[order][1:] != grp[order][:-1]]]
+    names = t.pv if pos == 1 else t.cv
+    return {names[grp[i]]: (t.dv[t.d[rows[i]]], t.pv[t.p[rows[i]]], t.cv[t.c[rows[i]]]) for i in first.tolist()}
 
 
 ALL = lambda d, p, c: ()          # noqa: E731
@@ -380,12 +549,14 @@ def _with_share(m, base):
 
 
 # ---------------------------------------------------------------- page-level answers
+@per_version
 def top_line(conn, f):
     f = normalise(conn, f)
     t = group_totals(cube(conn, f), f, ALL, keys=[()], estimate=is_estimate(conn, f, f.platforms))[()]
     return _with_share(metrics_from_totals(t), _units_base(conn, f).get((), 0))
 
 
+@per_version
 def top_lines_by_platform(conn, f, platforms):
     """topLine for each platform on its own (app.js perPlatform)."""
     f = normalise(conn, f)
@@ -396,12 +567,13 @@ def top_lines_by_platform(conn, f, platforms):
     return {p: _with_share(metrics_from_totals(totals[p]), base.get((p,), 0)) for p in platforms}
 
 
+@per_version
 def top_lines_by(conn, f, key, keys):
     """topLine with cities narrowed to one region or one city per key (cities in f still apply)."""
     f = normalise(conn, f)
     if key == "region":
         region = dict(conn.execute("SELECT city, region FROM dim_city"))
-        keyfn = lambda d, p, c: region.get(c) or "Other"  # noqa: E731
+        keyfn = GroupBy("city", lambda c: region.get(c) or "Other")
     else:
         keyfn = BY_CITY
     totals = group_totals(cube(conn, f), f, keyfn, keys=list(keys), estimate=is_estimate(conn, f, f.platforms))
@@ -409,6 +581,7 @@ def top_lines_by(conn, f, key, keys):
     return {k: _with_share(metrics_from_totals(totals[k]), base) for k in keys}
 
 
+@per_version
 def platform_table(conn, f):
     f = normalise(conn, f)
     cb = cube(conn, f)
@@ -425,16 +598,18 @@ def platform_table(conn, f):
     return out
 
 
+@per_version
 def city_table(conn, f):
     f = normalise(conn, f)
     cb = cube(conn, f)
     totals = group_totals(cb, f, BY_CITY, estimate=is_estimate(conn, f, f.platforms))
     all_net = sum(t["net_sales"] for t in totals.values())
-    keep = _keep(f.platforms, f.cities)
+    t = cb.sales
+    rows = t.kept(f.platforms, f.cities)
+    rows = rows[t.vals[rows, 2] > 0]
     plats = collections.defaultdict(set)
-    for (d, p, c), v in cb.sales.items():
-        if v[2] > 0 and (not keep or keep(p, c)):
-            plats[c].add(p)
+    for c, p in set(zip(t.c[rows].tolist(), t.p[rows].tolist())):
+        plats[t.cv[c]].add(t.pv[p])
     seen = _first_seen(cb, f, 2)
     out = []
     for city, t in totals.items():
@@ -449,10 +624,11 @@ def city_table(conn, f):
     return out
 
 
+@per_version
 def region_totals(conn, f):
     f = normalise(conn, f)
     region = dict(conn.execute("SELECT city, region FROM dim_city"))
-    totals = group_totals(cube(conn, f), f, lambda d, p, c: region.get(c) or "Other")
+    totals = group_totals(cube(conn, f), f, GroupBy("city", lambda c: region.get(c) or "Other"))
     out = [{"region": r, "net": totals[r]["net_sales"], "units": totals[r]["units"],
             "cities": totals[r]["cities_where_sold"]} for r in REGION_ORDER if r in totals and totals[r]["net_sales"] > 0]
     out.sort(key=lambda x: -x["net"])
@@ -465,6 +641,7 @@ def regions_of_cities(conn, cities):
     return {c: known.get(c) or "Other" for c in cities}
 
 
+@per_version
 def all_cities(conn):
     out = set()
     for table in ("rollup_sales_day", "rollup_listing_day", "fact_supply"):
@@ -610,13 +787,14 @@ def _sales_series(conn, f, ps, every_platform, grain):
     g = with_(f, date_from=ps[0]["from"], date_to=ps[-1]["to"])
     cb = cube(conn, g)
     bucket = {}
-    keyfn = lambda d, p, c: bucket.get(d) or bucket.setdefault(d, calendar_of(d, grain)["key"])  # noqa: E731
+    day_key = lambda d: bucket.get(d) or bucket.setdefault(d, calendar_of(d, grain)["key"])  # noqa: E731
+    keyfn = GroupBy("date", day_key)
     keys = [p["key"] for p in ps]
     picked = [p for p in PLATFORM_ORDER if f.platforms is None or p in f.platforms]
     top = group_totals(cb, g, keyfn, keys=keys, estimate=is_estimate(conn, f, f.platforms))
     base = _units_base(conn, g, (grain,))
     est = {p: is_estimate(conn, f, (p,)) for p in picked}
-    per = group_totals(cb, with_(g, platforms=picked), lambda d, p, c: (keyfn(d, p, c), p),
+    per = group_totals(cb, with_(g, platforms=picked), GroupBy("date_platform", lambda d, p: (day_key(d), p)),
                        keys=[(k, p) for k in keys for p in picked], estimate=lambda k: est[k[1]])
     pbase = _units_base(conn, with_(g, platforms=picked), (grain, "platform"))
     # One platform picked: its share of units on every platform, same other filters.

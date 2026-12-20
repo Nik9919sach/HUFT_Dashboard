@@ -48,11 +48,10 @@ CLICK_TARGET_MS = 1000     # a click under load should finish inside a second
 def _serve(db, auth_db, connection_limit):
     cfg = Config(data_db=str(db), auth_db=str(auth_db), secret_key=Fernet.generate_key(), secure_cookie=False,
                  port=PORT)
-    # 100 is waitress's default connection limit, as api.serve uses today
     create_server(create_app(cfg), host="127.0.0.1", port=PORT, threads=16, connection_limit=connection_limit).run()
 
 
-def start_server(db, auth_db, users, connection_limit=100):
+def start_server(db, auth_db, users, connection_limit=1000):
     """The service runs in its own process, so the pretend users never slow it down."""
     conn = dbmod.open_auth(str(auth_db))
     for i in range(users):
@@ -106,6 +105,7 @@ def user(i, clicks, until, out, lock):
             versions = {a[1] for a in answers if a[1] is not None}
             with lock:
                 out["clicks"].append(ms)
+                out["server"].append(max(a[2] for a in answers))
                 out["errors"] += sum(c >= 500 for c in codes)
                 out["limited"] += sum(c == 429 for c in codes)
                 out["other"] += sum(c not in (200, 429) and c < 500 for c in codes)
@@ -116,13 +116,13 @@ def user(i, clicks, until, out, lock):
 def _call(s, url, body, h):
     try:
         r = s.post(url, json=body, headers=h, timeout=30)
-        v = r.json().get("data_version") if r.headers.get("content-type", "").startswith("application/json") else None
-        return r.status_code, v
+        j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        return r.status_code, j.get("data_version"), j.get("took_ms") or 0
     except requests.RequestException:
-        return 599, None
+        return 599, None, 0
 
 
-def run_level(db, users, seconds, reload, connection_limit=100):
+def run_level(db, users, seconds, reload, connection_limit=1000):
     with tempfile.TemporaryDirectory() as tmp:
         work = db
         if reload:
@@ -133,7 +133,7 @@ def run_level(db, users, seconds, reload, connection_limit=100):
         c = sqlite3.connect(work)
         clicks = st._clicks(c)
         c.close()
-        out = {"clicks": [], "errors": 0, "limited": 0, "other": 0, "mixed": 0, "login_fail": 0}
+        out = {"clicks": [], "server": [], "errors": 0, "limited": 0, "other": 0, "mixed": 0, "login_fail": 0}
         lock, stop = threading.Lock(), threading.Event()
         rt = None
         if reload:
@@ -152,7 +152,10 @@ def run_level(db, users, seconds, reload, connection_limit=100):
         server.join()
         ms = sorted(out["clicks"])
         p95 = ms[int(0.95 * (len(ms) - 1))] if ms else 0
+        sv = sorted(out["server"])
         return {"users": users, "clicks": len(ms), "median_ms": statistics.median(ms) if ms else 0, "p95_ms": p95,
+                "server_median_ms": statistics.median(sv) if sv else 0,
+                "server_p95_ms": sv[int(0.95 * (len(sv) - 1))] if sv else 0,
                 "max_ms": ms[-1] if ms else 0, "errors": out["errors"], "rate_limited": out["limited"],
                 "other": out["other"], "mixed_versions": out["mixed"], "login_fail": out["login_fail"],
                 "reloads": out.get("reloads", 0)}
@@ -163,8 +166,8 @@ def main():
     ap.add_argument("--db", required=True)
     ap.add_argument("--users", type=int, nargs="+", default=[10, 50, 150])
     ap.add_argument("--seconds", type=int, default=60, help="how long each user count runs")
-    ap.add_argument("--connection-limit", type=int, default=100,
-                    help="open connections the service accepts (waitress default 100, as api.serve today)")
+    ap.add_argument("--connection-limit", type=int, default=1000,
+                    help="open connections the service accepts (1,000, as api.serve; waitress's own default is 100)")
     ap.add_argument("--with-reload", action="store_true", help="reload the latest day while people click")
     args = ap.parse_args()
     results = []
@@ -172,14 +175,17 @@ def main():
         print(f"{n} users for {args.seconds} s{' while data reloads' if args.with_reload else ''}")
         results.append(run_level(Path(args.db), n, args.seconds, args.with_reload, args.connection_limit))
     print(f"\n{'Users':>5} {'Clicks':>7} {'Typical':>9} {'Slowest 5%':>11} {'Slowest':>9} {'Errors':>7} "
-          f"{'Limited':>8} {'Mixed':>6}  Result")
+          f"{'Limited':>8} {'Mixed':>6} {'Server work':>12}  Result")
     bad = 0
     for r in results:
         ok = (r["p95_ms"] <= CLICK_TARGET_MS and r["errors"] == 0 and r["login_fail"] == 0 and r["other"] == 0
               and r["rate_limited"] == 0)
         bad += not ok
         print(f"{r['users']:>5} {r['clicks']:>7} {r['median_ms']:>7.0f}ms {r['p95_ms']:>9.0f}ms {r['max_ms']:>7.0f}ms "
-              f"{r['errors']:>7} {r['rate_limited']:>8} {r['mixed_versions']:>6}  {'PASS' if ok else 'FAIL'}")
+              f"{r['errors']:>7} {r['rate_limited']:>8} {r['mixed_versions']:>6} "
+              f"{r['server_median_ms']:>4.0f}/{r['server_p95_ms']:<5.0f}ms  {'PASS' if ok else 'FAIL'}")
+    print("Server work = the longest single call of a click as the service timed it itself (typical/slowest 5%).\n"
+          "A click much slower than that waited in line for the service.")
     if args.with_reload:
         print(f"Reloads during the run: {[r['reloads'] for r in results]}. "
               "Mixed = clicks whose answers came from two loads; the page waits for all answers, so check it shows one.")
