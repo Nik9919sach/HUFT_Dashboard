@@ -73,15 +73,15 @@ Reading the 90 days into memory after a data load takes about 0.3 s, once.
 
 ### Many users (each clicks a filter every 3 to 8 seconds, without a break)
 
-| Users | Typical click before | Typical click after | Slowest 5% after | Errors after |
-|---|---|---|---|---|
-| 10 | 0.7 s | 0.06 s | 0.35 s | 0 |
-| 50 | 30.7 s | 0.6 s | 2.5 s | 0 |
-| 150 | did not finish | 1.5 s | 4.3 s | 0 |
+| Users | Typical click, at the start | Typical click, after the first fix | Typical click, now (one batch per click) | Slowest 5% now | Slowest 5% after the first 10 s | Errors |
+|---|---|---|---|---|---|---|
+| 10 | 0.7 s | 0.06 s | 0.02 s | 0.14 s | | 0 |
+| 50 | 30.7 s | 0.6 s | 0.02 s | 0.6 s | | 0 |
+| 150 | did not finish | 1.5 s | 0.02 s | 1.8 s | 0.05 s | 0 |
 
-10 users pass. 50 and 150 users clicking without a break still wait more than a second at the slow end. The cost left is the fixed work of each call (sign-in check, reading the answer out), times 29 calls a click. The next fix for that is fewer, bigger calls per page.
+10 and 50 users pass. With 150 users the slow end is the first 10 seconds only, when 150 people start within 3 seconds and nothing is worked out yet. After that 95% of clicks finish within 0.05 s.
 
-With the data reloaded every 5 seconds while people click (much more often than the real daily load), 17 of 123 clicks got answers from two different loads. The page should check that every answer of a click carries the same data version, and ask again if not.
+With the data reloaded every 5 seconds while 20 people click (much more often than the real daily load), no click mixed answers from two loads, because one batch reads one snapshot of the data.
 
 ## What changed in the code (branch `scale-test`)
 
@@ -93,9 +93,10 @@ Every Home and Trends answer was checked against the code before the change, for
 4. **Day totals held in memory.** The service reads the day totals once after each data load, and every date range is then a slice of them. A click over 3 months costs about the same as over 30 days.
 5. **Connection limit 1,000.** Waitress allowed 100 open connections, full at about 17 people. `api.serve` now allows 1,000.
 6. **Fewer writes per call.** The sign-in check now writes "last used" at most every 15 seconds instead of on every call, and the data version is read on the call's own connection.
+7. **One call per click.** The page (`site/api.js`) now sends the widget calls of one click together as one `POST /api/v1/batch`. Each widget still gets its own answer or its own error, and keeps its Retry. Page permissions and the rate limit are checked per widget. If the batch itself fails, or the server is older, each widget is sent on its own as before. Every answer of a batch reads one snapshot of the data. 162 batched answers were checked against the old single calls, all the same.
+8. **Browser tests.** The three checks that fail or slow one widget on purpose (`tests/ui/test_trends_page.py`) now do it inside the batch too, through `fail_calls` and `slow_calls` in `tests/ui/conftest.py`. They need your PC to run.
 
 ## Still open
 
-1. **Brand filter, first click.** 319 ms on the first click of a brand, because it reads the product rows from disk. Cached after that.
-2. **Fewer calls per page.** 29 calls a click is what limits 50 and more people clicking at once.
-3. **Mixed data loads in one click.** The page should check the data version of every answer.
+1. **Brand filter, first click.** About 0.3 to 0.45 s on the first click of a brand, because it reads the product rows from disk. Cached after that.
+2. **Browser checks on your PC.** `python scripts/check_trends.py` (the page code changed, so these need a run).

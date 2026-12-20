@@ -1,11 +1,15 @@
 """One endpoint per widget (design section 5). Each reads the shared cube for its filter
 (api/metrics.py), so the widgets of one click read the database once, and each fails on its own:
 an error in one answers 500 for that widget only (the error guard in api/app.py)."""
+import json
+import logging
 import math
 import sqlite3
 import threading
 
 from flask import current_app, g, request
+from werkzeug.exceptions import HTTPException
+from werkzeug.routing import Map, Rule
 
 from . import db as dbmod
 from . import insights as insights_mod
@@ -23,6 +27,7 @@ AVAIL_KEYS = ("weighted_osa_pct", "out_of_stock_pct", "ds_listing_pct")
 SUPPLY_KEYS = ("pos_raised", "units_ordered", "units_received", "grn_fill_rate_pct", "units_lost",
                "avg_days_dispatch_to_grn", "units_dispatched", "po_lines")
 GRAINS = ("day", "week", "month")
+log = logging.getLogger("huft.api")
 
 
 # ---------------------------------------------------------------- plumbing
@@ -70,9 +75,11 @@ def _body():
     return b
 
 
-def _filter():
+def _filter(body=None):
     conn = _conn()
-    body = _body()
+    body = _body() if body is None else body
+    if not isinstance(body, dict):
+        raise ApiError(422, "BAD_BODY", "The body must be a JSON object.")
     return conn, parse_filter(body, known(conn)), body
 
 
@@ -368,47 +375,84 @@ def _home_view(fn):
     return view
 
 
+def _avail(conn, f, body, metric):
+    if metric not in AVAIL_KEYS:
+        raise ApiError(404, "NOT_FOUND", "No such chart.")
+    return trend_sales(conn, f, body, metric)
+
+
+# Every widget call, by its path under /api/v1: (permission, handler(conn, f, body, **path parts)).
+# The single endpoints and the batch below both run these, so they give the same answers.
+WIDGET_RULES = [(f"/home/{path}", "page:home", (lambda fn_: lambda conn, f, body: fn_(conn, f, body))(fn))
+                for path, fn in HOME.items()] + [
+    ("/home/detail/metric/<key>", "page:home", detail_metric),
+    ("/home/detail/city/<path:city>", "page:home", detail_city),
+    ("/trends/sales/<metric>", "page:trends", trend_sales),
+    ("/trends/availability/<metric>", "page:trends", _avail),
+    ("/trends/supply/<metric>", "page:trends", trend_supply),
+    ("/trends/coverage", "page:trends", trend_coverage),
+]
+_MAP = Map([Rule(path, endpoint=i) for i, (path, _, _) in enumerate(WIDGET_RULES)], strict_slashes=False)
+BATCH_MAX = 40
+
+
+def _allowed(perm):
+    u = g.user
+    return u["role"] == "admin" or perm[5:] in json.loads(u["pages"])
+
+
+def batch():
+    """Many widget calls in one: {"calls": [{"path": "/home/cards/sales", "body": {...}}, ...]}.
+    Each call is run as its own endpoint would run it and answers on its own: one that fails gives
+    {"ok": false, "status": ..., "error": ...} in its place and the others still answer. All of them
+    read one snapshot of the data, so every answer of a click comes from the same data load."""
+    body = _body()
+    calls = body.get("calls")
+    if not isinstance(calls, list) or not 1 <= len(calls) <= BATCH_MAX:
+        raise ApiError(422, "BAD_BODY", f"'calls' must be a list of 1 to {BATCH_MAX} calls")
+    conn = _conn()
+    conn.execute("BEGIN")            # one read snapshot for the whole batch
+    try:
+        version = M._data_version(conn)[1]
+        cfg, limiter, now = _cfg(), current_app.config["LIMITER"], _cfg().clock()
+        adapter = _MAP.bind("localhost")
+        out = []
+        for i, c in enumerate(calls):
+            try:
+                if not isinstance(c, dict) or not isinstance(c.get("path"), str):
+                    raise ApiError(422, "BAD_BODY", "Each call needs a 'path' and a 'body'.")
+                try:
+                    rule, args = adapter.match(c["path"].split("?", 1)[0], method="GET")
+                except HTTPException:
+                    raise ApiError(404, "NOT_FOUND", "No such widget.")
+                _, perm, handler = WIDGET_RULES[rule]
+                if not _allowed(perm):
+                    raise ApiError(403, "FORBIDDEN", "You do not have access to this page.")
+                if i and limiter.check(("user", g.user["id"]), cfg.rate_per_min, now):   # the first was counted by the guard
+                    raise ApiError(429, "RATE_LIMIT", "Too many calls. Try again shortly.")
+                cf, f, cbody = _filter(c.get("body"))
+                out.append({"ok": True, "data": handler(cf, f, cbody, **args)})
+            except ApiError as e:
+                out.append({"ok": False, "status": e.status, "error": {"code": e.code, "message": e.message}})
+            except Exception:  # noqa: BLE001  one widget's problem stays in its own answer
+                log.exception("unhandled error in batch call %s [%s]", c.get("path") if isinstance(c, dict) else "?",
+                              getattr(g, "request_id", "?"))
+                out.append({"ok": False, "status": 500, "error": {
+                    "code": "INTERNAL", "message": "Something went wrong on the server. Quote the request id."}})
+        return {"data_version": int(version) if str(version).isdigit() else version, "results": out}
+    finally:
+        conn.execute("COMMIT")
+
+
 def register(app):
-    for path, fn in HOME.items():
-        app.add_url_rule(f"/api/v1/home/{path}", f"home_{path}", guard("page:home")(_home_view(fn)), methods=["POST"])
+    for path, perm, handler in WIDGET_RULES:
+        def view(_h=handler, **kw):
+            conn, f, body = _filter()
+            return _h(conn, f, body, **kw)
+        name = "w_" + path.strip("/").replace("/", "_").replace("<", "").replace(">", "").replace(":", "_")
+        app.add_url_rule("/api/v1" + path, name, guard(perm)(view), methods=["POST"])
 
-    @app.post("/api/v1/home/detail/metric/<key>")
-    @guard("page:home")
-    def home_detail_metric(key):
-        conn, f, body = _filter()
-        return detail_metric(conn, f, body, key)
-
-    @app.post("/api/v1/home/detail/city/<path:city>")
-    @guard("page:home")
-    def home_detail_city(city):
-        conn, f, body = _filter()
-        return detail_city(conn, f, body, city)
-
-    @app.post("/api/v1/trends/sales/<metric>")
-    @guard("page:trends")
-    def trends_sales(metric):
-        conn, f, body = _filter()
-        return trend_sales(conn, f, body, metric)
-
-    @app.post("/api/v1/trends/availability/<metric>")
-    @guard("page:trends")
-    def trends_availability(metric):
-        if metric not in AVAIL_KEYS:
-            raise ApiError(404, "NOT_FOUND", "No such chart.")
-        conn, f, body = _filter()
-        return trend_sales(conn, f, body, metric)
-
-    @app.post("/api/v1/trends/supply/<metric>")
-    @guard("page:trends")
-    def trends_supply(metric):
-        conn, f, body = _filter()
-        return trend_supply(conn, f, body, metric)
-
-    @app.post("/api/v1/trends/coverage")
-    @guard("page:trends")
-    def trends_coverage():
-        conn, f, body = _filter()
-        return trend_coverage(conn, f, body)
+    app.add_url_rule("/api/v1/batch", "batch", guard("any")(batch), methods=["POST"])
 
     for name, fn in (("platforms", meta_platforms), ("dates", meta_dates), ("locations", meta_locations),
                      ("products", meta_products)):

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from api import fmt
-from tests.ui.conftest import PASS, USER, draws, open_trends, settle, shot, wait
+from tests.ui.conftest import PASS, USER, draws, fail_calls, open_trends, settle, shot, slow_calls, wait
 
 el = pytest.mark.el
 AXE = Path(__file__).parent / "vendor" / "axe-4.10.2.min.js"
@@ -309,13 +309,13 @@ def test_filter_change_under_200ms_on_30_days(page):
 @el("tr-supply-error")
 def test_error_then_retry(site, browser):
     pg = open_trends(browser, site)
-    pg.route("**/api/v1/trends/supply/**", lambda r: r.fulfill(status=500, body="{}"))
+    undo = fail_calls(pg, "**/api/v1/trends/supply/**")
     d = draws(pg)
     pg.click('[data-el="tr-preset-7d"]')
     wait(pg, f"() => window.HUFT_TRENDS.draws > {d}")
     wait(pg, "() => !!document.querySelector('[data-el=\"tr-supply-error\"]')")
     assert pg.locator('[data-el="tr-mix-plot"]').count() == 1           # one failed section leaves the rest
-    pg.unroute("**/api/v1/trends/supply/**")
+    undo()
     pg.locator('[data-el="tr-supply-error"] button').click()
     wait(pg, "() => !!document.querySelector('[data-el=\"tr-supply-plot\"] svg')")
     pg.context.close()
@@ -339,10 +339,7 @@ def test_a_late_answer_never_mixes_old_and_new(site, browser):
     """Bug 3: one slow answer drew new values on the old periods and crashed the fill rate chart."""
     pg = open_trends(browser, site)
 
-    def slow(route):
-        pg.wait_for_timeout(700)
-        route.continue_()
-    pg.route("**/api/v1/trends/supply/units_ordered", slow)
+    slow_calls(pg, "**/api/v1/trends/supply/units_ordered", 700)
     for preset in ("30d", "7d", "14d"):
         click_and_settle(pg, f'[data-el="tr-preset-{preset}"]')
     assert pg.errors == []
@@ -438,14 +435,14 @@ def test_custom_dates_past_the_data_end_at_the_last_day(page):
 @el("tr-headlines-error")
 def test_cards_failure_shows_retry_and_keeps_the_open_chart(site, browser):
     pg = open_trends(browser, site)
-    pg.route("**/api/v1/home/cards/sales", lambda r: r.fulfill(status=500, body="{}"))
+    undo = fail_calls(pg, "**/api/v1/home/cards/sales")
     d = draws(pg)
     pg.click('[data-el="tr-preset-7d"]')
     wait(pg, f"() => window.HUFT_TRENDS.draws > {d}")
     wait(pg, "() => !!document.querySelector('[data-el=\"tr-headlines-error\"]')")
     assert pg.locator('[data-el="tr-headlines-error"] button').count() == 1
     assert pg.locator('[data-el="tr-open-net-plot"]').count() == 1      # its own numbers loaded fine
-    pg.unroute("**/api/v1/home/cards/sales")
+    undo()
     pg.locator('[data-el="tr-headlines-error"] button').click()
     wait(pg, "() => document.querySelectorAll('[data-el^=\"tr-headline-\"]').length === 3")
     pg.context.close()

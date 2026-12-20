@@ -9,8 +9,8 @@ and your running dashboard are not touched. The database is only read, except wi
 which works on a temporary copy and reloads the latest day every few seconds while people click.
 
 Each pretend user signs in, then clicks a filter, waits 3 to 8 seconds, and clicks again. A click
-sends all the calls of that page at once, six at a time like a browser, and counts as done when
-the last answer is back. Reported per user count: the typical and the slowest click, errors, and
+sends all the calls of that page as one /batch call, as the page does (--no-batch: one call per
+widget, six at a time like a browser), and counts as done when the last answer is back. Reported per user count: the typical and the slowest click, errors, and
 clicks whose answers came from two different data loads.
 """
 import argparse
@@ -43,6 +43,8 @@ from scripts import scale_test as st  # noqa: E402
 PORT = 8099
 PASSWORD = "load-test-password-1"
 CLICK_TARGET_MS = 1000     # a click under load should finish inside a second
+WARM_S = 10                # the first seconds, when nothing is worked out yet, are also shown apart
+BATCH = True               # send each click as one /batch call, as the page does
 
 
 def _serve(db, auth_db, connection_limit):
@@ -99,12 +101,19 @@ def user(i, clicks, until, out, lock):
         while time.time() < until:
             name, page, body, _ = rnd.choice(clicks)
             t = time.perf_counter()
-            answers = list(pool.map(lambda u: _call(s, base + u[len("/api/v1"):], body, h), st._calls(page)))
+            if BATCH:     # as the page sends a click today: one /batch call (site/api.js)
+                calls = [{"path": u[len("/api/v1"):], "body": body} for u in st._calls(page)]
+                code, v, took, res = _call(s, base + "/batch", {"calls": calls}, h, results=True)
+                answers = ([(r.get("status", 200) if not r["ok"] else 200, v, took) for r in res] if code == 200
+                           else [(code, v, took)])
+            else:         # one call per widget, as before the batch
+                answers = list(pool.map(lambda u: _call(s, base + u[len("/api/v1"):], body, h), st._calls(page)))
             ms = (time.perf_counter() - t) * 1000
             codes = [a[0] for a in answers]
             versions = {a[1] for a in answers if a[1] is not None}
             with lock:
                 out["clicks"].append(ms)
+                out["when"].append(time.time())
                 out["server"].append(max(a[2] for a in answers))
                 out["errors"] += sum(c >= 500 for c in codes)
                 out["limited"] += sum(c == 429 for c in codes)
@@ -113,13 +122,14 @@ def user(i, clicks, until, out, lock):
             time.sleep(rnd.uniform(3, 8))
 
 
-def _call(s, url, body, h):
+def _call(s, url, body, h, results=False):
     try:
         r = s.post(url, json=body, headers=h, timeout=30)
         j = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
-        return r.status_code, j.get("data_version"), j.get("took_ms") or 0
+        out = (r.status_code, j.get("data_version"), j.get("took_ms") or 0)
+        return out + (((j.get("data") or {}).get("results") or [],) if results else ())
     except requests.RequestException:
-        return 599, None, 0
+        return (599, None, 0) + (([],) if results else ())
 
 
 def run_level(db, users, seconds, reload, connection_limit=1000):
@@ -133,13 +143,14 @@ def run_level(db, users, seconds, reload, connection_limit=1000):
         c = sqlite3.connect(work)
         clicks = st._clicks(c)
         c.close()
-        out = {"clicks": [], "server": [], "errors": 0, "limited": 0, "other": 0, "mixed": 0, "login_fail": 0}
+        out = {"clicks": [], "when": [], "server": [], "errors": 0, "limited": 0, "other": 0, "mixed": 0, "login_fail": 0}
         lock, stop = threading.Lock(), threading.Event()
         rt = None
         if reload:
             rt = threading.Thread(target=lambda: out.__setitem__("reloads", reloader(work, stop)), daemon=True)
             rt.start()
-        until = time.time() + seconds
+        start = time.time()
+        until = start + seconds
         threads = [threading.Thread(target=user, args=(i, clicks, until, out, lock)) for i in range(users)]
         for t in threads:
             t.start()
@@ -153,7 +164,9 @@ def run_level(db, users, seconds, reload, connection_limit=1000):
         ms = sorted(out["clicks"])
         p95 = ms[int(0.95 * (len(ms) - 1))] if ms else 0
         sv = sorted(out["server"])
+        later = sorted(m for m, w in zip(out["clicks"], out["when"]) if w - start >= WARM_S)
         return {"users": users, "clicks": len(ms), "median_ms": statistics.median(ms) if ms else 0, "p95_ms": p95,
+                "later_p95_ms": later[int(0.95 * (len(later) - 1))] if later else 0,
                 "server_median_ms": statistics.median(sv) if sv else 0,
                 "server_p95_ms": sv[int(0.95 * (len(sv) - 1))] if sv else 0,
                 "max_ms": ms[-1] if ms else 0, "errors": out["errors"], "rate_limited": out["limited"],
@@ -168,14 +181,17 @@ def main():
     ap.add_argument("--seconds", type=int, default=60, help="how long each user count runs")
     ap.add_argument("--connection-limit", type=int, default=1000,
                     help="open connections the service accepts (1,000, as api.serve; waitress's own default is 100)")
+    ap.add_argument("--no-batch", action="store_true", help="one call per widget, as the page did before /batch")
     ap.add_argument("--with-reload", action="store_true", help="reload the latest day while people click")
     args = ap.parse_args()
+    global BATCH
+    BATCH = not args.no_batch
     results = []
     for n in args.users:
         print(f"{n} users for {args.seconds} s{' while data reloads' if args.with_reload else ''}")
         results.append(run_level(Path(args.db), n, args.seconds, args.with_reload, args.connection_limit))
     print(f"\n{'Users':>5} {'Clicks':>7} {'Typical':>9} {'Slowest 5%':>11} {'Slowest':>9} {'Errors':>7} "
-          f"{'Limited':>8} {'Mixed':>6} {'Server work':>12}  Result")
+          f"{'Limited':>8} {'Mixed':>6} {'Server work':>12} {'Slowest 5% after 10 s':>22}  Result")
     bad = 0
     for r in results:
         ok = (r["p95_ms"] <= CLICK_TARGET_MS and r["errors"] == 0 and r["login_fail"] == 0 and r["other"] == 0
@@ -183,8 +199,8 @@ def main():
         bad += not ok
         print(f"{r['users']:>5} {r['clicks']:>7} {r['median_ms']:>7.0f}ms {r['p95_ms']:>9.0f}ms {r['max_ms']:>7.0f}ms "
               f"{r['errors']:>7} {r['rate_limited']:>8} {r['mixed_versions']:>6} "
-              f"{r['server_median_ms']:>4.0f}/{r['server_p95_ms']:<5.0f}ms  {'PASS' if ok else 'FAIL'}")
-    print("Server work = the longest single call of a click as the service timed it itself (typical/slowest 5%).\n"
+              f"{r['server_median_ms']:>4.0f}/{r['server_p95_ms']:<5.0f}ms {r['later_p95_ms']:>20.0f}ms  {'PASS' if ok else 'FAIL'}")
+    print("Server work = the service's own time for the click's longest call (typical/slowest 5%).\n"
           "A click much slower than that waited in line for the service.")
     if args.with_reload:
         print(f"Reloads during the run: {[r['reloads'] for r in results]}. "

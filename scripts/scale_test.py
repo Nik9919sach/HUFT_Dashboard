@@ -214,6 +214,18 @@ def _calls(page):
             + [f"/api/v1/trends/supply/{m}" for m in TRENDS_SUPPLY] + ["/api/v1/trends/coverage"])
 
 
+def _batch_click(c, page, body):
+    """The click as the page sends it: one /batch call. Returns ms."""
+    t = time.perf_counter()
+    r = c.post("/api/v1/batch", json={"calls": [{"path": u[len("/api/v1"):], "body": body} for u in _calls(page)]},
+               headers=c.h)
+    ms = (time.perf_counter() - t) * 1000
+    bad = [x for x in r.get_json()["data"]["results"] if not x["ok"]] if r.status_code == 200 else [r.status_code]
+    if bad:
+        raise RuntimeError(f"batch answered {bad[:2]}")
+    return ms
+
+
 def _one_click(c, page, body):
     """Every call of one click, in turn. Returns total ms and the slowest call."""
     per = {}
@@ -257,7 +269,13 @@ def time_size(db_path):
                 slow = (s_url.rsplit("/api/v1/", 1)[1], round(s_ms, 1))
                 total, _, _ = _one_click(c, page, body)   # same click again, answers already worked out
                 warm.append(total)
+            batch = []
+            for _ in range(RUNS):
+                M.clear_cache()
+                M.warm(conn)
+                batch.append(_batch_click(c, page, body))
             out["clicks"][name] = {"fixed": fixed, "calls": len(_calls(page)), "cold_ms": round(statistics.median(cold), 1),
+                                   "batch_ms": round(statistics.median(batch), 1),
                                    "warm_ms": round(statistics.median(warm), 1), "slowest_call": slow}
         conn.close()
         return out
@@ -300,7 +318,7 @@ def main():
     w = max(len(n) for n in names)
     head = "".join(f"{str(m) + ' mo':>10}" for m in args.months)
     print(f"\nFirst time a filter is clicked, all calls of the click one after another, ms (server only)\n"
-          f"{'Click'.ljust(w)}{head}  Growth  Slowest call (ms)  Result")
+          f"{'Click'.ljust(w)}{head}  Growth  Slowest call (ms)  As one batch (ms)  Result")
     fails = 0
     for n in names:
         row = [report["sizes"][m]["clicks"][n]["cold_ms"] for m in args.months]
@@ -310,7 +328,8 @@ def main():
         ok = slow_ms <= CALL_BUDGET_MS and (small == big or not fixed or growth <= GROWTH_LIMIT)
         res = "PASS" if ok else "FAIL"
         fails += res == "FAIL"
-        print(n.ljust(w) + "".join(f"{v:>10.0f}" for v in row) + f"  {growth:>5.2f}x  {slow_ms:>17.0f}  {res}")
+        b_ms = report["sizes"][big]["clicks"][n]["batch_ms"]
+        print(n.ljust(w) + "".join(f"{v:>10.0f}" for v in row) + f"  {growth:>5.2f}x  {slow_ms:>17.0f}  {b_ms:>17.0f}  {res}")
     print("Read data into memory after a load, ms".ljust(w) + "".join(
         f"{report['sizes'][m]['warm_after_load_ms']:>10.0f}" for m in args.months))
     print("Page open (meta calls), ms".ljust(w) + "".join(f"{report['sizes'][m]['meta_first_open_ms']:>10.0f}"

@@ -1,5 +1,6 @@
 // Talks to the dashboard API (/api/v1). Every number on the page comes from here.
 // One retry after 400 ms for network errors and 503; none for 401, 403, 422.
+// Widget calls of one click are sent together as one /batch request (see "batching" below).
 // A 10 s timeout per call. A call overtaken by a newer click is cancelled (AbortSignal).
 // 401 shows the sign-in screen and keeps the filters; signing in again re-runs the page.
 (function (global) {
@@ -55,6 +56,72 @@
         await wait(400, signal);
       }
     }
+  }
+
+  // ---------- batching ----------
+  // Widget calls made in the same moment (one click) go to the server as one /batch request, so a
+  // click costs one round trip instead of 29. Each widget still gets its own answer or its own error,
+  // exactly as from its own endpoint, and all answers of a batch come from one data load.
+  // If the batch itself fails (network, server busy, older server), each call is sent on its own.
+  const BATCHED = /^\/(home|trends)\//;
+  const BATCH_MAX = 40;
+  let batching = true;
+  const queues = new Map();      // signal (or null) -> waiting calls
+  let flushTimer = null;
+
+  function enqueue(path, body, signal) {
+    return new Promise((resolve, reject) => {
+      const key = signal || null;
+      if (!queues.has(key)) queues.set(key, []);
+      queues.get(key).push({ path, body, signal, resolve, reject });
+      if (!flushTimer) flushTimer = setTimeout(flush, 0);
+    });
+  }
+
+  function flush() {
+    flushTimer = null;
+    const all = Array.from(queues.values());
+    queues.clear();
+    all.forEach((items) => {
+      for (let i = 0; i < items.length; i += BATCH_MAX) sendBatch(items.slice(i, i + BATCH_MAX));
+    });
+  }
+
+  function alone(it) {
+    call("POST", it.path, it.body, it.signal).then(it.resolve, it.reject);
+  }
+
+  async function sendBatch(items) {
+    const signal = items[0].signal;
+    if (signal && signal.aborted) {      // overtaken by a newer click before it went out
+      const why = signal.reason || new DOMException("aborted", "AbortError");
+      items.forEach((it) => it.reject(why));
+      return;
+    }
+    if (items.length === 1) return alone(items[0]);
+    let json;
+    try {
+      json = await once("POST", "/batch", { calls: items.map((it) => ({ path: it.path, body: it.body })) }, signal);
+    } catch (err) {
+      if (signal && signal.aborted) { items.forEach((it) => it.reject(err)); return; }
+      if (err instanceof ApiError && err.status === 401) { needSignIn(); items.forEach((it) => it.reject(err)); return; }
+      if (err instanceof ApiError && (err.status === 404 || err.status === 405)) batching = false;  // older server
+      items.forEach(alone);   // send each on its own, with the usual retry
+      return;
+    }
+    const results = (json.data && json.data.results) || [];
+    items.forEach((it, i) => {
+      const r = results[i];
+      if (r && r.ok) return it.resolve(r.data);
+      if (!r || r.status === 503) return alone(it);   // busy: ask this one again on its own
+      if (r.status === 401) needSignIn();
+      it.reject(new ApiError(r.status, r.error.code, r.error.message + (json.request_id ? " (" + json.request_id + ")" : "")));
+    });
+  }
+
+  function post(path, body, signal) {
+    if (batching && BATCHED.test(path) && !(signal && signal.aborted)) return enqueue(path, body, signal);
+    return call("POST", path, body, signal);
   }
 
   // ---------- sign-in screen ----------
@@ -154,7 +221,7 @@
   global.HUFTApi = {
     ApiError, ready, signOut,
     get: (path, signal) => call("GET", path, undefined, signal),
-    post: (path, body, signal) => call("POST", path, body, signal),
+    post,
     me: () => me,
   };
 })(window);

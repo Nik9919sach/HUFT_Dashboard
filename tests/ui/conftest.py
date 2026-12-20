@@ -139,3 +139,48 @@ def page(site, browser):
     pg = open_trends(browser, site)
     yield pg
     pg.context.close()
+
+
+# ---------- faking one widget's answer when the page sends a batch ----------
+# The page sends the calls of a click together to /api/v1/batch (site/api.js), and alone only on a
+# retry. These helpers fail or slow one widget inside the batch, and the same widget sent alone.
+def _matches(path, pattern):
+    """path as the page sends it in a batch (/trends/...), pattern as for pg.route (**/api/v1/...)."""
+    import fnmatch
+    return fnmatch.fnmatch("http://x/api/v1" + path, pattern)
+
+
+def fail_calls(pg, pattern, status=500):
+    """Every call whose path matches pattern (like '**/trends/supply/**') answers with an error."""
+    import json as _json
+
+    def batch(route):
+        resp = route.fetch()
+        data = resp.json()
+        calls = _json.loads(route.request.post_data)["calls"]
+        for i, c in enumerate(calls):
+            if _matches(c["path"], pattern):
+                data["data"]["results"][i] = {"ok": False, "status": status,
+                                              "error": {"code": "INTERNAL", "message": "Made to fail by the test."}}
+        route.fulfill(response=resp, body=_json.dumps(data))
+    pg.route("**/api/v1/batch", batch)
+    pg.route(pattern, lambda r: r.fulfill(status=status, body="{}"))
+    return lambda: (pg.unroute("**/api/v1/batch"), pg.unroute(pattern))
+
+
+def slow_calls(pg, pattern, ms):
+    """A batch holding a call that matches pattern (or the call alone) answers ms later."""
+    import json as _json
+
+    def batch(route):
+        calls = _json.loads(route.request.post_data or "{}").get("calls", [])
+        if any(_matches(c["path"], pattern) for c in calls):
+            pg.wait_for_timeout(ms)
+        route.continue_()
+
+    def alone(route):
+        pg.wait_for_timeout(ms)
+        route.continue_()
+    pg.route("**/api/v1/batch", batch)
+    pg.route(pattern, alone)
+
