@@ -33,7 +33,8 @@ port = 8050
 
 [api]
 # The dashboard service (python -m api.serve): the page and /api/v1 from one address.
-# Build the data file with:  python -m api.build_db site/summaries D:/HUFT_data/huft.db
+# Run now in Settings fills this file itself after it rebuilds the numbers. By hand:
+#   python -m api.build_db site/summaries D:/HUFT_data/huft.db
 # First admin:               python -m api.create_admin <config.toml> <username>
 # Key that seals the sign-in cookie. Make one with:
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"

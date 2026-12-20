@@ -17,13 +17,14 @@ class Config:
     credentials_file: Path
     host: str
     port: int
+    dashboard_db: Path | None = None    # [api] data_db: the database the dashboard reads; Run now fills it
 
 
 def load(path) -> Config:
     path = Path(path).resolve()
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     base = path.parent
-    admin, engine, drive, server = (raw.get(k, {}) for k in ("admin", "engine", "drive", "server"))
+    admin, engine, drive, server, api = (raw.get(k, {}) for k in ("admin", "engine", "drive", "server", "api"))
 
     def where(value):
         p = Path(value)
@@ -39,4 +40,5 @@ def load(path) -> Config:
         credentials_file=where(drive.get("credentials_file", "secrets/google-credentials.json")),
         host=server.get("host", "127.0.0.1"),
         port=int(server.get("port", 8050)),
+        dashboard_db=where(api["data_db"]) if api.get("data_db") else None,
     )

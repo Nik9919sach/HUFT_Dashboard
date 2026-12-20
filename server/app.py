@@ -9,7 +9,8 @@ Serves the dashboard pages from site/ and a small settings API:
   POST   /api/settings/folders          admin: link a folder {kind: drive|local, ref, label}
   POST   /api/settings/folders/<id>/pause  admin: {paused: true|false}
   DELETE /api/settings/folders/<id>     admin: unlink a folder (its history is kept)
-  POST   /api/settings/run-now          admin: start a run now (one at a time)
+  POST   /api/settings/run-now          admin: start a run now (one at a time). It copies new files,
+                                        rebuilds the numbers and fills the dashboard's database.
 
 The daily scheduler (engine/schedule.py) is not started here. "Run now" is the only trigger.
 """
@@ -83,6 +84,18 @@ class Engine:
             self._thread.join(timeout)
 
 
+def build_and_fill(config, rebuild=None, fill=None):
+    """What a run does after new files arrive: rebuild the numbers from the raw files, then fill the
+    database the dashboard reads (config.toml [api] data_db), so the new days show without a
+    separate command. The dashboard picks them up on its next click; no restart is needed."""
+    def run(data_dir, out_dir):
+        (rebuild or pipeline_build.build)(data_dir, out_dir)
+        if config.dashboard_db:
+            from api import build_db
+            (fill or build_db.build)(out_dir, config.dashboard_db)
+    return run
+
+
 def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir=None):
     app = Flask(__name__, static_folder=None)
     app.secret_key = config.secret_key or secrets.token_hex(32)
@@ -97,7 +110,7 @@ def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir
         return LocalFolderSource(folder.ref)
 
     ledger = Ledger(config.db_path)
-    engine = Engine(config, ledger, build_fn or pipeline_build.build, make_source or default_source,
+    engine = Engine(config, ledger, build_fn or build_and_fill(config), make_source or default_source,
                     now_fn or (lambda: datetime.now().replace(microsecond=0)))
     app.extensions["huft_engine"] = engine
 
