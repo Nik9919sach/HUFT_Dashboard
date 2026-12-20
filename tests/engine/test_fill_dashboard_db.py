@@ -62,5 +62,24 @@ class TestRunNowFillsTheDashboardDb(unittest.TestCase):
         self.assertEqual(calls, ["rebuild"])
 
 
+    def test_a_run_with_no_new_files_still_catches_the_dashboard_up(self):
+        """The rebuilt numbers have 3 days, the dashboard database 1: the run fills the other 2."""
+        from server.app import Engine, dashboard_days
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            p = tmp / "config.toml"
+            p.write_text('[engine]\ndata_dir = "data"\nout_dir = "summaries"\n[api]\ndata_db = "huft.db"\n',
+                         encoding="utf-8")
+            config = load(p)
+            _summaries(tmp / "summaries", ["2026-10-01"])
+            from api import build_db
+            build_db.build(tmp / "summaries", tmp / "huft.db")
+            _summaries(tmp / "summaries", ["2026-10-01", "2026-10-02", "2026-10-03"])
+            engine = Engine(config, None, None, None, None)
+            self.assertTrue(engine.catch_up_dashboard())
+            self.assertEqual(sorted(dashboard_days(tmp / "huft.db")), ["2026-10-01", "2026-10-02", "2026-10-03"])
+            self.assertFalse(engine.catch_up_dashboard())      # already up to date: nothing to do
+
+
 if __name__ == "__main__":
     unittest.main()

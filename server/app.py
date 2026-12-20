@@ -79,8 +79,23 @@ class Engine:
             run_once(now=self.now_fn(), ledger=self.ledger, make_source=self.make_source,
                      data_dir=self.config.data_dir, out_dir=self.config.out_dir, build_fn=self.build_fn)
             self.last_error = ""
+            self.catch_up_dashboard()
         except Exception as exc:  # should not happen: run_once records its own problems
             self.last_error = f"The run stopped: {exc}"
+
+    def catch_up_dashboard(self, fill=None):
+        """If the rebuilt numbers hold days the dashboard's database lacks (for example a run made
+        before runs filled the database, or a fill that failed), fill it now, even when no new file
+        arrived. So a run always leaves the dashboard showing every rebuilt day."""
+        db = getattr(self.config, "dashboard_db", None)
+        if not db or not summary_days(self.config.out_dir) - dashboard_days(db):
+            return False
+        from api import build_db
+        (fill or build_db.build)(self.config.out_dir, db)
+        missing = sorted(summary_days(self.config.out_dir) - dashboard_days(db))
+        if missing:
+            raise RuntimeError(f"The dashboard is missing {len(missing)} days after loading, from {missing[0]}.")
+        return True
 
     def join(self, timeout=30):
         if self._thread is not None:
