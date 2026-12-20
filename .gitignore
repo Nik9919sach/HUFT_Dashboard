@@ -35,3 +35,4 @@ tests/reference/*.json
 
 # Trends browser check output
 tests/ui/screens/
+scale_out/
