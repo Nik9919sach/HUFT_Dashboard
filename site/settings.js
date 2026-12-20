@@ -44,8 +44,13 @@
       if (r.error) parts.push("Problem: " + r.error);
     } else parts.push("No run yet.");
     parts.push(state.schedule.active
-      ? "Runs every day at " + state.schedule.run_time + "."
+      ? "Runs every day at " + state.schedule.run_time + (state.schedule.next_run ? ", next on " + when(state.schedule.next_run) : "") + "."
       : "Daily run time " + state.schedule.run_time + ". The schedule is not switched on yet, so use Run now.");
+    if (state.dashboard) {
+      const d = state.dashboard;
+      parts.push(d.days ? "The dashboard shows " + d.days + " days of sales, " + d.first + " to " + d.last + "."
+                        : "The dashboard has no sales days yet.");
+    }
     return parts.join(" ");
   }
 

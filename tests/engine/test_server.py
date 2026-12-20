@@ -165,7 +165,8 @@ class TestSettingsFlow(ServerTestCase):
         app.extensions["huft_engine"].ledger.close()
 
     def test_state_marks_schedule_inactive(self):
-        self.assertEqual(self.state()["schedule"], {"run_time": "07:00", "active": False})
+        # create_app without schedule=True (as in tests): the daily run is off; main() switches it on
+        self.assertEqual(self.state()["schedule"], {"run_time": "07:00", "active": False, "next_run": None})
 
     def test_secret_key_and_hash_never_in_any_response(self):
         self.login()

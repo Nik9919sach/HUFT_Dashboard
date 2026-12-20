@@ -12,7 +12,9 @@ Serves the dashboard pages from site/ and a small settings API:
   POST   /api/settings/run-now          admin: start a run now (one at a time). It copies new files,
                                         rebuilds the numbers and fills the dashboard's database.
 
-The daily scheduler (engine/schedule.py) is not started here. "Run now" is the only trigger.
+The daily run starts by itself at run_time in config.toml (Scheduler below, checked every 5 minutes),
+and "Run now" starts one at any time. Each run copies new files from the linked folders, rebuilds the
+numbers, fills the dashboard's database and checks that every day arrived.
 """
 import gzip
 import os
@@ -29,6 +31,7 @@ from werkzeug.security import check_password_hash, safe_join
 from engine import config as config_module
 from engine.ledger import Ledger
 from engine.runner import run_once
+from engine.schedule import is_due, next_run_after
 from engine.signatures import LABELS
 from engine.sources import DriveSource, LocalFolderSource
 from pipeline import build as pipeline_build
@@ -85,18 +88,90 @@ class Engine:
 
 
 def build_and_fill(config, rebuild=None, fill=None):
-    """What a run does after new files arrive: rebuild the numbers from the raw files, then fill the
-    database the dashboard reads (config.toml [api] data_db), so the new days show without a
-    separate command. The dashboard picks them up on its next click; no restart is needed."""
+    """What a run does after new files arrive: rebuild the numbers from the raw files, fill the
+    database the dashboard reads (config.toml [api] data_db), then check that every sales day of
+    the rebuild is in that database. The dashboard picks the new days up on its next click; no
+    restart and no command is needed. If the check fails, the run reports it on Settings and the
+    next run tries again (the engine keeps its rebuild flag until a run succeeds)."""
     def run(data_dir, out_dir):
         (rebuild or pipeline_build.build)(data_dir, out_dir)
         if config.dashboard_db:
             from api import build_db
             (fill or build_db.build)(out_dir, config.dashboard_db)
+            missing = sorted(summary_days(out_dir) - dashboard_days(config.dashboard_db))
+            if missing:
+                raise RuntimeError(f"The dashboard is missing {len(missing)} days after loading, from {missing[0]}.")
     return run
 
 
-def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir=None):
+def summary_days(out_dir):
+    """Sales days in the rebuilt numbers (site/summaries/sales.json)."""
+    from api import build_db
+    p = Path(out_dir) / "sales.json"
+    return {str(r["date"])[:10] for r in build_db._records(p)} if p.exists() else set()
+
+
+def dashboard_days(db_path):
+    """Sales days in the dashboard's database (read only)."""
+    import sqlite3
+    p = Path(db_path)
+    if not p.exists():
+        return set()
+    c = sqlite3.connect(f"file:{p.as_posix()}?mode=ro", uri=True)
+    try:
+        return {r[0] for r in c.execute("SELECT DISTINCT date FROM rollup_sales_day")}
+    except sqlite3.Error:
+        return set()
+    finally:
+        c.close()
+
+
+class Scheduler:
+    """Starts the daily run by itself at run_time (config.toml), checking every few minutes. A day the
+    machine was off is caught up by one run. A run that ended with a problem (for example Drive could
+    not be reached) is tried again an hour later."""
+
+    def __init__(self, engine, ledger, run_time, now_fn, every=300, retry_after=3600):
+        self.engine, self.ledger, self.run_time, self.now_fn = engine, ledger, run_time, now_fn
+        self.every, self.retry_after = every, retry_after
+        self._stop = threading.Event()
+        self._thread = None
+
+    @property
+    def active(self):
+        return self._thread is not None and self._thread.is_alive()
+
+    def due(self):
+        now, last = self.now_fn(), self.ledger.last_run()
+        if self.engine.running:
+            return False
+        if is_due(now, last.started if last else None, self.run_time):
+            return True
+        failed = last is not None and (last.error or (last.finished is None and not self.engine.running))
+        return bool(failed and (now - last.started).total_seconds() >= self.retry_after)
+
+    def tick(self):
+        return self.engine.start() if self.due() else False
+
+    def start(self):
+        def loop():
+            while not self._stop.is_set():
+                try:
+                    self.tick()
+                except Exception as exc:  # noqa: BLE001  the loop must keep going
+                    self.engine.last_error = f"The scheduler could not start a run: {exc}"
+                self._stop.wait(self.every)
+        self._thread = threading.Thread(target=loop, daemon=True, name="huft-scheduler")
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+
+    def next_run(self):
+        return next_run_after(self.now_fn(), self.run_time)
+
+
+def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir=None, schedule=False):
     app = Flask(__name__, static_folder=None)
     app.secret_key = config.secret_key or secrets.token_hex(32)
     app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Strict")
@@ -113,6 +188,10 @@ def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir
     engine = Engine(config, ledger, build_fn or build_and_fill(config), make_source or default_source,
                     now_fn or (lambda: datetime.now().replace(microsecond=0)))
     app.extensions["huft_engine"] = engine
+    scheduler = Scheduler(engine, ledger, config.run_time, engine.now_fn)
+    app.extensions["huft_scheduler"] = scheduler
+    if schedule:
+        scheduler.start()
 
     def is_admin():
         return session.get("admin") is True
@@ -184,6 +263,13 @@ def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir
         session.clear()
         return jsonify(ok=True)
 
+    def _dashboard_view():
+        """Which sales days the dashboard can show now, so nobody has to check by hand."""
+        if not config.dashboard_db:
+            return None
+        days = sorted(dashboard_days(config.dashboard_db))
+        return {"days": len(days), "first": days[0] if days else None, "last": days[-1] if days else None}
+
     @app.get("/api/settings/state")
     def state():
         last = ledger.last_run()
@@ -194,7 +280,9 @@ def create_app(config, *, build_fn=None, make_source=None, now_fn=None, site_dir
         return jsonify(
             admin=is_admin(),
             running=engine.running,
-            schedule={"run_time": config.run_time.strftime("%H:%M"), "active": False},
+            schedule={"run_time": config.run_time.strftime("%H:%M"), "active": scheduler.active,
+                      "next_run": scheduler.next_run().isoformat() if scheduler.active else None},
+            dashboard=_dashboard_view(),
             last_run=None if last is None else {
                 "started": last.started.isoformat(), "finished": last.finished.isoformat() if last.finished else None,
                 "loaded": last.loaded, "not_loaded": last.not_loaded, "error": last.error or engine.last_error},
@@ -247,8 +335,9 @@ def main():
     config = config_module.load(path)
     if not config.admin_password_hash:
         print("Note: no admin password set, so nobody can change Settings. Run: python -m server.set_password")
-    app = create_app(config)
+    app = create_app(config, schedule=True)
     print(f"Dashboard: http://{config.host}:{config.port}/site/index.html")
+    print(f"Daily run at {config.run_time.strftime('%H:%M')}: new files in the linked folders reach the dashboard by themselves.")
     try:
         from waitress import serve
         serve(app, host=config.host, port=config.port)
