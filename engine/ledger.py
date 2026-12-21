@@ -43,6 +43,7 @@ class RunRecord:
     loaded: int | None
     not_loaded: int | None
     error: str | None
+    code: str | None = None     # the code version the run ran on (engine/service.code_on_disk)
 
 
 def _ts(value):
@@ -61,6 +62,10 @@ class Ledger:
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(SCHEMA)
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}
+            if "code" not in cols:      # state.db files made before runs recorded their code version
+                self._db.execute("ALTER TABLE runs ADD COLUMN code TEXT")
+                self._db.commit()
 
     def close(self):
         self._db.close()
@@ -110,20 +115,20 @@ class Ledger:
         return view
 
     # Runs
-    def start_run(self, now):
+    def start_run(self, now, code=None):
         with self._lock, self._db:
-            return self._db.execute("INSERT INTO runs (started) VALUES (?)", (_ts(now),)).lastrowid
+            return self._db.execute("INSERT INTO runs (started, code) VALUES (?, ?)", (_ts(now), code)).lastrowid
 
     def finish_run(self, run_id, now, loaded, not_loaded, error):
         self._run("UPDATE runs SET finished = ?, loaded = ?, not_loaded = ?, error = ? WHERE id = ?",
                   (_ts(now), loaded, not_loaded, error, run_id))
 
     def last_run(self):
-        rows = self._run("SELECT started, finished, loaded, not_loaded, error FROM runs ORDER BY id DESC LIMIT 1")
+        rows = self._run("SELECT started, finished, loaded, not_loaded, error, code FROM runs ORDER BY id DESC LIMIT 1")
         if not rows:
             return None
-        s, f, lo, nl, e = rows[0]
-        return RunRecord(_dt(s), _dt(f), lo, nl, e)
+        s, f, lo, nl, e, code = rows[0]
+        return RunRecord(_dt(s), _dt(f), lo, nl, e, code)
 
     # Flags
     def get_flag(self, name):

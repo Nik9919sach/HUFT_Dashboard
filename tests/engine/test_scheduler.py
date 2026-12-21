@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, time, timedelta
 
 from engine.ledger import Ledger
-from server.app import Scheduler
+from engine.service import Scheduler
 
 
 class FakeEngine:

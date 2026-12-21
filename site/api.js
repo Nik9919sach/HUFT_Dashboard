@@ -222,6 +222,7 @@
     ApiError, ready, signOut,
     get: (path, signal) => call("GET", path, undefined, signal),
     post,
+    del: (path, signal) => call("DELETE", path, undefined, signal),
     me: () => me,
   };
 })(window);

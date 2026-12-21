@@ -528,7 +528,7 @@
     </div></div></div></header>
     <main class="set-main">
       <div class="set-offline" id="set-offline" hidden>
-        The engine is not running, so Settings is read-only. Start the service to link folders.
+        Not connected to the dashboard service, so Settings cannot be shown. Start it with python -m api.serve.
       </div>
       <section class="set-card set-banner is-idle" id="set-banner" aria-labelledby="set-banner-title">
         <div class="set-banner-text">
@@ -567,11 +567,7 @@
           <label class="set-field"><span>Name (optional)</span><input id="set-label" type="text" maxlength="120" placeholder="Daily platform files"></label>
           <button type="submit" class="set-btn">Link folder</button>
         </form>
-        <form class="set-login" id="set-login" hidden>
-          <label class="set-field"><span>Admin password</span><input id="set-password" type="password" autocomplete="current-password" required></label>
-          <button type="submit" class="set-btn">Sign in</button>
-          <span class="set-note">Sign in to link folders or start a run. Anyone can see the status above.</span>
-        </form>
+        <p class="set-note set-viewer" id="set-viewer" hidden>Only an admin can link folders or start a run. Sign in with an admin account to change these.</p>
         <p class="set-msg" id="set-msg" role="status" aria-live="polite"></p>
       </section>
     </main>

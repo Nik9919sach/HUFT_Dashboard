@@ -636,7 +636,7 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .set-folder-ref { color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 160px; }
 .set-paused { font-size: 12px; color: var(--text-2); }
 .set-empty { color: var(--text-3); list-style: none; padding: 6px 0; }
-.set-add, .set-login { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.set-add { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .set-field { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); }
 .set-field input, .set-field select { font: inherit; font-size: 14px; height: 36px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 10px; background: var(--white); color: var(--ink); min-width: 180px; }
 .set-grow { flex: 1 1 280px; }

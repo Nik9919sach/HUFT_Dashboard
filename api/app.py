@@ -1,4 +1,7 @@
-"""The Flask app: error guard, security headers, and one auth.db connection per call."""
+"""The Flask app: error guard, security headers, and one auth.db connection per call.
+
+Given the engine's settings (engine_config), the same app also runs Settings, Run now and the daily
+run (api/settings.py), so the dashboard is one service with one address and one sign-in."""
 import logging
 
 from cryptography.fernet import Fernet
@@ -19,7 +22,8 @@ CSP = ("default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self
        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
 
-def create_app(cfg: Config) -> Flask:
+def create_app(cfg: Config, engine_config=None, *, build_fn=None, make_source=None, now_fn=None,
+               schedule=False, catch_up=False) -> Flask:
     app = Flask(__name__)
     app.config.update(HUFT=cfg, LIMITER=RateLimiter(), SEALER=Sealer(cfg.secret_key))
 
@@ -75,4 +79,8 @@ def create_app(cfg: Config) -> Flask:
 
     routes.register(app)
     widgets.register(app)
+    if engine_config is not None:
+        from . import settings
+        settings.attach(app, engine_config, build_fn=build_fn, make_source=make_source, now_fn=now_fn,
+                        schedule=schedule, catch_up=catch_up)
     return app

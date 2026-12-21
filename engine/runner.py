@@ -75,9 +75,9 @@ def _handle(file, source, folder, ledger, data_dir, now):
 
 
 def run_once(*, now: datetime, ledger: Ledger, make_source: Callable[[Folder], Source], data_dir, out_dir,
-             build_fn=pipeline_build.build) -> RunReport:
+             build_fn=pipeline_build.build, code=None) -> RunReport:
     data_dir, out_dir = Path(data_dir), Path(out_dir)
-    run_id = ledger.start_run(now)
+    run_id = ledger.start_run(now, code)
     loaded = not_loaded = 0
     errors = []
     for folder in ledger.folders():

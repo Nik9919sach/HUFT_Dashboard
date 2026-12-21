@@ -4,10 +4,14 @@ This is for whoever runs the dashboard on a server: Nikhil's PC for testing, HUF
 
 ## What it does
 
-- Serves the dashboard pages.
+One service does everything, from one address and one sign-in:
+
+- Serves the dashboard pages (Home, Trends, Settings) and the numbers behind them.
 - **Settings** page: an admin links one or more Google Drive folders and presses **Run now**.
-- Each run picks up only files that are new or changed since they were last seen, works out which report each file is from its column headers, puts it where the dashboard reads it, and updates the numbers once at the end.
-- The Settings page shows every file in two lists: **Loaded** (green) and **Not loaded** (red, with the reason).
+- **The daily run** starts by itself at `run_time` (07:00 by default). It also catches up a day the computer was off, and tries again an hour after a run with a problem.
+- Each run picks up only files that are new or changed since they were last seen, works out which report each file is from its column headers, rebuilds the numbers, and **fills the dashboard's database**. The open dashboard shows the new days on its next click. No restart, no extra command.
+- When the service starts, it fills in any days the dashboard's database is missing.
+- The Settings page shows every file in two lists: **Loaded** (green) and **Not loaded** (red, with the reason), how many days the dashboard holds, and which code version is running.
 
 ## Start it
 
@@ -17,22 +21,28 @@ This is for whoever runs the dashboard on a server: Nikhil's PC for testing, HUF
    pip install -r requirements.txt
    ```
 
-2. Copy `config.example.toml` to `config.toml`.
-3. Make the admin password and paste the two printed lines into `config.toml` under `[admin]`:
+2. Copy `config.example.toml` to `config.toml` and put a new key in `secret_key` under `[api]` (the file says how to make one).
+3. Make the first admin. The same username and password open the dashboard and change Settings:
 
    ```
-   python -m server.set_password
+   python -m api.create_admin <username> config.toml
    ```
 
-4. Start the service and open the address it prints (default http://127.0.0.1:8050):
+   Other people get their accounts from an admin. A viewer can see Settings only if the admin gives them the Settings page, and can never change it.
+
+4. Start the service and open the address it prints (default http://127.0.0.1:8060):
 
    ```
-   python -m server.app
+   python -m api.serve
    ```
 
-   To let others on the same network open it, set `host = "0.0.0.0"` under `[server]`.
+   `python -m server.app` starts the same service, for old notes. To let others on the same network open it, set `host = "0.0.0.0"` under `[api]`.
 
-`config.toml`, `secrets/`, `data/` and the engine's state file (`engine/state.db`) stay out of Git.
+`config.toml`, `secrets/`, `data/` and the database files stay out of Git.
+
+## After new code arrives
+
+The service keeps running the code it started with. After you pull new code, restart it (stop it with Ctrl+C, then `python -m api.serve` again). Settings says so in red when the folder holds newer code than the service runs, and every run records the code version it ran on.
 
 ## Link a Google Drive folder
 
@@ -89,19 +99,14 @@ A replaced file is kept in `data/archive/`. A corrected re-upload of a sales or 
 
 A file that was not loaded is looked at again only when its content changes. Files in folders inside a linked folder (for example one folder per day) are read too, and are shown with their folder, such as `2026-10-02/Zepto.csv`. Excel lock files (`~$…`) and hidden files and folders are ignored.
 
-## The 7 AM daily run: written, not switched on
+## The daily run
 
-`engine/schedule.py` holds the timing logic, with tests in `tests/engine/test_schedule.py`:
-
-- `next_run_after(now, run_time)` gives the next run time.
-- `is_due(now, last_run_at, run_time)` is true when a run should happen now, including catching up after the machine was off.
-
-Nothing in the app calls it yet; **Run now** is the only trigger. To switch it on, either call `engine.runner.run_once` at `run_time` from the server's own scheduler (for example Windows Task Scheduler or cron), or have the service check `is_due` every few minutes. The run time is `run_time` in `config.toml`.
+The service checks every 5 minutes whether a run is due (`engine/service.py`, `Scheduler`, using `engine/schedule.py`). The run time is `run_time` under `[engine]` in `config.toml`. The service must be running for the daily run to happen, so on a server start it with the machine (for example with Windows Task Scheduler, "At startup").
 
 ## Tests
 
 ```
-python -m unittest discover -s tests -t .
+python -m pytest
 ```
 
-The engine's tests are in `tests/engine/`. The end-to-end test drops the real 1 Oct files into a folder, runs the engine, and checks the numbers against the frozen check numbers. Browser checks: `site/settings-tests.html` and `site/nav-tests.html`.
+The engine's tests are in `tests/engine/`, the one-service tests in `tests/api/test_one_service.py`. The end-to-end test drops the real 1 Oct files into a folder, runs the engine, and checks the numbers against the frozen check numbers. Browser checks: `site/settings-tests.html` and `site/nav-tests.html`.

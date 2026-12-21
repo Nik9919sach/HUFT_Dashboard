@@ -53,15 +53,15 @@
       w.getComputedStyle($("#set-loaded li")).animationName !== w.getComputedStyle($("#set-notloaded li")).animationName,
       w.getComputedStyle($("#set-loaded li")).animationName);
     check("Admin sees the add folder form and Run now", shown($("#set-add")) && shown($("#set-run")));
-    check("Admin does not see the sign-in box", !shown($("#set-login")));
+    check("Admin does not see the viewer note", !shown($("#set-viewer")));
     check("Folder is listed with its name", /Daily files/.test($("#set-folders").textContent));
     check("Schedule says it is not switched on yet", /07:00/.test($("#set-status").textContent) && /not switched on/i.test($("#set-status").textContent),
       $("#set-status").textContent);
     check("Settings is no longer marked as being built", !/being built/i.test($("#page-settings").textContent));
 
     S.render(Object.assign({}, base, { admin: false }));
-    check("Not signed in: sign-in box shows", shown($("#set-login")));
-    check("Not signed in: no add form, no Run now, no folder buttons",
+    check("Viewer: the note says only an admin can change Settings", shown($("#set-viewer")) && /Only an admin/.test($("#set-viewer").textContent));
+    check("Viewer: no add form, no Run now, no folder buttons",
       !shown($("#set-add")) && !shown($("#set-run")) && $$("#set-folders button").length === 0);
 
     S.render(Object.assign({}, base, { folders: [], files: { loaded: [], not_loaded: [] }, last_run: null }));
@@ -92,7 +92,17 @@
     check("Needs attention comes before Loaded", !!($("#set-notloaded").compareDocumentPosition($("#set-loaded")) & 4));
 
     S.showOffline();
-    check("Offline message shows when the service is not running", shown($("#set-offline")) && /engine is not running/i.test($("#set-offline").textContent));
+    check("Offline message shows when the service is not running", shown($("#set-offline")) && /Not connected/i.test($("#set-offline").textContent));
+
+    S.render(Object.assign({}, base, { files: { loaded: base.files.loaded, not_loaded: [] },
+      code: { running: "aaaaaaa", on_disk: "bbbbbbb", restart_needed: true } }));
+    check("Newer code on disk: banner asks for a restart", /Restart the service/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-bad"));
+    check("Newer code on disk: status names both versions", /aaaaaaa/.test($("#set-status").textContent) && /bbbbbbb/.test($("#set-status").textContent));
+    S.render(Object.assign({}, base, { code: { running: "aaaaaaa", on_disk: "aaaaaaa", restart_needed: false } }));
+    check("Same code: status shows the version", /Code version aaaaaaa/.test($("#set-status").textContent));
+
+    S.showNoAccess();
+    check("No access: says to ask an admin", /Ask an admin/.test($("#set-status").textContent) && !shown($("#set-run")));
 
     const passed = results.filter(Boolean).length;
     const label = (passed === results.length ? "PASS " : "FAIL ") + passed + "/" + results.length;

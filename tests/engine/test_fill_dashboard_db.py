@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from engine.config import load
-from server.app import build_and_fill
+from engine.service import build_and_fill
 
 
 def _summaries(folder, days):
@@ -64,7 +64,7 @@ class TestRunNowFillsTheDashboardDb(unittest.TestCase):
 
     def test_a_run_with_no_new_files_still_catches_the_dashboard_up(self):
         """The rebuilt numbers have 3 days, the dashboard database 1: the run fills the other 2."""
-        from server.app import Engine, dashboard_days
+        from engine.service import Engine, dashboard_days
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             p = tmp / "config.toml"

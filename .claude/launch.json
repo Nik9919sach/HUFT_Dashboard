@@ -28,13 +28,13 @@
       "port": 8060
     },
     {
-      "name": "huft-engine",
+      "name": "huft-service",
       "runtimeExecutable": "python",
       "runtimeArgs": [
         "-m",
-        "server.app"
+        "api.serve"
       ],
-      "port": 8050
+      "port": 8060
     }
   ]
 }

@@ -1,22 +1,20 @@
 # Copy this file to config.toml and fill it in. config.toml is kept out of Git.
-# Relative paths are read from this folder.
-
-[admin]
-# Make one with:  python -m server.set_password
-password_hash = ""
-# Any long random text. Signs the admin's login cookie. Leave empty to make a new one at each start
-# (admins then sign in again after a restart).
-secret_key = ""
+# Relative paths in [engine] and [drive] are read from this folder.
+#
+# One service runs everything:   python -m api.serve
+#   the dashboard pages, Settings (linked Drive folders, Run now) and the daily run.
+# First admin (the same account opens the dashboard and changes Settings):
+#   python -m api.create_admin <username> config.toml
 
 [engine]
-# Daily run time, 24 hour clock, local time. The scheduler is not switched on yet;
-# this value is only shown on the Settings page until it is.
+# Daily run time, 24 hour clock, local time. The service starts the run by itself at this time,
+# catches up a day the computer was off, and tries again an hour after a run with a problem.
 run_time = "07:00"
 # Where the engine keeps the files it loads and its run history. Keep this OUTSIDE the
 # project folder (for example D:/HUFT_data, or a data disk on the server) so the code stays
 # small. It must start with the base files the pipeline reads (product master, city master,
 # PO, GRN and inventory dumps). Daily sales are stored slim and compressed (about 0.8 MB a
-# day); the full originals stay in Google Drive. Relative paths are read from this file's folder.
+# day); the full originals stay in Google Drive.
 data_dir = "D:/HUFT_data"
 out_dir = "site/summaries"
 db_path = "D:/HUFT_data/state.db"
@@ -26,22 +24,18 @@ db_path = "D:/HUFT_data/state.db"
 # email address), or a saved user sign-in. See docs/engine-handover.md.
 credentials_file = "secrets/google-credentials.json"
 
-[server]
-# 127.0.0.1 = this computer only. 0.0.0.0 = anyone on the same network.
-host = "127.0.0.1"
-port = 8050
-
 [api]
-# The dashboard service (python -m api.serve): the page and /api/v1 from one address.
-# Run now in Settings fills this file itself after it rebuilds the numbers. By hand:
-#   python -m api.build_db site/summaries D:/HUFT_data/huft.db
-# First admin:               python -m api.create_admin <config.toml> <username>
+# The database the dashboard reads. Every run fills it after it rebuilds the numbers, and the
+# service fills any missing days when it starts, so nobody has to run a command after a load.
+# By hand, if ever needed:  python -m api.build_db site/summaries D:/HUFT_data/huft.db
+data_db = "D:/HUFT_data/huft.db"
+# Users, sessions and the audit log.
+auth_db = "D:/HUFT_data/auth.db"
 # Key that seals the sign-in cookie. Make one with:
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-data_db = "D:/HUFT_data/huft.db"
-auth_db = "D:/HUFT_data/auth.db"
 secret_key = "PUT-A-GENERATED-KEY-HERE"
 secure_cookie = true      # set false only for plain-HTTP testing on localhost
+# 127.0.0.1 = this computer only. 0.0.0.0 = anyone on the same network.
 host = "127.0.0.1"
 port = 8060
 rate_per_min = 300

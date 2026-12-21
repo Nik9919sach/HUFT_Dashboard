@@ -1,13 +1,14 @@
 /* Settings page: linked Google Drive folders, Run now, and what each run loaded.
-   Talks to the dashboard service (server/app.py). When the page is opened without the
-   service (a plain file server, or the single-file copy), it shows a read-only note. */
+   Talks to the dashboard service (api/settings.py) through site/api.js, with the same sign-in as
+   the rest of the dashboard: admins can change Settings, others can only look. When the page is
+   opened without the service (a plain file server, or the single-file copy), it shows a note. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const el = {
     offline: $("set-offline"), banner: $("set-banner"), bannerTitle: $("set-banner-title"), more: $("set-more"), status: $("set-status"), run: $("set-run"), folders: $("set-folders"),
     add: $("set-add"), kind: $("set-kind"), ref: $("set-ref"), label: $("set-label"),
-    login: $("set-login"), password: $("set-password"), msg: $("set-msg"),
+    viewer: $("set-viewer"), msg: $("set-msg"),
     loaded: $("set-loaded"), notLoaded: $("set-notloaded"),
   };
   if (!el.status) return;
@@ -46,6 +47,10 @@
     parts.push(state.schedule.active
       ? "Runs every day at " + state.schedule.run_time + (state.schedule.next_run ? ", next on " + when(state.schedule.next_run) : "") + "."
       : "Daily run time " + state.schedule.run_time + ". The schedule is not switched on yet, so use Run now.");
+    if (state.code && state.code.restart_needed) {
+      parts.push("The service runs code " + state.code.running + " but the folder now holds " + state.code.on_disk +
+                 ". Restart the service (python -m api.serve) to use the new code.");
+    } else if (state.code && state.code.running) parts.push("Code version " + state.code.running + ".");
     if (state.dashboard) {
       const d = state.dashboard;
       parts.push(d.days ? "The dashboard shows " + d.days + " days of sales, " + d.first + " to " + d.last + "."
@@ -64,11 +69,11 @@
     if (admin) {
       const pause = node("button", "set-btn set-btn-quiet", f.paused ? "Resume" : "Pause");
       pause.type = "button";
-      pause.addEventListener("click", () => send("POST", "/api/settings/folders/" + f.id + "/pause", { paused: !f.paused }));
+      pause.addEventListener("click", () => send("POST", "/settings/folders/" + f.id + "/pause", { paused: !f.paused }));
       const remove = node("button", "set-btn set-btn-quiet", "Unlink");
       remove.type = "button";
       remove.addEventListener("click", () => {
-        if (window.confirm("Unlink " + f.label + "? Files already loaded stay loaded.")) send("DELETE", "/api/settings/folders/" + f.id);
+        if (window.confirm("Unlink " + f.label + "? Files already loaded stay loaded.")) send("DELETE", "/settings/folders/" + f.id);
       });
       li.append(pause, remove);
     }
@@ -102,6 +107,7 @@
     let kind = "is-idle", title = "No run yet";
     if (!state.folders.length) title = "No folder linked yet";
     else if (state.running) title = "Updating the dashboard…";
+    else if (state.code && state.code.restart_needed) { kind = "is-bad"; title = "Restart the service to use the new code"; }
     else if (state.last_run && state.last_run.error) { kind = "is-bad"; title = "The last run had a problem"; }
     else if (bad) { kind = "is-bad"; title = bad + (bad === 1 ? " file needs" : " files need") + " attention"; }
     else if (ok) { kind = "is-ok"; title = "All files loaded"; }
@@ -113,7 +119,7 @@
     last = state;
     el.offline.hidden = true;
     el.status.textContent = statusText(state);
-    el.login.hidden = !!state.admin;
+    el.viewer.hidden = !!state.admin;
     el.add.hidden = !state.admin;
     el.run.hidden = !state.admin;
     el.run.disabled = !!state.running;
@@ -141,47 +147,52 @@
     el.bannerTitle.textContent = "Not connected";
     el.banner.className = "set-card set-banner is-idle";
     el.status.textContent = "Not connected to the dashboard service.";
-    el.login.hidden = el.add.hidden = el.run.hidden = true;
+    el.viewer.hidden = el.add.hidden = el.run.hidden = true;
   }
+
+  function showNoAccess() {
+    el.offline.hidden = true;
+    el.bannerTitle.textContent = "No access";
+    el.banner.className = "set-card set-banner is-idle";
+    el.status.textContent = "Your account cannot open Settings. Ask an admin to give you the Settings page.";
+    el.viewer.hidden = el.add.hidden = el.run.hidden = true;
+  }
+
+  const plain = (msg) => String(msg || "").replace(/ \(r_[0-9a-f]+\)$/, "");
 
   function say(text) { el.msg.textContent = text || ""; }
 
+  const api = () => window.HUFTApi;
+
   async function load() {
+    if (!api()) { showOffline(); return; }
     try {
-      const r = await fetch("/api/settings/state", { credentials: "same-origin", cache: "no-store" });
-      if (!r.ok) throw new Error(r.status);
-      render(await r.json());
+      await api().ready();                     // shows the dashboard's sign-in screen if needed
+      render(await api().get("/settings/state"));
     } catch (e) {
-      showOffline();
+      if (e && e.status === 403) showNoAccess();
+      else if (e && e.status === 401) { /* the sign-in screen is up; signing in loads the page again */ }
+      else showOffline();
     }
   }
 
-  async function send(method, url, body) {
+  async function send(method, path, body) {
     say("");
+    let okay = true;
     try {
-      const r = await fetch(url, {
-        method, credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: method === "DELETE" ? undefined : JSON.stringify(body || {}),
-      });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) say(data.error || "That did not work. Try again.");
-      await load();
-      return r.ok;
+      if (method === "DELETE") await api().del(path);
+      else await api().post(path, body || {});
     } catch (e) {
-      showOffline();
-      return false;
+      okay = false;
+      if (!e || !e.status) { showOffline(); return false; }
+      say(plain(e.message) || "That did not work. Try again.");
     }
+    await load();
+    return okay;
   }
-
-  el.login.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (await send("POST", "/api/login", { password: el.password.value })) say("Signed in.");
-    el.password.value = "";
-  });
   el.add.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const ok = await send("POST", "/api/settings/folders", { kind: el.kind.value, ref: el.ref.value, label: el.label.value });
+    const ok = await send("POST", "/settings/folders", { kind: el.kind.value, ref: el.ref.value, label: el.label.value });
     if (ok) { el.ref.value = ""; el.label.value = ""; say("Folder linked. Press Run now to load its files."); }
   });
   el.kind.addEventListener("change", () => {
@@ -189,14 +200,15 @@
   });
   el.run.addEventListener("click", async () => {
     el.run.disabled = true;
-    if (await send("POST", "/api/settings/run-now", {})) say("Run started.");
+    if (await send("POST", "/settings/run-now", {})) say("Run started. The dashboard shows the new days when it ends.");
   });
 
   el.more.addEventListener("click", () => { showAll = !showAll; if (last) render(last); });
 
   const onSettings = () => location.hash === "#settings";
   window.addEventListener("hashchange", () => { if (onSettings()) load(); });
+  document.addEventListener("huft:signedin", () => { if (onSettings()) load(); });
   if (onSettings()) load();
 
-  window.HUFT_SETTINGS = { load, render, showOffline, get state() { return last; } };
+  window.HUFT_SETTINGS = { load, render, showOffline, showNoAccess, get state() { return last; } };
 })();
