@@ -286,7 +286,15 @@ tbody tr:last-child td { border-bottom: none; }
 .cal-pop { position: absolute; top: 44px; left: 0; z-index: 40; background: var(--white); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-lift); display: flex; overflow: hidden; }
 .cal-pop[hidden] { display: none; }
 .cal-presets { display: flex; flex-direction: column; gap: 4px; padding: 14px 10px; background: #faf9f7; border-right: 1px solid var(--line); min-width: 130px; }
-.cal-preset { font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; border-radius: 8px; border: none; background: none; cursor: pointer; color: var(--ink); }
+.cal-preset { font: inherit; font-size: 13px; text-align: left; padding: 7px 10px; border-radius: 8px; border: none; background: none; cursor: pointer; color: var(--ink); display: flex; flex-direction: column; gap: 1px; min-height: 44px; justify-content: center; }
+.cal-preset-name { font-weight: 500; }
+.cal-preset-note { font-size: 11px; color: var(--text-2); }
+.cal-preset.on .cal-preset-note { color: #e8e6e1; }
+.cal-foot { margin: 8px 0 0; font-size: 12px; color: var(--text-2); max-width: 520px; }
+.date-line { margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; background: var(--page-bg); font-size: 14px; line-height: 1.5; }
+.date-line b { font-weight: 600; }
+.tr-grain-note { margin: 4px 0 0; font-size: 12px; color: var(--text-2); }
+.date-line span { color: var(--text-2); }
 .cal-preset:hover { background: var(--orange-tint); }
 .cal-preset.on { background: var(--ink); color: var(--white); }
 .cal-body { padding: 12px 14px 12px; }
@@ -689,7 +697,7 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 /* Muted chart colours, read by trends-view.js. The page keeps the dashboard's own look. */
 :root { --chart-main: #d8692e; --chart-main-soft: #f0bf9f; --chart-ghost: #9a958e; --chart-good: #3d8a6a; --chart-bad: #b5534a;
   --chart-loss: rgba(181, 83, 74, 0.13); --chart-band: rgba(216, 105, 46, 0.10); --chart-grid: #ebe9e5; --chart-line2: #d6d3cd; }
-#page-trends .field-date, #page-trends .filter-summary { display: none; }
+#page-trends .filter-summary { display: none; }
 .tr-section[hidden], .tr-custom[hidden] { display: none; }
 .trend-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; margin-top: 14px; background: var(--white); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; }
 .trend-bar .chips { flex-wrap: wrap; }

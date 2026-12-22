@@ -104,6 +104,7 @@
   <main>
     <!-- ---------- filters ---------- -->
     <section class="filter-card" aria-label="Filters">
+      <p class="date-line" id="date-line" data-el="date-line" aria-live="polite"><b id="date-shown"></b> <span id="date-compare" data-el="date-compare"></span></p>
       <div class="filter-grid">
         <div class="field field-date">
           <span class="field-label">Date range</span>
@@ -421,21 +422,9 @@
       <p class="hero-sub">How HUFT sales, availability and supply move over time</p>
     </div></div></div></header>
     <main class="trends-main">
-      <!-- Home's filter card moves here while Trends is open (its date field is hidden here). -->
+      <!-- Home's filter card moves here while Trends is open, with its date picker: one set of dates for both pages. -->
       <div id="trend-filter-slot"></div>
-      <section class="trend-bar" aria-label="Dates on Trends" data-el="tr-bar">
-        <div class="field">
-          <span class="field-label">Period</span>
-          <div class="chips" id="tr-presets" role="group" aria-label="Period on Trends" data-el="tr-presets"></div>
-        </div>
-        <div class="field tr-custom" id="tr-custom" data-el="tr-custom" hidden>
-          <span class="field-label">From and to</span>
-          <div class="tr-dates">
-            <input type="date" id="tr-from" aria-label="From date" data-el="tr-from">
-            <span aria-hidden="true">to</span>
-            <input type="date" id="tr-to" aria-label="To date" data-el="tr-to">
-          </div>
-        </div>
+      <section class="trend-bar" aria-label="How Trends shows the dates" data-el="tr-bar">
         <div class="field">
           <span class="field-label">Show by</span>
           <div class="chips" id="tr-grain" role="group" aria-label="Show by" data-el="tr-grain">
@@ -443,6 +432,7 @@
             <button type="button" class="chip" data-grain="week">Weekly</button>
             <button type="button" class="chip" data-grain="month">Monthly</button>
           </div>
+          <p class="tr-grain-note" id="tr-grain-note" data-el="tr-grain-note"></p>
         </div>
         <div class="field">
           <span class="field-label">Compare</span>
@@ -451,7 +441,6 @@
             <button type="button" class="chip" data-compare="off">Off</button>
           </div>
         </div>
-        <p class="trend-range" id="tr-range" data-el="tr-range" aria-live="polite"></p>
       </section>
       <p class="empty" id="trend-loading">Loading all dates…</p>
       <p class="empty" id="trend-empty" hidden>Pick at least one platform, one location and one product to see numbers.</p>

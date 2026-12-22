@@ -1,6 +1,6 @@
 // Trends page: what moved over the picked days, and why.
 // The platform, location and product filters are Home's own filter card, moved onto this page
-// while it is open. The dates are Trends' own (7D, 14D, 30D or Custom) and never change Home's.
+// while it is open, with its date picker: Home and Trends always show the same dates.
 // Page order: headlines, four KPI tiles, the net sales tree (a box opens its chart), platform mix
 // and discount, supply, availability by platform, cities that moved.
 // Every number comes from the API, worked out by the same formulas as Home:
@@ -42,7 +42,7 @@
   };
 
   // open: the tree box whose chart shows under the tree (net by default), or null.
-  const state = { preset: "14d", grain: "day", from: null, to: null, compare: true, open: "net", kpiOpen: null, supplyPick: "both", availMetric: "weighted_osa_pct" };
+  const state = { grain: "day", grainByHand: false, rangeKey: null, from: null, to: null, outside: false, compare: true, open: "net", kpiOpen: null, supplyPick: "both", availMetric: "weighted_osa_pct" };
   // One entry per answer: { status: "loading" | "ok" | "error", value, error, retry }. While a new
   // answer loads, the old value stays (the section fades instead of flashing).
   const res = {};
@@ -66,9 +66,8 @@
   }
 
   // ---------- controls ----------
-  const PRESETS = [{ id: "7d", label: "7D", title: "Last 7 days" }, { id: "14d", label: "14D", title: "Last 14 days" },
-    { id: "30d", label: "30D", title: "Last 30 days" }, { id: "90d", label: "90D", title: "Last 90 days" },
-    { id: "all", label: "All", title: "Every date in the data" }, { id: "custom", label: "Custom", title: "Pick your own dates" }];
+  // The dates come from Home's date picker (the filter card is on this page while it is open).
+  // Show by follows the dates (HUFTTrendCalc.autoGrain) until it is picked by hand; a new range sets it again.
   function setPressed(sel, on) {
     document.querySelectorAll(sel).forEach((b) => {
       const yes = on(b);
@@ -76,52 +75,39 @@
       b.setAttribute("aria-pressed", String(yes));
     });
   }
+  function syncDates() {
+    const f = window.HUFT_FILTERS(), sd = window.HUFT_STATE.salesDates;
+    const key = f.from + "|" + f.to;
+    if (key !== state.rangeKey) {
+      state.rangeKey = key;
+      state.grainByHand = false;
+      state.grain = C().autoGrain(C().dayCount(f.from, f.to));
+    }
+    state.from = f.from; state.to = f.to;
+    state.outside = !sd.some((d) => d >= f.from && d <= f.to);
+    return f;
+  }
   function renderControls() {
     const S = window.HUFT_STATE, c = C();
-    $("tr-presets").innerHTML = PRESETS.map((p) => '<button type="button" class="chip" data-el="tr-preset-' + p.id + '" data-preset="' + p.id + '" title="' + p.title + '">' + p.label + "</button>").join("");
-    setPressed("#tr-presets [data-preset]", (b) => b.dataset.preset === state.preset);
     setPressed("#tr-grain [data-grain]", (b) => b.dataset.grain === state.grain);
     setPressed("#tr-compare [data-compare]", (b) => (b.dataset.compare === "on") === state.compare);
     const days = c.dayCount(state.from, state.to);
     $("tr-compare-on").textContent = "Previous " + plural(days, "day");
-    const custom = $("tr-custom");
-    custom.hidden = state.preset !== "custom";
+    $("tr-grain-note").textContent = state.grainByHand ? "Picked by you. It goes back to the best fit when the dates change."
+      : "Set from the dates (" + plural(days, "day") + "). You can change it.";
     const sd = S.salesDates;
-    ["tr-from", "tr-to"].forEach((id) => { $(id).min = sd[0]; $(id).max = sd[sd.length - 1]; });
-    $("tr-from").value = state.from;
-    $("tr-to").value = state.to;
     const prev = c.previousRange(state.from, state.to);
     const canCompare = c.hasPrevious(sd, prev.from);
-    const ends = c.rangeText(sd[0], sd[sd.length - 1]);
-    if (state.outside) { $("tr-range").textContent = "No data in the picked dates. The data covers " + ends + "."; return; }
-    $("tr-range").textContent = (state.clamped ? "Data covers " + ends + ", so the range is " : "") + c.rangeText(state.from, state.to) + (state.compare
-      ? canCompare ? ", against " + c.rangeText(prev.from, prev.to, state.to.slice(0, 4)) : ". The data doesn't reach back far enough to compare."
-      : "");
+    $("date-compare").textContent = state.outside ? "No sales in these dates. The data covers " + c.rangeText(sd[0], sd[sd.length - 1]) + "."
+      : !state.compare ? "Compare is off."
+      : canCompare ? "Compared with " + c.rangeText(prev.from, prev.to) + ", the " + plural(days, "day") + " before."
+      : "The data doesn't reach back far enough to compare.";
   }
-  $("tr-presets").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-preset]");
-    if (!b) return;
-    state.preset = b.dataset.preset;
-    state.outside = state.clamped = false;
-    if (state.preset !== "custom") Object.assign(state, C().presetRange(state.preset, window.HUFT_STATE.salesDates));
-    refresh();
-    if (state.preset === "custom") $("tr-from").focus();
-  });
-  function setCustom() {
-    let a = $("tr-from").value, b = $("tr-to").value;
-    if (!a || !b) return;
-    if (a > b) { const t = a; a = b; b = t; }
-    // Keep the range inside the data, so a few days are never compared with many.
-    const k = C().clampToData(a, b, window.HUFT_STATE.salesDates);
-    Object.assign(state, { preset: "custom", from: k.from, to: k.to, outside: k.none, clamped: k.clamped });
-    refresh();
-  }
-  $("tr-from").addEventListener("change", setCustom);
-  $("tr-to").addEventListener("change", setCustom);
   $("tr-grain").addEventListener("click", (e) => {
     const b = e.target.closest("[data-grain]");
     if (!b) return;
     state.grain = b.dataset.grain;
+    state.grainByHand = true;
     refresh();
   });
   $("tr-compare").addEventListener("click", (e) => {
@@ -172,12 +158,11 @@
       return;
     }
     const S = window.HUFT_STATE, c = C();
-    if (!state.from) Object.assign(state, c.presetRange(state.preset, S.salesDates));
-    const f = window.HUFT_FILTERS();
+    const f = syncDates();
     renderControls();
     nothing = f.platforms.length === 0 || (f.cities && f.cities.length === 0) || (f.products && f.products.length === 0) || !!state.outside;
     $("trend-empty").hidden = !nothing;
-    $("trend-empty").textContent = state.outside ? "No data in the picked dates. Pick dates inside the range shown above, or go back to 14D."
+    $("trend-empty").textContent = state.outside ? "No sales in the picked dates. Pick other dates in the date picker above."
       : "Pick at least one platform, one location and one product to see numbers.";
     document.querySelectorAll("#page-trends .tr-section").forEach((el) => { el.hidden = nothing; });
     if (drawCtl) drawCtl.abort();
@@ -241,7 +226,7 @@
     const c = C();
     const prevPs = (pr && pr.periods) || [];
     const byKey = new Map(prevPs.map((p) => [p.key, p.label]));
-    return r.periods.map((p, i) => ({ key: p.key, label: c.partLabel(p, ctx.grain), part: p.part,
+    return r.periods.map((p, i) => ({ key: p.key, label: c.partLabel(p, ctx.grain), dates: c.periodDates(p, ctx.grain), part: p.part,
       prevLabel: !ctx.compare ? null : ctx.grain === "day" ? byKey.get(c.addDays(p.key, -ctx.days)) || null : (prevPs[i] && c.partLabel(prevPs[i], ctx.grain)) || null }));
   }
   // perDay: the metric adds up over days, so a part period is compared per day (see alignPrevious).
@@ -507,6 +492,8 @@
   function placeCard(onTrends) {
     if (onTrends && card.parentNode !== slot) slot.appendChild(card);
     else if (!onTrends && card.parentNode === slot) home.parent.insertBefore(card, home.next);
+    // Home has no comparison, so the compare part of the date line is Trends' alone.
+    if (!onTrends) $("date-compare").textContent = "";
   }
   document.addEventListener("huft:page", (e) => {
     const on = e.detail.page === "trends";

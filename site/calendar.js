@@ -33,6 +33,7 @@
           '<button type="button" class="cal-next" aria-label="Next month">›</button></div>' +
           '<div class="cal-months"></div>' +
           '<div class="cal-legend"><span><i class="cal-dot sales"></i>Sales data</span><span><i class="cal-dot po"></i>POs raised</span></div>' +
+          (opts.foot ? '<p class="cal-foot"></p>' : "") +
         "</div></div>";
 
     const btn = root.querySelector(".cal-btn");
@@ -41,8 +42,11 @@
     const hint = root.querySelector(".cal-hint");
 
     const presets = (opts.presets || []).filter((p) => p.from <= p.to);
+    // A quick pick shows its name and, under it, the dates it covers.
     root.querySelector(".cal-presets").innerHTML = presets.map((p, i) =>
-      '<button type="button" class="cal-preset" data-i="' + i + '">' + p.label + "</button>").join("");
+      '<button type="button" class="cal-preset" data-i="' + i + '"' + (p.id ? ' data-id="' + p.id + '" data-el="cal-preset-' + p.id + '"' : "") + ">" +
+      '<span class="cal-preset-name">' + p.label + "</span>" + (p.note ? '<span class="cal-preset-note">' + p.note + "</span>" : "") + "</button>").join("");
+    if (opts.foot) root.querySelector(".cal-foot").textContent = opts.foot;
 
     function label() {
       root.querySelector(".cal-text").textContent = from === to ? nice(from) : nice(from) + "  –  " + nice(to);
@@ -50,7 +54,9 @@
       root.querySelector(".cal-days").textContent = days + (days === 1 ? " day" : " days");
       root.querySelectorAll(".cal-preset").forEach((b) => {
         const p = presets[+b.dataset.i];
-        b.classList.toggle("on", p.from === from && p.to === to);
+        const on = p.from === from && p.to === to;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", String(on));
       });
     }
 

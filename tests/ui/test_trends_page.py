@@ -48,22 +48,35 @@ def click_and_settle(page, selector):
     settle(page, d)
 
 
+def pick_dates(page, preset):
+    """A quick pick in the date picker that Home and Trends share (on Trends' copy of the filter card)."""
+    d = draws(page)
+    page.click("#page-trends #date-range .cal-btn")
+    page.click(f'#page-trends #date-range .cal-preset[data-id="{preset}"]')
+    settle(page, d)
+
+
 # ---------- controls ----------
-@el("tr-presets")
-def test_presets(page):
-    labels = page.eval_on_selector_all("#tr-presets [data-preset]", "bs => bs.map(b => b.textContent.trim())")
-    assert labels == ["7D", "14D", "30D", "90D", "All", "Custom"]
-    assert page.get_attribute('[data-el="tr-preset-14d"]', "aria-pressed") == "true"
+@el("date-range")
+def test_shared_date_picker(page):
+    """Trends shows Home's date picker, opens on the last 14 days, and has no date buttons of its own."""
+    assert page.locator("#page-trends #date-range .cal-btn").is_visible()
+    assert page.locator("#tr-presets, #tr-custom").count() == 0
+    page.click("#page-trends #date-range .cal-btn")
+    ids = page.eval_on_selector_all("#date-range .cal-preset", "bs => bs.map(b => b.dataset.id)")
+    assert ids[:4] == ["7d", "14d", "30d", "90d"] and "all" in ids and "month" in ids
+    assert page.get_attribute('#date-range .cal-preset[data-id="14d"]', "aria-pressed") == "true"
+    page.keyboard.press("Escape")
     assert page.locator(".recharts-brush, #trend-zoom").count() == 0
     shot(page, "tr-bar")
 
 
-@el("tr-range")
-def test_range_text(page):
+@el("date-line")
+def test_date_line(page):
     st = page.evaluate("() => window.HUFT_TRENDS.state")
-    t = text(page, "tr-range")
-    assert re.match(r"^\d{1,2}( \w{3})?( \d{4})? to \d{1,2} \w{3} \d{4}", t), t
-    assert ", against " in t or "far enough" in t or not st["compare"]
+    t = text(page, "date-line")
+    assert re.match(r"^Showing \d{1,2}( \w{3})?( \d{4})? to \d{1,2} \w{3} \d{4}, \d+ days\.", t), t
+    assert "Compared with " in t or "far enough" in t or not st["compare"]
 
 
 @el("tr-headlines")
@@ -269,13 +282,15 @@ def test_weekly_and_monthly(page):
     assert page.errors == []
 
 
-@el("tr-preset-all")
+@el("tr-grain-note")
 def test_all_dates_monthly_equals_home(site, page):
     """All dates by month: one row per month, part months name their days, the months add up to Home."""
     sd = page.evaluate("() => window.HUFT_STATE.salesDates")
-    click_and_settle(page, '[data-el="tr-preset-all"]')
+    pick_dates(page, "all")
     st = page.evaluate("() => window.HUFT_TRENDS.state")
     assert (st["from"], st["to"]) == (sd[0], sd[-1])
+    if len(sd) >= 90:   # Show by follows the dates until it is picked by hand
+        assert st["grain"] == "month" and not st["grainByHand"]
     click_and_settle(page, '#tr-grain [data-grain="month"]')
     got = api(site, page, "trends/sales/net_sales")
     assert not got["gated"] and len(got["periods"]) == len({d[:7] for d in sd})
@@ -283,12 +298,13 @@ def test_all_dates_monthly_equals_home(site, page):
     assert abs(sum(v for v in got["all"] if v) - home["net_sales"]) < 1
     _, rows = table(page, "tr-open-net")
     for p, r in zip(got["periods"], rows):
-        assert r[0].startswith(p["label"]) and (", " in r[0]) == p["part"], (p, r[0])
+        assert r[0].startswith(p["label"]) and ("(part)" in r[0]) == p["part"], (p, r[0])
     click_and_settle(page, '#tr-grain [data-grain="day"]')
-    click_and_settle(page, '[data-el="tr-preset-90d"]')
+    pick_dates(page, "90d")
     st = page.evaluate("() => window.HUFT_TRENDS.state")
-    assert st["to"] == sd[-1] and st["preset"] == "90d"
-    click_and_settle(page, '[data-el="tr-preset-14d"]')
+    assert st["to"] == sd[-1] and not st["grainByHand"]
+    pick_dates(page, "14d")
+    assert page.evaluate("() => window.HUFT_TRENDS.state.grain") == "day"
     assert page.errors == []
 
 
@@ -299,36 +315,42 @@ def test_compare_off(page):
     assert page.locator('[data-el="tr-headline-note"]').count() == 1      # one quiet line, not a card
     assert page.locator('[data-el^="tr-headline-"].insight').count() == 0
     assert "vs previous" not in text(page, "tr-kpis")
-    assert ", against" not in text(page, "tr-range")
+    assert "Compared with" not in text(page, "date-line")
     click_and_settle(page, '#tr-compare [data-compare="on"]')
 
 
-@el("tr-custom")
-def test_custom_dates(page):
+@el("date-range-days")
+def test_own_dates_and_home_keeps_them(page):
+    """Two clicks on the calendar pick your own dates; Home then shows the same dates."""
     sd = page.evaluate("() => window.HUFT_STATE.salesDates")
-    click_and_settle(page, '[data-el="tr-preset-custom"]')
     d = draws(page)
-    page.fill("#tr-from", sd[-3])
-    page.dispatch_event("#tr-from", "change")
+    page.click("#page-trends #date-range .cal-btn")
+    page.click(f'#date-range .cal-day[data-d="{sd[-3]}"]')
+    page.click(f'#date-range .cal-day[data-d="{sd[-1]}"]')
     settle(page, d)
     st = page.evaluate("() => window.HUFT_TRENDS.state")
-    assert st["from"] == sd[-3] and st["preset"] == "custom"
-    click_and_settle(page, '[data-el="tr-preset-14d"]')
+    assert (st["from"], st["to"]) == (sd[-3], sd[-1])
+    page.click('nav a[data-page="home"]')
+    wait(page, "() => !document.getElementById('page-home').hidden")
+    assert page.evaluate("() => [window.HUFT_STATE.picked.from, window.HUFT_STATE.picked.to]") == [sd[-3], sd[-1]]
+    assert text(page, "date-compare") == ""
+    page.click('nav a[data-page="trends"]')
+    pick_dates(page, "14d")
 
 
-@el("tr-preset-30d")
+@el("cal-preset-30d")
 def test_filter_change_under_200ms_on_30_days(page):
-    click_and_settle(page, '[data-el="tr-preset-30d"]')
+    pick_dates(page, "30d")
     times = []
     for _ in range(3):
-        click_and_settle(page, '[data-el="tr-preset-14d"]')
-        click_and_settle(page, '[data-el="tr-preset-30d"]')
+        pick_dates(page, "14d")
+        pick_dates(page, "30d")
         times.append(page.evaluate("() => window.HUFT_TRENDS.lastDrawMs"))
     print("30-day redraw ms:", times)
     (Path(__file__).parent / "screens").mkdir(exist_ok=True)
     (Path(__file__).parent / "screens" / "timings.json").write_text(json.dumps({"redraw_30d_ms": times}))
     assert min(times) < 200, times
-    click_and_settle(page, '[data-el="tr-preset-14d"]')
+    pick_dates(page, "14d")
 
 
 # ---------- states ----------
@@ -337,7 +359,8 @@ def test_error_then_retry(site, browser):
     pg = open_trends(browser, site)
     undo = fail_calls(pg, "**/api/v1/trends/supply/**")
     d = draws(pg)
-    pg.click('[data-el="tr-preset-7d"]')
+    pg.click("#page-trends #date-range .cal-btn")
+    pg.click('#page-trends #date-range .cal-preset[data-id="7d"]')
     wait(pg, f"() => window.HUFT_TRENDS.draws > {d}")
     wait(pg, "() => !!document.querySelector('[data-el=\"tr-supply-error\"]')")
     assert pg.locator('[data-el="tr-mix-plot"]').count() == 1           # one failed section leaves the rest
@@ -367,7 +390,7 @@ def test_a_late_answer_never_mixes_old_and_new(site, browser):
 
     slow_calls(pg, "**/api/v1/trends/supply/units_ordered", 700)
     for preset in ("30d", "7d", "14d"):
-        click_and_settle(pg, f'[data-el="tr-preset-{preset}"]')
+        pick_dates(pg, preset)
     assert pg.errors == []
     assert pg.locator('[data-el="tr-supply-fill-plot"] svg.recharts-surface').count() == 1
     pg.context.close()
@@ -438,24 +461,23 @@ def test_bench_draws_every_part(site, browser, width):
 
 
 # ---------- regression tests for the independent review's findings (docs/trends-review.md) ----------
-@el("tr-custom")
-def test_custom_dates_past_the_data_end_at_the_last_day(page):
+@el("date-range-off")
+def test_days_past_the_data_cannot_be_picked_and_no_sales_says_so(page):
     sd = page.evaluate("() => window.HUFT_STATE.salesDates")
-    click_and_settle(page, '[data-el="tr-preset-custom"]')
+    last = page.evaluate("() => window.HUFT_STATE.dates[window.HUFT_STATE.dates.length - 1]")
+    page.click("#page-trends #date-range .cal-btn")
+    assert page.locator(f'#date-range .cal-day[data-d="{last}"]').is_enabled()
+    later = page.eval_on_selector_all("#date-range .cal-day", "bs => bs.filter(b => b.dataset.d > '" + last + "').map(b => b.disabled)")
+    assert later and all(later)
+    page.keyboard.press("Escape")
     d = draws(page)
-    page.evaluate("""(v) => { const a = document.getElementById('tr-from'), b = document.getElementById('tr-to');
-      a.value = v[0]; b.value = v[1]; b.dispatchEvent(new Event('change', { bubbles: true })); }""", [sd[-3], "2099-01-31"])
-    settle(page, d)
-    st = page.evaluate("() => window.HUFT_TRENDS.state")
-    assert st["to"] == sd[-1], st
-    assert text(page, "tr-range").startswith("Data covers")
-    d = draws(page)
-    page.evaluate("""() => { const a = document.getElementById('tr-from'), b = document.getElementById('tr-to');
-      a.value = '2099-01-01'; b.value = '2099-01-31'; b.dispatchEvent(new Event('change', { bubbles: true })); }""")
-    page.wait_for_timeout(200)
-    assert text(page, "tr-range").startswith("No data in the picked dates")
+    page.evaluate("() => window.HUFT_SET_DATES('2099-01-01', '2099-01-31')")
+    page.wait_for_timeout(300)
+    assert text(page, "date-compare").startswith("No sales in these dates")
     assert page.locator("#trend-empty").is_visible()
-    click_and_settle(page, '[data-el="tr-preset-14d"]')
+    d = draws(page)
+    page.evaluate("(v) => window.HUFT_SET_DATES(v[0], v[1])", [sd[-14] if len(sd) >= 14 else sd[0], sd[-1]])
+    settle(page, d)
 
 
 @el("tr-headlines-error")
@@ -463,7 +485,8 @@ def test_cards_failure_shows_retry_and_keeps_the_open_chart(site, browser):
     pg = open_trends(browser, site)
     undo = fail_calls(pg, "**/api/v1/home/cards/sales")
     d = draws(pg)
-    pg.click('[data-el="tr-preset-7d"]')
+    pg.click("#page-trends #date-range .cal-btn")
+    pg.click('#page-trends #date-range .cal-preset[data-id="7d"]')
     wait(pg, f"() => window.HUFT_TRENDS.draws > {d}")
     wait(pg, "() => !!document.querySelector('[data-el=\"tr-headlines-error\"]')")
     assert pg.locator('[data-el="tr-headlines-error"] button').count() == 1

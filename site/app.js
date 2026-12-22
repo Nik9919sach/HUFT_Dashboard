@@ -148,7 +148,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       const v = state.view;
-      // Home's dates are not Trends' dates: on other pages, only warn when nothing is picked.
+      // Other pages draw their own numbers: there, only warn when nothing is picked.
       const onHome = !window.HUFT_NAV || window.HUFT_NAV.current() === "home";
       if (v && !v.nothing && !onHome) return;
       if (!v || v.nothing) { toast("Nothing picked. Pick a platform, a location and a product.", "warn"); return; }
@@ -160,21 +160,58 @@
   }
 
   // ---------- filter controls ----------
+  // ---------- dates: one picker for Home and Trends ----------
+  // The quick picks all end on the last sales date and never start before the first one.
+  const SHORT_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const dayMon = (iso) => +iso.slice(8, 10) + " " + SHORT_MON[+iso.slice(5, 7) - 1];
+  // "1 Oct to 29 Dec 2026", "1 to 29 Dec 2026", "29 Dec 2026". year false: leave the year out.
+  function rangeText(from, to, year) {
+    const y = year === false ? "" : " " + to.slice(0, 4);
+    if (from === to) return dayMon(from) + y;
+    if (from.slice(0, 4) !== to.slice(0, 4)) return dayMon(from) + " " + from.slice(0, 4) + " to " + dayMon(to) + (year === false ? " " + to.slice(0, 4) : y);
+    if (from.slice(0, 7) === to.slice(0, 7)) return +from.slice(8, 10) + " to " + dayMon(to) + y;
+    return dayMon(from) + " to " + dayMon(to) + y;
+  }
+  const isoMinus = (d, n) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) - n)); return x.toISOString().slice(0, 10); };
+  const dayCount = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1;
+  const DEFAULT_PRESET = "14d";
+  function datePresets() {
+    const sd = state.salesDates, first = sd[0], last = sd[sd.length - 1];
+    const back = (n) => { const f = isoMinus(last, n - 1); return f < first ? first : f; };
+    const monthStart = last.slice(0, 7) + "-01";
+    const prevEnd = isoMinus(monthStart, 1), prevStart = prevEnd.slice(0, 7) + "-01";
+    const list = [
+      { id: "7d", label: "Last 7 days", from: back(7), to: last },
+      { id: "14d", label: "Last 14 days", from: back(14), to: last },
+      { id: "30d", label: "Last 30 days", from: back(30), to: last },
+      { id: "90d", label: "Last 90 days", from: back(90), to: last },
+      { id: "month", label: "This month", from: monthStart < first ? first : monthStart, to: last },
+      { id: "lastmonth", label: "Last month", from: prevStart < first ? first : prevStart, to: prevEnd },
+      { id: "all", label: "All dates", from: first, to: last },
+    ];
+    return list.filter((p) => p.from <= p.to && p.to >= first).map((p) => Object.assign(p, { note: rangeText(p.from, p.to, false) }));
+  }
+  // The line over the filters: which dates every number on the page covers. Trends adds what they
+  // are compared with (HUFT_DATE_COMPARE); Home has no comparison, so that part stays empty there.
+  function renderDateLine() {
+    const p = state.picked;
+    if (!p.from) return;
+    const n = dayCount(p.from, p.to);
+    document.getElementById("date-shown").textContent = "Showing " + rangeText(p.from, p.to) + ", " + n + (n === 1 ? " day." : " days.");
+  }
+  function setDates(from, to) {
+    state.picked.from = from; state.picked.to = to;
+    if (cal) cal.set(from, to);
+    render();
+  }
+
   let cal;
   function setupCalendar() {
     const min = state.dates[0], max = state.dates[state.dates.length - 1];
-    const clamp = (d) => (d < min ? min : d > max ? max : d);
-    const minus = (d, n) => { const x = new Date(d + "T00:00:00"); x.setDate(x.getDate() - n); return x.toISOString().slice(0, 10); };
-    const presets = [
-      { label: "All dates", from: min, to: max },
-      { label: "Sales day", from: state.salesDates[0], to: state.salesDates[state.salesDates.length - 1] },
-      { label: "September", from: clamp("2026-09-01"), to: clamp("2026-09-30") },
-      { label: "October", from: clamp("2026-10-01"), to: clamp("2026-10-31") },
-      { label: "Last 7 days", from: clamp(minus(max, 6)), to: max },
-    ];
     cal = window.HUFTCalendar.create(document.getElementById("date-range"), {
       min, max, from: state.picked.from, to: state.picked.to,
-      salesDates: state.salesDates, poDates: state.supplyDates, presets,
+      salesDates: state.salesDates, poDates: state.supplyDates, presets: datePresets(),
+      foot: "Data covers " + rangeText(state.salesDates[0], state.salesDates[state.salesDates.length - 1]) + ". These dates apply on Home and Trends.",
       onChange: (from, to) => { state.picked.from = from; state.picked.to = to; render(); filterToast(); },
     });
   }
@@ -841,6 +878,7 @@
     const parts = summaryParts(filters);
     const pieces = productPieces();
     const body = requestBody(filters);
+    renderDateLine();
     // Another page is open (Trends shares the filter card): skip Home's own numbers. They are
     // asked for again when the sidebar brings you back to Home (nav.js calls HUFT_INTRO).
     if (window.HUFT_NAV && window.HUFT_NAV.current() && window.HUFT_NAV.current() !== "home") {
@@ -1085,8 +1123,9 @@
       state.allStates.forEach((x) => p.states.add(x));
       state.allCities.forEach((x) => p.cities.add(x));
       state.products.forEach((x) => { p.brands.add(x.brand); p.categories.add(x.category); p.variants.add(String(x.product)); });
-      // Home opens on the latest sales day.
-      p.from = p.to = state.salesDates[state.salesDates.length - 1];
+      // Home and Trends open on the last 14 days (one date picker for both pages).
+      const d = datePresets().find((x) => x.id === DEFAULT_PRESET) || datePresets()[0];
+      p.from = d.from; p.to = d.to;
     }
     selectEverything();
 
@@ -1118,7 +1157,7 @@
       refreshLocation();
       state.showAllCities = false;
       render();
-      toast("Filters reset. Showing the latest day, every platform, location and product.");
+      toast("Filters reset. Showing the last 14 days, every platform, location and product.");
     });
     document.getElementById("city-more").addEventListener("click", () => { state.showAllCities = !state.showAllCities; renderCityTable(state.view.cityRows || []); });
 
@@ -1156,6 +1195,8 @@
     window.HUFT_FILTERS = currentFilters;
     window.HUFT_REQUEST = requestBody;
     window.HUFT_SET_CITY = setOnlyCity;
+    window.HUFT_SET_DATES = setDates;
+    window.HUFT_DATE_PRESETS = datePresets;
     dataReady();
     // Signed in again after a session ended: ask for every widget again with the same filters.
     document.addEventListener("huft:signedin", () => render());

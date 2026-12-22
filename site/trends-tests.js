@@ -170,8 +170,12 @@
     check("Trends page draws once the data is in (sign in first if this fails)", ready);
     if (ready) {
       const TR = w.HUFT_TRENDS, F = w.HUFT_UI.FMT;
-      check("Default is 14D, daily, compare on", TR.state.preset === "14d" && TR.state.grain === "day" && TR.state.compare);
-      check("Period buttons are 7D, 14D, 30D, 90D, All, Custom", $$("#tr-presets [data-preset]").map((b) => b.textContent.trim()).join() === "7D,14D,30D,90D,All,Custom");
+      const P = w.HUFT_DATE_PRESETS(), p14 = P.find((p) => p.id === "14d");
+      check("Default is the last 14 days, daily, compare on", TR.state.from === p14.from && TR.state.to === p14.to && TR.state.grain === "day" && TR.state.compare);
+      check("Trends shows Home's date picker", !!$("#page-trends .filter-card #date-range .cal-btn") && shown($("#page-trends #date-range")));
+      check("No date buttons of Trends' own", !$("#tr-presets, #tr-custom"));
+      check("Quick picks: 7, 14, 30, 90 days, this month, last month, all", $$("#date-range .cal-preset").map((b) => b.dataset.id).join() === P.map((p) => p.id).join() && P.length >= 6);
+      check("The date line says which dates show and what they're compared with", /^Showing /.test(txt("date-line")) && /Compared with|doesn't reach back/.test(txt("date-compare")));
       check("No zoom strip", !$(".recharts-brush, #trend-zoom"));
       check("Three headline cards in Home's markup", $$('[data-el^="tr-headline-"].insight').length === 3);
       // Trends equals Home: ask Home's card call with the same body.
@@ -208,12 +212,14 @@
       check("Compare off: no 'vs' on the tiles, movers ask to turn it on", !/vs previous/.test(txt("tr-kpis")) && /Turn Compare on/.test(txt("tr-movers")));
       await redraw(() => $('#tr-compare [data-compare="on"]').click());
       // 30 days: the filter change time.
-      await redraw(() => el("tr-preset-30d").click());
+      const pick = (id) => { $("#date-range .cal-btn").click(); $('#date-range .cal-preset[data-id="' + id + '"]').click(); };
+      await redraw(() => pick("30d"));
       check("30D redraw under 200 ms (" + TR.lastDrawMs + " ms)", TR.lastDrawMs < 200, TR.lastDrawMs);
-      await redraw(() => el("tr-preset-14d").click());
+      await redraw(() => pick("14d"));
       // Going to Home: the filter card goes back.
       w.location.hash = "home";
       check("Filter card goes back to Home", await until(() => !$("#page-home").hidden && !!$("#page-home .filter-card")));
+      check("Home keeps the same dates, with no compare text", w.HUFT_STATE.picked.from === p14.from && txt("date-compare") === "");
       w.location.hash = "trends";
       check("Back on Trends, the filter card comes along", await until(() => !!$("#page-trends .filter-card")));
     }

@@ -27,6 +27,8 @@
     const from = addDays(last, -(PRESET_DAYS[id] - 1));
     return { from: from < first ? first : from, to: last };
   }
+  // Show by that fits a range: by day up to a month, by week up to about three months, then by month.
+  const autoGrain = (days) => (days <= 31 ? "day" : days < 90 ? "week" : "month");
   // The same number of days, just before.
   function previousRange(from, to) {
     const n = dayCount(from, to);
@@ -91,6 +93,12 @@
   function scaledAny(curPeriods, prevPeriods, grain) {
     if (grain === "day") return false;
     return curPeriods.some((p, i) => { const q = prevPeriods[i]; return !!(q && p.from && q.from && dayCount(p.from, p.to) !== dayCount(q.from, q.to)); });
+  }
+  // The days a whole week or month holds, for its table row ("1 to 31 Oct", "30 Nov to 6 Dec").
+  // Days and part periods need none: their label already names the days.
+  function periodDates(p, grain) {
+    if (grain === "day" || p.part || !p.from || !p.to || p.from === p.to) return "";
+    return p.from.slice(5, 7) === p.to.slice(5, 7) ? +p.from.slice(8, 10) + " to " + dayLabel(p.to) : dayLabel(p.from) + " to " + dayLabel(p.to);
   }
   // A part period's label says which days it holds: "Dec 2026, 1 to 29", "Week of 28 Dec, 28 to 29 Dec".
   // A full period keeps its own label.
@@ -368,7 +376,7 @@
   function tableOf(periods, series, fmt, firstCol) {
     return {
       header: [firstCol || "Day"].concat(series.map((s) => cell(s.name) + (s.unit ? " (" + s.unit + ")" : ""))),
-      rows: periods.map((p, i) => [cell(p.label) + (p.part ? " (part)" : "")].concat(series.map((s) => cell((s.fmt || fmt)(s.values[i]))))),
+      rows: periods.map((p, i) => [cell(p.label) + (p.dates ? ", " + p.dates : "") + (p.part ? " (part)" : "")].concat(series.map((s) => cell((s.fmt || fmt)(s.values[i]))))),
     };
   }
   const tsv = (t) => [t.header].concat(t.rows).map((r) => r.map(cell).join("\t")).join("\n");
@@ -392,8 +400,8 @@
 
   global.HUFTTrendCalc = {
     DAY_MS: DAY_MS, LOW_DAYS_FOR_BAND: LOW_DAYS_FOR_BAND,
-    addDays: addDays, dayCount: dayCount, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
-    movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, scaledAny: scaledAny, partLabel: partLabel, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
+    addDays: addDays, dayCount: dayCount, autoGrain: autoGrain, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
+    movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, scaledAny: scaledAny, partLabel: partLabel, periodDates: periodDates, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
     rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, clampToData: clampToData, moverList: moverList, changeDomain: changeDomain, treeNote: treeNote, lineSummary: lineSummary, change: change, treePath: treePath, averagePeriod: averagePeriod,
     headlines: headlines, sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
     shortNum: shortNum, tableOf: tableOf, tsv: tsv, stackShares: stackShares,

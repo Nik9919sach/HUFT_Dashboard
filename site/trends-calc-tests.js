@@ -52,6 +52,10 @@
     check("Part month of one day", C.partLabel({ label: "Nov 2026", from: "2026-11-30", to: "2026-11-30", part: true }, "month") === "Nov 2026, 30");
     check("Part week label names its days", C.partLabel({ label: "Week of 28 Dec", from: "2026-12-28", to: "2026-12-29", part: true }, "week") === "Week of 28 Dec, 28 to 29 Dec");
     check("Part week across months", C.partLabel({ label: "Week of 28 Sep", from: "2026-09-30", to: "2026-10-04", part: true }, "week") === "Week of 28 Sep, 30 Sep to 4 Oct");
+    check("Whole month row names its days", C.periodDates({ from: "2026-10-01", to: "2026-10-31", part: false }, "month") === "1 to 31 Oct");
+    check("Whole week row across months", C.periodDates({ from: "2026-11-30", to: "2026-12-06", part: false }, "week") === "30 Nov to 6 Dec");
+    check("Part periods and days need no dates", C.periodDates({ from: "2026-12-01", to: "2026-12-29", part: true }, "month") === "" && C.periodDates({ from: "2026-12-01", to: "2026-12-01" }, "day") === "");
+    check("Show by fits the range", C.autoGrain(1) === "day" && C.autoGrain(31) === "day" && C.autoGrain(32) === "week" && C.autoGrain(89) === "week" && C.autoGrain(90) === "month");
     check("A full month keeps its label", C.partLabel({ label: "Nov 2026", from: "2026-11-01", to: "2026-11-30", part: false }, "month") === "Nov 2026");
 
     // ---------- percentile and the usual range ----------
