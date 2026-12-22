@@ -303,7 +303,7 @@
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const pv = r && pr ? prevValues(r, pr, clean(pr.all), PER_DAY[key]) : null;
     const o = { key: key, title: t.label + " " + BY[ctx.grain], colName: t.label, sub: t.unit.charAt(0).toUpperCase() + t.unit.slice(1) + ", each " + word,
-      unit: t.fmt === "money" ? "₹" : t.fmt === "pct" ? "%" : "units", estimate: false, periods: periodsOf(r, pr), values: r ? clean(r.all) : [], prevValues: pv,
+      unit: t.fmt === "money" ? "₹" : t.fmt === "pct" ? "%" : "units", periods: periodsOf(r, pr), values: r ? clean(r.all) : [], prevValues: pv,
       fmt: UI.FMT[t.fmt], axisFmt: V().AXIS[AXIS_OF[t.fmt]], grain: ctx.grain, st: st, compare: !!pv, prevName: prevName(),
       summary: p && n ? UI.FMT[t.fmt](p.top[key]) + " in the " + prevName().toLowerCase() + ", against " + UI.FMT[t.fmt](n.top[key]) + " now." : null,
       note: [scaledNote(r, pr, key), "High and low mark the best and worst " + word + "."].filter(Boolean).join(" ") };
@@ -312,10 +312,10 @@
 
   const BOXES = {
     net: { label: "Net sales", api: "net_sales", fmt: "money", unit: "INR, after platform discount" },
-    orders: { label: "Orders", api: "cities_where_sold", fmt: "whole", unit: "selling cities, the stand-in for orders", estimate: true },
-    aov: { label: "AOV", api: "aov", fmt: "money", unit: "INR per order", say: "per order", estimate: true },
+    orders: { label: "Orders", api: "cities_where_sold", fmt: "whole", unit: "selling cities, the stand-in for orders" },
+    aov: { label: "AOV", api: "aov", fmt: "money", unit: "INR per order", say: "per order" },
     asp: { label: "ASP", api: "asp", fmt: "money", unit: "INR per unit" },
-    atq: { label: "ATQ", api: "atq", fmt: "one", unit: "units per order", estimate: true },
+    atq: { label: "ATQ", api: "atq", fmt: "one", unit: "units per order" },
   };
   const AXIS_OF = { money: "money", whole: "whole", one: "one", pct: "pct" };
   function treeProps() {
@@ -324,7 +324,7 @@
     const boxes = {};
     Object.keys(BOXES).forEach((k) => {
       const d = BOXES[k], a = n ? n.top[d.api] : null, b = p ? p.top[d.api] : null;
-      boxes[k] = { key: k, label: d.label, unit: d.unit, estimate: !!d.estimate, value: n ? UI.FMT[d.fmt](a) : "…",
+      boxes[k] = { key: k, label: d.label, unit: d.unit, value: n ? UI.FMT[d.fmt](a) : "…",
         badge: n && p ? c.change(d, a, b) : null, compareText: compareText(), grainWord: word,
         note: !n ? "" : !ctx.offOn ? "Compare is off" : !p ? "No earlier data to compare" : "",
         spark: ctx.salesGate ? null : sparkOf("now:" + d.api, "prev:" + d.api) };
@@ -351,7 +351,7 @@
     const pv = pr ? prevValues(r, pr, clean(pr.all), PER_DAY[d.api]) : null;
     const o = { key: k, title: k === "net" ? "How did net sales move " + BY[ctx.grain] + "?" : d.label + " each " + word, colName: d.label,
       sub: d.unit.charAt(0).toUpperCase() + d.unit.slice(1) + ", each " + word, unit: d.fmt === "money" ? "₹" : d.fmt === "one" ? d.unit : d.unit.split(",")[0],
-      estimate: !!d.estimate, periods: periods, values: values, prevValues: pv, fmt: fmt, axisFmt: axisFmt, grain: ctx.grain, st: st,
+      periods: periods, values: values, prevValues: pv, fmt: fmt, axisFmt: axisFmt, grain: ctx.grain, st: st,
       compare: !!pv, prevName: prevName(), summary: null, note: null };
     if (!r) return o;
     // Net sales Daily: a thick 7-day average over the thin daily values.
@@ -440,7 +440,7 @@
     let st = stOf(["avail:" + m], "No availability data in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const rows = r ? ctx.picked.slice().sort((a, b) => PLAT_ORDER.indexOf(a) - PLAT_ORDER.indexOf(b)).map((p) => ({ name: p, values: clean(r.by_platform[p]) })) : [];
-    return { periods: periodsOf(r, null), rows: rows, metric: m, metricName: d.name, sub: d.sub + (r && r.estimate && m === "ds_listing_pct" ? ". Estimate: with single variants picked, listing covers only the cities where they sold" : ""),
+    return { periods: periodsOf(r, null), rows: rows, metric: m, metricName: d.name, sub: d.sub,
       metrics: Object.keys(AVAIL_DEF).map((k) => ({ id: k, label: AVAIL_DEF[k].label })), onMetric: (id) => { state.availMetric = id; paint(); },
       low: d.low, darker: d.darker, st: st, grain: ctx.grain, grainCol: COL[ctx.grain] };
   }

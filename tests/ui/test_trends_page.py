@@ -130,8 +130,8 @@ def test_tree_boxes_equal_home(page, site):
     assert text(page, "tr-tree-box-aov-value") == fmt.money(d["aov"])
     assert text(page, "tr-tree-box-asp-value") == fmt.money(d["asp"])
     assert text(page, "tr-tree-box-atq-value") == fmt.one(d["atq"])
-    for k in ("orders", "aov", "atq"):
-        assert "Estimate" in text(page, f"tr-tree-box-{k}"), k
+    for k in ("net", "orders", "aov", "asp", "atq"):   # no Estimate tag since 22 Dec 2026
+        assert "Estimate" not in text(page, f"tr-tree-box-{k}"), k
     assert page.locator('[data-el^="tr-tree-link-"]').count() == 4
     assert page.locator('[data-el^="tr-tree-link-"].hot, [data-el^="tr-tree-link-"] .hot').count() >= 1
     shot(page, "tr-tree")
@@ -153,7 +153,7 @@ def test_net_chart_open_by_default_and_equals_api(page, site):
 def test_box_click_opens_its_chart_and_closes(page):
     page.click('[data-el="tr-tree-box-orders"]')
     wait(page, "() => !!document.querySelector('[data-el=\"tr-open-orders\"] svg.recharts-surface')")
-    assert "Estimate" in text(page, "tr-open-orders-title")
+    assert "Estimate" not in text(page, "tr-open-orders-title")
     assert "average day" in text(page, "tr-tree-open-summary")
     page.click('[data-el="tr-tree-box-orders"]')
     page.wait_for_timeout(200)

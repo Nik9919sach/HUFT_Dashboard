@@ -425,15 +425,15 @@
       about: "Sum of offtake quantity. Volume, whatever the price." },
     { key: "discount_pct", label: "Discount", fmt: "pct", icon: "percent", hint: "1 minus net sales over GMV", split: "own",
       about: "1 minus net sales over GMV at MRP, worked out from totals, never by averaging platforms." },
-    { key: "aov", label: "AOV", fmt: "money", icon: "receipt", hint: "Net sales per selling city", estimate: true, split: "own",
-      about: "Net sales over cities where HUFT sold. An estimate: the data has no order counts." },
-    { key: "atq", label: "ATQ", fmt: "one", unit: "units per city", icon: "layers", hint: "Units sold per selling city", estimate: true, split: "own",
-      about: "Units sold over cities where HUFT sold. An estimate: the data has no order counts." },
+    { key: "aov", label: "AOV", fmt: "money", icon: "receipt", hint: "Net sales per selling city", split: "own",
+      about: "Net sales over cities where HUFT sold." },
+    { key: "atq", label: "ATQ", fmt: "one", unit: "units per city", icon: "layers", hint: "Units sold per selling city", split: "own",
+      about: "Units sold over cities where HUFT sold." },
     { key: "platform_mix", label: "Platform mix", fmt: "pct", icon: "pie", hint: "Where HUFT units sell, % of units sold", split: "own", mixCard: true,
       caption: "Split by platform, % of units sold",
       about: "Each platform's share of HUFT units sold in the picked filters. With one platform picked, its share of HUFT units across all platforms." },
-    { key: "contribution_pct", label: "HUFT share of category sales", fmt: "pct", icon: "chart", hint: "HUFT net sales over pet category sales", estimate: true, split: "own", flagAbove: 25,
-      about: "HUFT net sales over Gobble Cube's estimated pet category sales on the same platform, city and date, for the categories where HUFT sold. Values flagged Check look high against the other platforms; Gobble Cube's category size may be under-counted there." },
+    { key: "contribution_pct", label: "HUFT share of category sales", fmt: "pct", icon: "chart", hint: "HUFT net sales over pet category sales", split: "own", flagAbove: 25,
+      about: "HUFT net sales over Gobble Cube's pet category sales (its category size) on the same platform, city and date, for every city and category where the picked HUFT products are listed, as in the Excel. Values flagged Check look high against the other platforms; Gobble Cube's category size may be under-counted there." },
   ];
   const AVAIL_CARDS = [
     { key: "out_of_stock_pct", label: "Out-of-stock rate", fmt: "pct", icon: "empty", hint: "100% minus weighted OSA, on 1 Oct", split: "own", isNew: true, lowerBetter: true,
@@ -455,16 +455,14 @@
     { key: "units_lost", label: "Units lost", fmt: "whole", unit: "units lost", icon: "alert", hint: "Ordered, not received, closed POs", sum: true, supply: true, split: "share",
       about: "Units ordered minus units received, on closed POs." },
     { key: "avg_days_dispatch_to_grn", label: "Days, dispatch to GRN", fmt: "one", unit: "days", icon: "clock", hint: "HUFT invoice date to GRN date", supply: true, split: "own",
-      about: "GRN date minus HUFT invoice date, averaged over lines with more than 0 days (as in the Excel)." },
+      about: "GRN date minus HUFT invoice date, averaged over every line that has both dates, 0 days too (as in the Excel)." },
   ];
   const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS);
-  // Trends (site/trends.js) reuses Home's labels, estimate flags, formats and colours.
+  // Trends (site/trends.js) reuses Home's labels, formats and colours.
   window.HUFT_UI = { FMT, PLATFORM_COLOR, SALES_CARDS, AVAIL_CARDS, SUPPLY_CARDS, niceDate };
-  // With single variants picked, listing covers only the rows where they sold: tag it as an estimate.
-  function cardDef(def, values) {
-    if (def.key !== "ds_listing_pct" || !values || !values.ds_listing_estimate) return def;
-    return Object.assign({}, def, { estimate: true,
-      about: def.about + " With single variants picked, it covers only the cities where those variants sold, so it is an estimate." });
+  // Kept as a hook for per-value card changes. The client confirmed every number, so no card carries an extra tag.
+  function cardDef(def) {
+    return def;
   }
   const UNIT_OF = { units_sold: "units sold", units_ordered: "units ordered", units_received: "units received", units_lost: "units lost",
     units_dispatched: "units dispatched", pos_raised: "POs", cities_where_sold: "cities", atq: "units per city", avg_days_dispatch_to_grn: "days" };
@@ -503,7 +501,7 @@
     const flagged = def.flagAbove != null && compare && compare.some((c) => c.m[def.key] > def.flagAbove);
     return '<article class="card clickable" role="button" tabindex="0" data-card="' + def.key + '" aria-label="' + def.label + ', ' + fmt(value) + (unit ? " " + unit : "") + '. Show details">' +
       '<div class="card-top">' + icon(def.icon) + '<p class="card-label">' + def.label +
-      (def.estimate ? ' <span class="tag">Estimate</span>' : "") + (def.isNew ? ' <span class="tag tag-new">New</span>' : "") +
+      (def.isNew ? ' <span class="tag tag-new">New</span>' : "") +
       '</p><span class="card-more" aria-hidden="true">Details →</span></div>' +
       '<p class="card-value"><span class="num" data-key="' + def.key + '" data-fmt="' + def.fmt + '">' + fmt(value) + "</span>" +
       (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
@@ -947,7 +945,7 @@
     const unit = def.mixCard ? "" : (def.unit || "");
     const head = (value) => '<div class="detail-top">' +
         '<div class="detail-head">' + icon(def.icon) + '<div><p class="detail-kicker">' + esc(v.summaryParts.concat(isSupply ? [] : v.productPieces).join(" · ")) + "</p>" +
-        '<h3 id="detail-title">' + def.label + (def.estimate ? ' <span class="tag">Estimate</span>' : "") + "</h3></div></div>" +
+        '<h3 id="detail-title">' + def.label + "</h3></div></div>" +
         '<p class="detail-value">' + FMT[def.fmt](value) + (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
         '<p class="detail-about">' + def.about + "</p>" +
       "</div>";

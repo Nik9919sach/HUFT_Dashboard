@@ -18,7 +18,7 @@ from . import loader
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = ROOT / "site" / "summaries"
-FILES = {"fact_sales": "sales.json", "fact_listing": "listing.json", "fact_size": "sizes.json", "fact_supply": "supply.json"}
+FILES = {"fact_sales": "sales.json", "fact_listed": "listed.json", "fact_listing": "listing.json", "fact_size": "sizes.json", "fact_supply": "supply.json"}
 
 
 def _records(path):
@@ -41,11 +41,14 @@ def build(src, db_path):
     try:
         dbmod.init_data_schema(conn)
         for table, name in FILES.items():
+            if table == "fact_listed" and not (src / name).exists():
+                continue  # summaries built before 22 Dec 2026 have no listed.json; a rebuild adds it
             day_col, cols = loader.TABLES[table]
             by_day = defaultdict(list)
             for rec in _records(src / name):
                 if "product" in rec:
                     rec["product"] = str(rec["product"])
+                rec.setdefault("category_size_sp", 0.0)   # listing.json from before 22 Dec 2026 has no size
                 by_day[str(rec[day_col])].append(tuple(rec[c] for c in cols))
             old = {r[0] for r in conn.execute(f"SELECT DISTINCT {day_col} FROM {table}")}
             for day in sorted(old | set(by_day)):

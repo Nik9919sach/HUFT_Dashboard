@@ -5,6 +5,7 @@ Run from the project root:  python -m pipeline.build
 Files written to site/summaries/ (plan: docs/product-filter-plan.md):
   sales.json     one row per date x platform x city x variant, rows that sold
   products.json  the variant list: platform, brand, category, variant name, pack size
+  listed.json    the cities where a variant is listed but sold nothing, with its listing
   listing.json   dark store listing sums and counts per date x platform x city x brand x category
   sizes.json     category size (SP) per date x platform x city x category, where HUFT sold
   supply.json    one row per PO date x platform x warehouse city
@@ -40,7 +41,11 @@ def build(data_dir, out_dir):
     sales = summaries.build_product_sales_summary(huft, product_list)
     _report(summaries.write_summary_json(sales, out_dir / "sales.json", coded=summaries.SALES_CODED), len(sales), "rows")
 
-    listing = summaries.build_listing_summary(huft, master)
+    listed = summaries.build_listed_summary(huft, product_list)
+    _report(summaries.write_summary_json(listed, out_dir / "listed.json", coded=summaries.SALES_CODED),
+            len(listed), "rows (listed cities where nothing sold)")
+
+    listing = summaries.build_listing_summary(huft, master, categories)
     _report(summaries.write_summary_json(listing, out_dir / "listing.json", coded=summaries.LISTING_CODED),
             len(listing), "rows")
 

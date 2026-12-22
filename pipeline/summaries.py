@@ -87,8 +87,8 @@ def build_sales_summary(huft, categories):
 PRODUCT_GRAIN = ["date", "platform", "city", "product"]
 PRODUCT_SALES_COLUMNS = PRODUCT_GRAIN + [
     "gmv", "net_sales", "units", "units_without_discount", "osa_x_units", "osa_units",
-    # Listing of the selling rows only: used when single variants are picked (an estimate,
-    # because the Excel rule also counts rows where nothing sold).
+    # Listing of the selling rows. With build_listed_summary it gives a picked variant's listing in
+    # every listed city, as the Excel does for one SKU.
     "listing_sum", "listing_count",
 ]
 LISTING_GRAIN = ["date", "platform", "city", "brand", "category"]
@@ -111,7 +111,8 @@ def build_product_sales_summary(huft, products):
     """One row per date x platform x city x variant, rows that sold only.
 
     Rows with no units carry no GMV or net sales, so dropping them loses nothing the
-    sales cards use. products: products.build_products output (gives the variant number).
+    sales cards use. The cities where a variant is listed but sold nothing are in
+    build_listed_summary. products: products.build_products output (gives the variant number).
     """
     rows = huft[huft["units"] > 0]
     rows = _availability_columns(rows)
@@ -121,26 +122,61 @@ def build_product_sales_summary(huft, products):
     return out[PRODUCT_SALES_COLUMNS].sort_values(PRODUCT_GRAIN).reset_index(drop=True)
 
 
-def build_listing_summary(huft, master):
+LISTED_COLUMNS = ["date", "platform", "city", "product", "listing_sum", "listing_count"]
+
+
+def build_listed_summary(huft, products):
+    """The cities where a variant is listed but sold nothing that day: one row per date x platform
+    x city x variant, with its listing sum and count (0 when Gobble Cube left listing blank).
+
+    The Excel (HUFT_SKUJurney_Dashboard) averages one SKU's listing over every city where it is
+    listed and adds the category size of every such city, sold or not. With the sold rows in
+    build_product_sales_summary this gives the same for any picked variants."""
+    rows = _availability_columns(huft[huft["units"] <= 0])
+    rows = rows.merge(products[["platform", "product_id", "product"]], on=["platform", "product_id"], how="inner")
+    out = rows.groupby(["date", "platform", "city", "product"], as_index=False)[["listing_sum", "listing_count"]].sum()
+    return out[LISTED_COLUMNS].sort_values(LISTED_COLUMNS[:4]).reset_index(drop=True)
+
+
+def build_listing_summary(huft, master, categories=None):
     """Dark store listing sums and counts per date x platform x city x brand x category,
-    over every row with a value, including rows where nothing sold (as in the Excel)."""
-    rows = _availability_columns(huft[huft["ds_listing_pct"].notna()])
+    over every HUFT row, including rows where nothing sold (as in the Excel). A row with a blank
+    listing adds 0 to both, so the average is the same, but its brand, category and city still
+    count as listed (the category size of a listed city is added, as the Excel does).
+    categories: QC_Category_Size as read; each row then also carries its category's size (SP) in
+    that city, so the API can add the size of every city where a picked brand is listed."""
+    rows = _availability_columns(huft)
     rows = rows.merge(master[["platform", "product_id", "brand"]], on=["platform", "product_id"], how="left")
     rows["brand"] = rows["brand"].fillna("Other")
     out = rows.groupby(LISTING_GRAIN, as_index=False)[["listing_sum", "listing_count"]].sum()
+    if categories is None:
+        out["category_size_sp"] = 0.0
+    else:
+        sizes = _category_sizes(categories)
+        out = out.merge(sizes, on=SIZE_GRAIN, how="left").fillna({"category_size_sp": 0.0})
     return out.sort_values(LISTING_GRAIN).reset_index(drop=True)
 
 
+def _category_sizes(categories):
+    """Category size (SP) per date x platform x city x category, from QC_Category_Size as read."""
+    sizes = categories.rename(columns={"Date": "date", "Platform": "platform", "City": "city", "Category": "category",
+                                       "Est. Category Size (SP)": "category_size_sp"})[SIZE_GRAIN + ["category_size_sp"]].copy()
+    sizes["date"] = sizes["date"].astype(str).str.slice(0, 10)
+    sizes["category_size_sp"] = pd.to_numeric(sizes["category_size_sp"], errors="coerce").fillna(0.0)
+    return sizes.groupby(SIZE_GRAIN, as_index=False)["category_size_sp"].sum()
+
+
 def build_category_size_summary(huft, categories):
-    """Category size (SP) per date x platform x city x category, only where HUFT sold at
-    least 1 unit of that category. The page adds a size only where the picked products sold."""
-    sold = huft.loc[huft["units"] > 0, SIZE_GRAIN].drop_duplicates()
+    """Category size (SP) per date x platform x city x category, wherever HUFT has a product
+    listed in that category (sold or not), as the Excel adds it. The page adds a size only where
+    the picked products are listed."""
+    listed = huft[SIZE_GRAIN].drop_duplicates()
     sizes = categories.rename(columns={"Date": "date", "Platform": "platform", "City": "city", "Category": "category",
                                        "Est. Category Size (SP)": "category_size_sp"})[SIZE_GRAIN + ["category_size_sp"]].copy()
     sizes["date"] = sizes["date"].astype(str).str.slice(0, 10)
     sizes["category_size_sp"] = pd.to_numeric(sizes["category_size_sp"], errors="coerce").fillna(0.0)
     sizes = sizes.groupby(SIZE_GRAIN, as_index=False)["category_size_sp"].sum()
-    out = sold.merge(sizes, on=SIZE_GRAIN, how="left").fillna({"category_size_sp": 0.0})
+    out = listed.merge(sizes, on=SIZE_GRAIN, how="left").fillna({"category_size_sp": 0.0})
     return out.sort_values(SIZE_GRAIN).reset_index(drop=True)
 
 
@@ -154,7 +190,8 @@ def build_supply_summary(lines):
     rows["closed_received"] = rows["received"].where(rows["closed"], 0.0)
     days = pd.to_numeric(rows["days_to_grn"], errors="coerce")
     rows["days_sum"] = days.fillna(0.0)
-    rows["days_lines"] = (days > 0).astype(int)
+    # Excel AVERAGEIFS: every line with both dates counts, 0 days too.
+    rows["days_lines"] = days.notna().astype(int)
     rows["dispatched"] = pd.to_numeric(rows["dispatched"], errors="coerce").fillna(0.0)
     rows["lost"] = pd.to_numeric(rows["lost"], errors="coerce").fillna(0.0)
     out = rows.groupby(SUPPLY_GRAIN, as_index=False).agg(

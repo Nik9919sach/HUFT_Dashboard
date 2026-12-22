@@ -46,9 +46,9 @@ class TestSupplyMetrics(unittest.TestCase):
     def test_units_lost_on_closed_pos_only(self):
         self.assertEqual(self.m["units_lost"], 10 + 0 + 20 + 10)
 
-    def test_average_days_counts_only_lines_with_more_than_zero_days(self):
-        # Excel: sum of days / count of lines with days > 0 -> (4 + 0) / 1
-        self.assertAlmostEqual(self.m["avg_days_dispatch_to_grn"], 4.0)
+    def test_average_days_counts_every_line_with_both_dates_zero_days_too(self):
+        # Excel AVERAGEIFS: every line that has both dates, 0 days too -> (4 + 0) / 2
+        self.assertAlmostEqual(self.m["avg_days_dispatch_to_grn"], 2.0)
 
     def test_empty_gives_none_not_an_error(self):
         empty = supply.supply_metrics(lines())
@@ -105,7 +105,7 @@ class TestSupplyMatchesExcelFlowSheets(unittest.TestCase):
                     "grn_fill_rate_pct": 100 * closed["Units received (GRN)"].fillna(0).sum()
                     / closed["Units ordered by platform"].sum(),
                     "units_lost": flow["Units not received on closed PO"].fillna(0).sum(),
-                    "avg_days_dispatch_to_grn": days.fillna(0).sum() / (days > 0).sum(),
+                    "avg_days_dispatch_to_grn": days.dropna().mean(),
                 }
                 got = supply.supply_metrics(mine)
                 for metric, want in excel.items():

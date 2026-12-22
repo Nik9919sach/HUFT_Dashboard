@@ -97,6 +97,19 @@ class TestProductSummaries(unittest.TestCase):
         self.assertEqual(len(self.sales), 3)
         self.assertFalse(self.sales.duplicated(["date", "platform", "city", "product"]).any())
 
+    def test_listed_keeps_cities_where_a_variant_is_listed_but_sold_nothing(self):
+        # Excel: a SKU's listing and category size count every city where it is listed, sold or not.
+        huft = pd.concat([self.huft, offtake(("Zepto", "Mumbai", "Dog Treats", "A", 0.0, 0.0, 0, None, 70.0, 20.0),
+                                             ("Zepto", "Kochi", "Dog Treats", "A", 0.0, 0.0, 0, None, None, None))])
+        products = p.build_products(huft, self.master)
+        listed = s.build_listed_summary(huft, products)
+        self.assertEqual(list(listed.columns), s.LISTED_COLUMNS)
+        # B never sold anywhere, so it is no variant; A is listed in Mumbai and Kochi without a sale.
+        self.assertEqual(sorted(listed["city"]), ["Kochi", "Mumbai"])
+        by_city = listed.set_index("city")
+        self.assertEqual((by_city.loc["Mumbai", "listing_sum"], by_city.loc["Mumbai", "listing_count"]), (20.0, 1))
+        self.assertEqual((by_city.loc["Kochi", "listing_sum"], by_city.loc["Kochi", "listing_count"]), (0.0, 0))
+
     def test_sales_columns_are_additive(self):
         self.assertAlmostEqual(self.sales["gmv"].sum(), 190.0)
         self.assertAlmostEqual(self.sales["net_sales"].sum(), 170.0)
@@ -118,15 +131,18 @@ class TestProductSummaries(unittest.TestCase):
         # Cat Litter never sold, but the Excel averages listing over it too.
         self.assertIn("Cat Litter", set(self.listing["category"]))
 
-    def test_category_size_keeps_only_combinations_where_huft_sold(self):
+    def test_category_size_keeps_every_combination_where_huft_is_listed(self):
         sizes = pd.DataFrame({
             "Platform": ["Zepto", "Zepto", "Zepto"], "City": ["Delhi", "Delhi", "Pune"],
             "Category": ["Dog Treats", "Cat Litter", "Dog Treats"], "Date": "2026-10-01",
             "Est. Category Size (SP)": [1000.0, 5000.0, 90.0], "Est. Category Size": 0.0,
         })
         out = s.build_category_size_summary(self.huft, sizes)
-        self.assertEqual(sorted(zip(out["city"], out["category"])), [("Delhi", "Dog Treats"), ("Pune", "Dog Treats")])
-        self.assertAlmostEqual(out["category_size_sp"].sum(), 1090.0)
+        # Cat Litter is listed (product B) but sold nothing: the Excel still adds its size.
+        # Pune Cat Litter has no size row, so it counts as 0.
+        self.assertEqual(sorted(zip(out["city"], out["category"])),
+                         [("Delhi", "Cat Litter"), ("Delhi", "Dog Treats"), ("Pune", "Cat Litter"), ("Pune", "Dog Treats")])
+        self.assertAlmostEqual(out["category_size_sp"].sum(), 6090.0)
 
 
 @unittest.skipUnless(rd.HAS_DATA, rd.NO_DATA_REASON)
@@ -174,7 +190,15 @@ class TestProductsOnRealData(unittest.TestCase):
         self.assertAlmostEqual(self.sales["osa_units"].sum(), self.old["osa_units"].sum(), places=6)
         self.assertAlmostEqual(self.listing["listing_sum"].sum(), self.old["listing_sum"].sum(), places=4)
         self.assertEqual(self.listing["listing_count"].sum(), self.old["listing_count"].sum())
-        self.assertAlmostEqual(self.sizes["category_size_sp"].sum(), self.old["category_size_sp"].sum(), places=2)
+        # Category size now covers every listed city and category (the Excel rule), so it is at least
+        # the old sold-only total and equals the raw sizes of every listed combination.
+        self.assertGreaterEqual(self.sizes["category_size_sp"].sum(), self.old["category_size_sp"].sum() - 0.01)
+        cats = pd.read_csv(rd.DATA_DIR / "QC_Category_Size.csv", dtype={"Date": str})
+        cats = cats.rename(columns={"Date": "date", "Platform": "platform", "City": "city", "Category": "category"})
+        cats["date"] = cats["date"].str.slice(0, 10)
+        listed = self.huft[["date", "platform", "city", "category"]].drop_duplicates()
+        want = listed.merge(cats, on=["date", "platform", "city", "category"])["Est. Category Size (SP)"].astype(float).sum()
+        self.assertAlmostEqual(self.sizes["category_size_sp"].sum(), want, places=2)
 
     def test_brand_totals_equal_the_raw_rows(self):
         joined = self.huft.merge(self.master[["platform", "product_id", "brand"]], on=["platform", "product_id"])
@@ -185,7 +209,7 @@ class TestProductsOnRealData(unittest.TestCase):
             with self.subTest(brand=brand):
                 self.assertAlmostEqual(got["net_sales"].sum(), want["net_sales"], places=2)
                 self.assertAlmostEqual(got["units"].sum(), want["units_sold"], places=6)
-                self.assertEqual(got.loc[got["units"] > 0, "city"].nunique(), want["cities_where_sold"])
+                self.assertEqual(got["city"].nunique(), want["cities_where_sold"])
 
     def test_category_totals_equal_the_raw_rows(self):
         by_product = self.sales.merge(self.products[["product", "category"]], on="product")

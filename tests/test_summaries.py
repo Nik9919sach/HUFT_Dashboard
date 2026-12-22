@@ -117,7 +117,7 @@ class TestSupplySummary(unittest.TestCase):
         self.assertEqual(row["closed_received"], 14)
         self.assertEqual(row["units_lost"], 1)
         self.assertEqual(row["days_sum"], 3)
-        self.assertEqual(row["days_lines"], 1)
+        self.assertEqual(row["days_lines"], 2)  # 3 days and 0 days both count, as in the Excel
 
 
 class TestJsonFile(unittest.TestCase):

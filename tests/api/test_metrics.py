@@ -58,42 +58,52 @@ def test_listing_counts_rows_where_nothing_sold(conn):
     assert M.top_line(conn, F(["Blinkit"]))["ds_listing_pct"] == pytest.approx(55)
 
 
-def test_single_variant_listing_is_an_estimate_from_selling_rows(conn):
+def test_single_variant_listing_covers_every_listed_city_as_in_the_excel(conn):
+    # Product 0: Delhi 90 (sold), Pune 0 (listed, nothing sold) -> (90 + 0) / 2
     m = M.top_line(conn, F(products=["0"]))
-    assert m["ds_listing_estimate"] is True
-    assert m["ds_listing_pct"] == pytest.approx(90)
+    assert "ds_listing_estimate" not in m
+    assert m["ds_listing_pct"] == pytest.approx(45)
 
 
-def test_whole_group_on_its_platform_uses_the_exact_rule(conn):
-    m = M.top_line(conn, F(["Blinkit"], products=["0", "1"]))
-    assert m["ds_listing_estimate"] is False
-    assert m["ds_listing_pct"] == pytest.approx(55)
+def test_whole_group_on_its_platform_uses_the_group_rows(conn):
+    assert M.top_line(conn, F(["Blinkit"], products=["0", "1"]))["ds_listing_pct"] == pytest.approx(55)
 
 
-def test_group_part_picked_across_platforms_is_an_estimate(conn):
-    m = M.top_line(conn, F(products=["0", "1"]))
-    assert m["ds_listing_estimate"] is True
-    assert m["ds_listing_pct"] == pytest.approx(70)
+def test_group_part_picked_across_platforms_uses_the_picked_rows(conn):
+    # Products 0 and 1: 90 + 50 sold, 80 + 0 listed only -> 220 / 4
+    assert M.top_line(conn, F(products=["0", "1"]))["ds_listing_pct"] == pytest.approx(55)
 
 
 def test_whole_brand_listing_is_scoped_to_the_brand(conn):
-    m = M.top_line(conn, F(products=["3"], brands=["B2"]))
-    assert m["ds_listing_estimate"] is False
-    assert m["ds_listing_pct"] == pytest.approx(40)
+    assert M.top_line(conn, F(products=["3"], brands=["B2"]))["ds_listing_pct"] == pytest.approx(40)
 
 
 def test_brand_without_products_means_that_brands_variants(conn):
     assert M.top_line(conn, F(brands=["B2"]))["units_sold"] == 2
 
 
-def test_contribution_uses_category_size_only_where_the_picked_products_sold(conn):
-    assert M.top_line(conn, F())["contribution_pct"] == pytest.approx(1690 / 19000 * 100)
-    assert M.top_line(conn, F(products=["0"]))["contribution_pct"] == pytest.approx(8)
+def test_contribution_uses_category_size_wherever_the_picked_products_are_listed(conn):
+    # Excel: category size of every listed city, sold or not (Zepto Pune Dog Food is listed only).
+    assert M.top_line(conn, F())["contribution_pct"] == pytest.approx(1690 / 21000 * 100)
+    # Product 0: sold in Blinkit Delhi (10000), listed only in Blinkit Pune (5000).
+    assert M.top_line(conn, F(products=["0"]))["contribution_pct"] == pytest.approx(800 / 15000 * 100)
 
 
-def test_share_of_units_is_over_all_cities_and_products(conn):
+def test_share_of_units_is_over_all_products_in_the_same_cities(conn):
     assert M.top_line(conn, F(products=["0"]))["share_of_units_pct"] == pytest.approx(50)
-    assert M.top_line(conn, F(cities=["Pune"]))["share_of_units_pct"] == pytest.approx(35)
+    # Excel: same city in the bottom. Delhi: 10 of 13 HUFT units.
+    assert M.top_line(conn, F(cities=["Delhi"], products=["0"]))["share_of_units_pct"] == pytest.approx(1000 / 13)
+    assert M.top_line(conn, F(cities=["Pune"]))["share_of_units_pct"] == pytest.approx(100)
+
+
+def test_share_of_units_per_city_key_uses_that_city(conn):
+    by = M.top_lines_by(conn, F(products=["0"]), "city", ["Delhi", "Pune"])
+    assert by["Delhi"]["share_of_units_pct"] == pytest.approx(1000 / 13)
+    assert by["Pune"]["share_of_units_pct"] == pytest.approx(0)
+
+
+def test_platform_table_leaves_out_platforms_with_listing_only(conn):
+    assert [r["platform"] for r in M.platform_table(conn, F(cities=["Pune"], dates=("2026-10-01", "2026-10-01")))] == ["Blinkit"]
 
 
 def test_empty_ratios_are_none(conn):

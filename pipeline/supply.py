@@ -10,8 +10,8 @@ Rules follow HUFT_SKUJurney_Dashboard_Final.xlsx (the SKU flow sheets):
 - A PO is closed when it is Received, Cancelled by platform or Expired.
 - GRN fill rate = units received over units ordered, closed POs only.
 - Units lost = units ordered minus units received, closed POs only.
-- Days dispatch to GRN = GRN date minus invoice date. The average is the sum of days
-  over the number of lines with more than 0 days, as in the Excel.
+- Days dispatch to GRN = GRN date minus invoice date. The average is over every line that
+  has both dates, 0 days too, as the Excel's AVERAGEIFS does.
 
 Blinkit supply needs the fill rate scorecards and a different join. It comes later.
 """
@@ -201,7 +201,7 @@ def supply_metrics(lines):
     """Supply numbers for a set of PO lines. Ratios from totals."""
     closed = lines[lines["closed"]]
     days = lines["days_to_grn"]
-    positive = int((days > 0).sum())
+    positive = int(days.notna().sum())
     closed_ordered = float(closed["ordered"].sum())
     return {
         "pos_raised": int(lines["po_number"].nunique()),

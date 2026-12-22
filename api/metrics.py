@@ -13,17 +13,17 @@ Listing rule (from metrics.js parts()):
   sold count too, as in the Excel);
 - whole brand x category groups picked: the same rows, narrowed to the picked brands and
   categories;
-- part of a group picked (single variants): the listing of the rows that sold only, flagged
-  with ds_listing_estimate.
+- part of a group picked (single variants): the listing of those variants' own rows in every
+  city where they are listed, sold or not (the Excel rule for one SKU).
 """
 import bisect
 import collections
 import datetime
 import functools
-import json
 import threading
 
 import numpy as np
+import pandas as pd
 
 PLATFORM_ORDER = ("Blinkit", "Zepto", "Instamart")
 REGION_ORDER = ("North", "South", "East", "West", "Other")
@@ -75,7 +75,6 @@ def metrics_from_totals(t):
         "ds_listing_pct": ratio(t["listing_sum"], t["listing_count"]),
         "units_without_discount_pct": ratio(t["units_without_discount"], t["units"], 100),
         "out_of_stock_pct": 100 - t["osa_x_units"] / t["osa_units"] if t["osa_units"] else None,
-        "ds_listing_estimate": bool(t.get("listing_estimate")),
     }
 
 
@@ -185,7 +184,9 @@ def ordered_platforms(conn, f):
 
 @per_version
 def is_estimate(conn, f, platforms):
-    """True when a picked variant's brand x category group has an unpicked variant on the platforms."""
+    """True when a picked variant's brand x category group has an unpicked variant on the platforms.
+    Then listing comes from the picked variants' own rows (fact_sales, every listed city), not from
+    the brand x category rows. The name is old: the client confirmed this listing, it is no estimate."""
     if not f.products:
         return False
     picked = list(f.products)
@@ -316,6 +317,69 @@ def _first_order(raw, name):
     return rank[inv.reshape(-1)], [name(uniq[o]) for o in order]
 
 
+class _ListingRows:
+    """fact_listing in memory, with each row's category size, in (date, platform, city) order.
+
+    A pick of whole brand x category groups needs the listing of those groups and the category
+    size of every city where they are listed (the Excel rule). Both come from these arrays in one
+    pass with numpy, so a brand click does not wait on SQL over every day of the year."""
+
+    def __init__(self, rows):
+        n = len(rows)
+        cols = list(zip(*rows)) if n else [()] * 8
+
+        def codes(col):   # sorted distinct values and each row's number, like _codes but faster on text
+            if not n:
+                return [], np.empty(0, np.int64)
+            num, vals = pd.factorize(pd.Series(col, dtype=object), sort=True)
+            return [str(v) for v in vals], num.astype(np.int64)
+        (self.dv, d), (self.pv, p), (self.cv, c), (self.bv, self.b), (self.kv, self.k) = (codes(cols[i]) for i in range(5))
+        self.np_, self.nc, self.nk = max(len(self.pv), 1), max(len(self.cv), 1), max(len(self.kv), 1)
+        self.d = d                                          # rows are in date order, so these codes are sorted
+        self.dpc = (d * self.np_ + p) * self.nc + c        # codes are in sorted order, so this sorts as the text
+        self.vals = np.column_stack([np.asarray(cols[i], dtype=float) for i in (5, 6, 7)]) if n else np.empty((0, 3))
+
+    def _decode(self, code):
+        code = int(code)
+        c, rest = code % self.nc, code // self.nc
+        return self.dv[rest // self.np_], self.pv[rest % self.np_], self.cv[c]
+
+    def picked(self, date_from, date_to, brands, categories):
+        """Listing rows (date, platform, city, sum, count) and size rows (date, platform, city, size)."""
+        lo, hi = np.searchsorted(self.d, [bisect.bisect_left(self.dv, date_from), bisect.bisect_right(self.dv, date_to)])
+        keep = np.ones(hi - lo, dtype=bool)
+        for vals, names, codes in ((brands, self.bv, self.b), (categories, self.kv, self.k)):
+            if vals is not None:
+                want = [i for i, v in enumerate(names) if v in set(vals)]
+                keep &= np.isin(codes[lo:hi], want)
+        dpc, cat, vals = self.dpc[lo:hi][keep], self.k[lo:hi][keep], self.vals[lo:hi][keep]
+        if not len(dpc):
+            return [], []
+        groups, inv = np.unique(dpc, return_inverse=True)
+        ls = np.bincount(inv, weights=vals[:, 0], minlength=len(groups))
+        lc = np.bincount(inv, weights=vals[:, 1], minlength=len(groups))
+        # One size per (date, platform, city, category), however many picked brands list it.
+        pairs, first = np.unique(dpc * self.nk + cat, return_index=True)
+        size = np.bincount(np.searchsorted(groups, pairs // self.nk), weights=vals[first, 2], minlength=len(groups))
+        keys = [self._decode(g) for g in groups]
+        return ([k + (a, b) for k, a, b in zip(keys, ls.tolist(), lc.tolist())],
+                [k + (z,) for k, z in zip(keys, size.tolist())])
+
+
+def _picked_groups(conn, f):
+    """_ListingRows.picked for f, worked out once per click (listing and size both need it)."""
+    key = ("picked", _data_version(conn), f.date_from, f.date_to, f.brands, f.categories)
+    return _single_flight(_ANSWERS, ANSWER_CACHE_SIZE, key,
+                          lambda: _listing_rows(conn).picked(f.date_from, f.date_to, f.brands, f.categories))
+
+
+def _listing_rows(conn):
+    key = ("listing_rows", _data_version(conn))
+    return _single_flight(_FULL, 6, key, lambda: _ListingRows(conn.execute(
+        "SELECT date, platform, city, brand, category, listing_sum, listing_count, COALESCE(category_size_sp, 0) "
+        "FROM fact_listing ORDER BY date, platform, city, brand, category").fetchall()))
+
+
 class GroupBy:
     """A grouping that depends on one part of the row key only, so it is worked out once per
     distinct city, date, or date and platform, not once per row. Called like any key function."""
@@ -405,6 +469,7 @@ def warm(conn):
     """Read the day rollups into memory now (after a data load), so the first click does not wait."""
     for table in ROLLUPS_HELD:
         _full(conn, table)
+    _listing_rows(conn)
 
 
 def _build_cube(conn, f):
@@ -414,42 +479,46 @@ def _build_cube(conn, f):
         sales = _full(conn, "rollup_sales_day").between(*dates)
         sizes = _full(conn, "rollup_size_day").between(*dates)
     else:
-        sales, sold = {}, collections.defaultdict(set)
+        sales, sizes = [], []
         if f.products:
-            marks = ",".join("?" * len(f.products))
-            for r in conn.execute(
-                    f"SELECT s.date, s.platform, s.city, p.category, {sums}, MAX(s.units) FROM fact_sales s "
-                    "JOIN dim_product p ON p.platform = s.platform AND p.variant = s.product "
-                    f"WHERE s.date BETWEEN ? AND ? AND s.product IN ({marks}) GROUP BY 1, 2, 3, 4",
-                    dates + list(f.products)):
-                k, v = r[:3], r[4:4 + SUMS]
-                acc = sales.get(k)
-                sales[k] = list(v) if acc is None else [x + y for x, y in zip(acc, v)]
-                if r[-1] > 0:
-                    sold[k].add(r[3])
-        # Category size only where the picked products sold (same date, platform, city, category).
-        sizes = {}
-        if sold:
-            # Only the size rows of the (date, platform, city, category) where the picks sold, in the
-            # table's key order, added up here in that order (the same additions as before).
-            # The sold list goes in as one JSON text, since the API's connection may not write.
-            picked = json.dumps([list(k) + [cat] for k, cats in sold.items() for cat in cats])
-            for d, p, c, size in conn.execute(
-                    "WITH sold AS (SELECT json_extract(value, '$[0]') AS date, json_extract(value, '$[1]') AS platform, "
-                    "json_extract(value, '$[2]') AS city, json_extract(value, '$[3]') AS category FROM json_each(?)) "
-                    "SELECT z.date, z.platform, z.city, z.category_size_sp FROM sold s JOIN fact_size z "
-                    "ON z.date = s.date AND z.platform = s.platform AND z.city = s.city AND z.category = s.category "
-                    "WHERE z.date BETWEEN ? AND ? ORDER BY z.date, z.platform, z.city, z.category", [picked] + dates):
-                sizes[(d, p, c)] = sizes.get((d, p, c), 0.0) + size
-        sales = [k + tuple(v) for k, v in sales.items()]
-        sizes = [k + (v,) for k, v in sizes.items()]
+            prods = list(f.products)
+            marks = ",".join("?" * len(prods))
+            rows = {tuple(r[:3]): list(r[3:]) for r in conn.execute(
+                f"SELECT s.date, s.platform, s.city, {sums} FROM fact_sales s "
+                f"WHERE s.date BETWEEN ? AND ? AND s.product IN ({marks}) GROUP BY 1, 2, 3", dates + prods)}
+            by_variant = is_estimate(conn, f, None)
+            if by_variant:
+                # Single variants picked: their listing in every city where they are listed, sold or
+                # not, and the category size of those cities (the Excel rule for one SKU).
+                li = SALES_SUMS.index("listing_sum")
+                for d, p, c, ls, lc in conn.execute(
+                        "SELECT date, platform, city, TOTAL(listing_sum), TOTAL(listing_count) FROM fact_listed "
+                        f"WHERE date BETWEEN ? AND ? AND product IN ({marks}) GROUP BY 1, 2, 3", dates + prods):
+                    row = rows.setdefault((d, p, c), [0.0] * SUMS)
+                    row[li] += ls
+                    row[li + 1] += lc
+                keys_sql = ("SELECT t.date, t.platform, t.city, p.category FROM {t} t JOIN dim_product p "
+                            "ON p.platform = t.platform AND p.variant = t.product "
+                            f"WHERE t.date BETWEEN ? AND ? AND t.product IN ({marks})")
+                keys_sql = keys_sql.format(t="fact_sales") + " UNION " + keys_sql.format(t="fact_listed")
+                key_params = dates + prods + dates + prods
+            elif f.brands is not None or f.categories is not None:
+                # Whole brand x category groups picked: every city where those groups are listed.
+                keys_sql = "groups"
+            else:
+                keys_sql = None
+            if keys_sql is None:
+                sizes = _full(conn, "rollup_size_day").between(*dates)
+            elif keys_sql == "groups":
+                sizes = _picked_groups(conn, f)[1]
+            else:
+                sizes = conn.execute(
+                    f"WITH k AS ({keys_sql}) SELECT z.date, z.platform, z.city, TOTAL(z.category_size_sp) FROM k "
+                    "JOIN fact_size z ON z.date = k.date AND z.platform = k.platform AND z.city = k.city "
+                    "AND z.category = k.category GROUP BY 1, 2, 3 ORDER BY 1, 2, 3", key_params).fetchall()
+            sales = [k + tuple(v) for k, v in sorted(rows.items())]
     if f.products is not None and (f.brands is not None or f.categories is not None):
-        parts, params = ["date BETWEEN ? AND ?"], list(dates)
-        _in("brand", f.brands, parts, params)
-        _in("category", f.categories, parts, params)
-        listing = conn.execute(
-            "SELECT date, platform, city, TOTAL(listing_sum), TOTAL(listing_count) FROM fact_listing "
-            f"WHERE {' AND '.join(parts)} GROUP BY 1, 2, 3", params).fetchall()
+        listing = _picked_groups(conn, f)[0]
     else:
         listing = _full(conn, "rollup_listing_day").between(*dates)
     return Cube(sales, listing, sizes)
@@ -517,8 +586,9 @@ def group_totals(cb, f, key, keys="sales", estimate=False):
 
 
 def _units_base(conn, f, by=()):
-    """HUFT units in the same dates and platforms, all cities and products (share of units)."""
-    parts, params = _where(with_(f, cities=None, products=None), "s")
+    """HUFT units in the same dates, platforms and cities, all products (share of units).
+    The Excel divides a SKU's units by all HUFT units on that platform in the same city."""
+    parts, params = _where(with_(f, products=None), "s")
     return {k: v[0] for k, v in _select(conn, "rollup_sales_day", "s", by, ["TOTAL(s.units)"], parts, params).items()}
 
 
@@ -578,8 +648,10 @@ def top_lines_by(conn, f, key, keys):
     else:
         keyfn = BY_CITY
     totals = group_totals(cube(conn, f), f, keyfn, keys=list(keys), estimate=is_estimate(conn, f, f.platforms))
-    base = _units_base(conn, f).get((), 0)
-    return {k: _with_share(metrics_from_totals(totals[k]), base) for k in keys}
+    # Share of units: over all HUFT units in the same cities as each key (all products).
+    every = with_(f, products=None, brands=None, categories=None)
+    base = group_totals(cube(conn, every), every, keyfn, keys=list(keys))
+    return {k: _with_share(metrics_from_totals(totals[k]), base[k]["units"]) for k in keys}
 
 
 @per_version
@@ -591,6 +663,8 @@ def platform_table(conn, f):
     seen = _first_seen(cb, f, 1)
     out = []
     for p, t in totals.items():
+        if t["units"] <= 0 and not t["net_sales"]:
+            continue  # only listed there, nothing sold (fact_sales keeps listed cities)
         m = metrics_from_totals(t)
         m["platform"] = p
         m["share_of_units_pct"] = ratio(m["units_sold"], all_units, 100)

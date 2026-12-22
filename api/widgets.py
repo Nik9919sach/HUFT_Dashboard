@@ -18,7 +18,7 @@ from .auth.guard import guard
 from .envelope import ApiError
 from .filters import parse_filter
 
-AV = ("out_of_stock_pct", "weighted_osa_pct", "ds_listing_pct", "ds_listing_estimate")
+AV = ("out_of_stock_pct", "weighted_osa_pct", "ds_listing_pct")
 OOS_MIN_UNITS = 20
 CITY_SORTS = ("net_sales", "units_sold", "gmv_mrp", "discount_pct", "asp", "out_of_stock_pct", "share_of_net_sales_pct")
 SALES_KEYS = ("gmv_mrp", "net_sales", "units_sold", "discount_pct", "aov", "atq", "asp", "cities_where_sold",
@@ -294,8 +294,7 @@ def trend_sales(conn, f, body, metric):
         all_ = [_finite(s["top"][metric]) if s["top"] else None for s in series]
         by = {p: [_finite(s["perPlatform"][p][metric]) for s in series] for p in picked}
     return {"metric": metric, "grain": grain, "periods": [] if nothing else ps, "gated": gated, "months": months,
-            "min_months": M.MIN_MONTHS, "nothing": nothing, "platforms": picked, "all": all_, "by_platform": by,
-            "estimate": any(s["perPlatform"][p]["ds_listing_estimate"] for s in series for p in picked)}
+            "min_months": M.MIN_MONTHS, "nothing": nothing, "platforms": picked, "all": all_, "by_platform": by}
 
 
 def trend_supply(conn, f, body, metric):

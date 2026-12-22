@@ -14,17 +14,23 @@ SALES = {  # date, platform, city, product, gmv, net, units, uwd, osa_x_units, o
                    ("2026-10-01", "Zepto", "Delhi", "2", 300.0, 240.0, 3, 2.0, 300.0, 3, 100.0, 1)],
     "2026-10-02": [("2026-10-02", "Zepto", "Pune", "3", 200.0, 200.0, 2, 2.0, 100.0, 2, 40.0, 1)],
 }
+LISTED = {  # listed, nothing sold: date, platform, city, product, listing_sum, listing_count
+    "2026-10-01": [("2026-10-01", "Blinkit", "Delhi", "1", 80.0, 1),
+                   ("2026-10-01", "Blinkit", "Pune", "0", 0.0, 1),
+                   ("2026-10-01", "Zepto", "Pune", "2", 30.0, 1)],
+}
 LISTING = {
-    "2026-10-01": [("2026-10-01", "Blinkit", "Delhi", "B1", "Dog Food", 170.0, 2),
-                   ("2026-10-01", "Blinkit", "Pune", "B1", "Dog Food", 50.0, 2),
-                   ("2026-10-01", "Zepto", "Delhi", "B1", "Dog Food", 100.0, 1),
-                   ("2026-10-01", "Zepto", "Pune", "B1", "Dog Food", 30.0, 1)],
-    "2026-10-02": [("2026-10-02", "Zepto", "Pune", "B2", "Cat Food", 40.0, 1)],
+    "2026-10-01": [("2026-10-01", "Blinkit", "Delhi", "B1", "Dog Food", 170.0, 2, 10000.0),
+                   ("2026-10-01", "Blinkit", "Pune", "B1", "Dog Food", 50.0, 2, 5000.0),
+                   ("2026-10-01", "Zepto", "Delhi", "B1", "Dog Food", 100.0, 1, 3000.0),
+                   ("2026-10-01", "Zepto", "Pune", "B1", "Dog Food", 30.0, 1, 2000.0)],
+    "2026-10-02": [("2026-10-02", "Zepto", "Pune", "B2", "Cat Food", 40.0, 1, 1000.0)],
 }
 SIZES = {
     "2026-10-01": [("2026-10-01", "Blinkit", "Delhi", "Dog Food", 10000.0),
                    ("2026-10-01", "Blinkit", "Pune", "Dog Food", 5000.0),
-                   ("2026-10-01", "Zepto", "Delhi", "Dog Food", 3000.0)],
+                   ("2026-10-01", "Zepto", "Delhi", "Dog Food", 3000.0),
+                   ("2026-10-01", "Zepto", "Pune", "Dog Food", 2000.0)],
     "2026-10-02": [("2026-10-02", "Zepto", "Pune", "Cat Food", 1000.0)],
 }
 SUPPLY = {
@@ -36,7 +42,7 @@ SUPPLY = {
 def make(path):
     conn = dbmod.open_data_rw(str(path))
     dbmod.init_data_schema(conn)
-    for table, days in (("fact_sales", SALES), ("fact_listing", LISTING), ("fact_size", SIZES), ("fact_supply", SUPPLY)):
+    for table, days in (("fact_sales", SALES), ("fact_listed", LISTED), ("fact_listing", LISTING), ("fact_size", SIZES), ("fact_supply", SUPPLY)):
         for day, rows in days.items():
             loader.replace_day(conn, table, day, rows)
     conn.executemany("INSERT INTO dim_product(platform, variant, variant_no, brand, category, variant_name, size, grp) "

@@ -77,7 +77,6 @@
   }
 
   // ---------- small parts ----------
-  const Tag = () => html`<span className="tag">Estimate</span>`;
   function Skeleton({ h }) {
     return html`<div className="tr-skel" style=${{ height: (h || 200) + "px" }} aria-hidden="true"></div>`;
   }
@@ -128,7 +127,7 @@
 
   // One chart card: title, subtitle, Table and Copy data, legend, body by state, footnote.
   // st: { status: "loading" | "ok" | "error" | "empty", stale, error, onRetry, emptyText }.
-  function Card({ id, title, sub, estimate, table, st, legend, switches, foot, h, className, head, children }) {
+  function Card({ id, title, sub, table, st, legend, switches, foot, h, className, head, children }) {
     const [asTable, setAsTable] = useState(false);
     const [copied, setCopied] = useState(false);
     const s = st || { status: "ok" };
@@ -146,7 +145,7 @@
     else body = asTable && table ? html`<div data-el=${id + "-table"}><${Table} table=${table} /></div>` : children;
     return html`<figure className=${"panel trend-card" + (s.stale && s.status === "loading" ? " w-stale" : "") + (className ? " " + className : "")} id=${id} data-el=${id} aria-busy=${s.status === "loading"}>
       <figcaption>
-        <div className="tc-head"><span className="chart-title" data-el=${id + "-title"}>${title}${estimate ? html` <${Tag} />` : null}</span>
+        <div className="tc-head"><span className="chart-title" data-el=${id + "-title"}>${title}</span>
           <span className="tc-tools" data-el=${id + "-tools"}>
             ${table && okNow ? html`<button type="button" className="tv-toggle" data-el=${id + "-table-toggle"} aria-pressed=${asTable} onClick=${() => setAsTable(!asTable)}>Table</button>
               <button type="button" className="tv-toggle" data-el=${id + "-copy"} onClick=${copy} aria-live="polite">${copied || "Copy data"}</button>` : null}${head}</span></div>
@@ -325,7 +324,7 @@
       <path className="kpi-spark-line" d=${line} fill="none" stroke=${color} strokeWidth="2" strokeLinejoin="round" />
       ${mini ? null : mark(lp.hi, true)}${mini || lp.lo === lp.hi ? null : mark(lp.lo, false)}`);
   }
-  // items: { key, label, value, unit, badge, note, spark: { cur, prev }, stale, estimate, prevText }
+  // items: { key, label, value, unit, badge, note, spark: { cur, prev }, stale, prevText }
   function Tiles({ items, compareText, open, onOpen, chart }) {
     return html`<div data-el="tr-kpis-wrap"><div className="kpi-strip" data-el="tr-kpis">${items.map((t) => {
       const on = open === t.key;
@@ -333,7 +332,7 @@
         className=${"panel kpi tr-kpi" + (on ? " on" : "") + (t.stale ? " w-stale" : "")} aria-pressed=${on} aria-controls="tr-kpi-open"
         onClick=${() => onOpen && onOpen(on ? null : t.key)}
         title=${(t.prevText ? "Previous period " + t.prevText + ". " : "") + (on ? "Click to close its chart." : "Click to see its chart.")}>
-      <span className="kpi-label">${t.label}${t.estimate ? html` <${Tag} />` : null}</span>
+      <span className="kpi-label">${t.label}</span>
       <span className="kpi-value" data-el=${"tr-kpi-" + t.key + "-value"}>${t.value}</span><span className="kpi-unit">${t.unit}</span>
       <span className="kpi-foot">${t.badge ? html`<span className=${"kpi-badge " + t.badge.tone}>${t.badge.text}</span><span className="kpi-note">${compareText}</span>`
         : html`<span className="kpi-note">${t.note || ""}</span>`}</span>
@@ -352,7 +351,7 @@
     const on = open === b.key;
     return html`<button type="button" className=${"panel kpi tr-box" + (on ? " on" : "")} style=${style} data-el=${"tr-tree-box-" + b.key}
         aria-pressed=${on} aria-controls="tr-tree-open" onClick=${() => onOpen(on ? null : b.key)}>
-      <span className="kpi-label">${b.label}${b.estimate ? html` <${Tag} />` : null}</span>
+      <span className="kpi-label">${b.label}</span>
       <span className="kpi-value" data-el=${"tr-tree-box-" + b.key + "-value"}>${b.value}</span><span className="kpi-unit">${b.unit}</span>
       <span className="kpi-foot">${b.badge ? html`<span className=${"kpi-badge " + b.badge.tone}>${b.badge.text}</span><span className="kpi-note">${b.compareText}</span>`
         : html`<span className="kpi-note">${b.note || ""}</span>`}</span>
@@ -398,7 +397,7 @@
     </div>`;
   }
   // The opened chart: one metric for every period, the previous period dashed.
-  // o: { key, title, sub, unit, summary, note, estimate, periods, values, prevValues, avgValues, fmt, axisFmt, grain, st, compare, prevName }
+  // o: { key, title, sub, unit, summary, note, periods, values, prevValues, avgValues, fmt, axisFmt, grain, st, compare, prevName }
   function OpenChart({ o, onClose, place }) {
     const at = place === "kpi" ? "tr-kpi-open" : "tr-tree-open";
     const cid = (place === "kpi" ? "tr-kpi-open-" : "tr-open-") + o.key;
@@ -436,7 +435,7 @@
     const ends = o.compare && !hidden.has("prev") && !isNet && ok(lastOf(o.prevValues)) ? [{ key: "prev", text: o.axisFmt(lastOf(o.prevValues)) }] : null;
     const close = html`<button type="button" className="tr-x" data-el=${at + "-close"} onClick=${onClose} aria-label=${"Close the " + o.title + " chart"}>Close ×</button>`;
     return html`<div id=${at} data-el=${at} className="tr-open" ref=${ref}>
-      <${Card} id=${cid} title=${o.title} estimate=${o.estimate} sub=${o.sub} table=${table} st=${o.st} h=${small ? 240 : 300}
+      <${Card} id=${cid} title=${o.title} sub=${o.sub} table=${table} st=${o.st} h=${small ? 240 : 300}
         className="drill-card" head=${close}
         legend=${html`<${Legend} id=${cid} items=${legend} hidden=${hidden} onToggle=${toggle} />`}
         switches=${o.summary ? html`<p className="tr-sum" data-el=${at + "-summary"}>${o.summary}</p>` : null}

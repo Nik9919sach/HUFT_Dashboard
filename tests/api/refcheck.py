@@ -17,6 +17,13 @@ def load_reference():
     return json.loads(REFERENCE.read_text(encoding="utf-8"))
 
 
+# The reference holds the old page's answers. On 22 Dec 2026 Nikhil moved these to the Excel rules
+# (CLAUDE.md section 9b) and dropped the estimate flags, so they are left out of the compare. The
+# new rules have their own hand-worked tests in tests/api/test_metrics.py and tests/test_supply.py.
+CHANGED_BY_EXCEL_CHECK = {"share_of_units_pct", "contribution_pct", "ds_listing_pct", "ds_listing_estimate",
+                          "avg_days_dispatch_to_grn", "estimate"}
+
+
 def same(a, b, path="", rel=1e-9, abs_=1e-6):
     """Exact for text, flags and counts; money and percentages within float rounding noise."""
     if isinstance(a, bool) or isinstance(b, bool):
@@ -24,6 +31,8 @@ def same(a, b, path="", rel=1e-9, abs_=1e-6):
     elif isinstance(a, (int, float)) and isinstance(b, (int, float)):
         assert math.isclose(a, b, rel_tol=rel, abs_tol=abs_), f"{path}: {a!r} != {b!r}"
     elif isinstance(a, dict) and isinstance(b, dict):
+        a = {k: v for k, v in a.items() if k not in CHANGED_BY_EXCEL_CHECK}
+        b = {k: v for k, v in b.items() if k not in CHANGED_BY_EXCEL_CHECK}
         assert set(a) == set(b), f"{path}: keys differ {sorted(set(a) ^ set(b))}"
         for k in a:
             same(a[k], b[k], f"{path}.{k}", rel, abs_)

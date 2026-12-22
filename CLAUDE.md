@@ -2,7 +2,7 @@
 
 Read this file fully before you write any code. It explains what we are building, how to build it step by step, which data files to use, and where the full business rules live. It does not repeat every business rule. The rulebook doc is the source for those.
 
-Last updated: 30 Nov 2026.
+Last updated: 22 Dec 2026.
 
 ## 1. What we are building
 
@@ -70,12 +70,12 @@ Also read the plan doc: HUFT Quick Commerce Dashboard Plan v2 (updated version, 
 | Net sales | INR |
 | Discount | % |
 | Units sold | Units |
-| Units sold without discount | Units (estimate) |
+| Units sold without discount | Units |
 | ASP | INR per unit |
 | Cities where sold | Number of cities |
 | Average transaction quantity | Units per selling city |
 
-Two metrics are estimates, and the page says so. The formulas for every metric are in the rulebook doc.
+No metric carries an estimate tag: the client confirmed them (22 Dec 2026). The formulas for every metric are in the rulebook doc.
 
 ## 6. Files to use
 
@@ -167,6 +167,16 @@ Notes:
 5. Who requests the Blinkit dark store mapping and promo data from HUFT?
 6. Blinkit promo debit report is pending from Kshitij. Until it arrives, units without discount is an estimate for Blinkit too.
 7. Gobble Cube data: only 1 Oct is in the data. Two or more weeks were requested and are still pending. The scale test is blocked until then.
+
+## 9b. Rules checked against the Excel (22 Dec 2026)
+
+Checked on the real 1 Oct files against HUFT_SKUJurney_Dashboard.xlsx, 5 SKUs, Zepto and Instamart. Nikhil picked the Excel way for these:
+
+- Share of HUFT units: picked units over all HUFT units on the same platforms, dates and cities (all products).
+- Contribution to category: category size of every city and category where the picked products are listed, sold or not.
+- Dark store listing for picked single SKUs: the SKU's own listing in every listed city, sold or not. fact_sales keeps a row for every listed city for this.
+- Days dispatch to GRN: averaged over every PO line that has both dates, 0 days too.
+- Units without discount keeps the dashboard rule (a blank weighted discount uses the row's own discount), because the approved check numbers in section 7 use it.
 
 ## 10. Conventions
 

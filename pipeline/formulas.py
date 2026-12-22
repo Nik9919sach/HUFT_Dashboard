@@ -25,12 +25,12 @@ def asp(net_sales, units):
 
 
 def atq(units, cities):
-    """Average transaction quantity (estimate): units per selling city."""
+    """Average transaction quantity: units per selling city."""
     return _ratio(units, cities)
 
 
 def aov(net_sales, cities):
-    """AOV (estimate): net sales per selling city."""
+    """AOV: net sales per selling city."""
     return _ratio(net_sales, cities)
 
 
@@ -58,12 +58,12 @@ def row_units_without_discount(df):
 
 
 def units_without_discount(df):
-    """Estimate: sum of row_units_without_discount."""
+    """Sum of row_units_without_discount."""
     return float(row_units_without_discount(df).sum())
 
 
 def units_without_discount_pct(units_without_discount, units):
-    """Estimate: units sold without discount as a share of units sold."""
+    """Units sold without discount as a share of units sold."""
     return _ratio(units_without_discount, units, 100.0)
 
 

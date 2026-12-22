@@ -3,7 +3,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-DATA_VERSION = 2
+DATA_VERSION = 3
 
 # Fact tables are stored in key order (WITHOUT ROWID), so a date range is read in one sweep.
 # rollup_*_day: the same rows added up to date x platform x city (no product), rebuilt with their
@@ -15,9 +15,14 @@ CREATE TABLE IF NOT EXISTS fact_sales(
   osa_x_units REAL, osa_units INTEGER, listing_sum REAL, listing_count INTEGER,
   PRIMARY KEY(date, platform, city, product)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_sales_ppd ON fact_sales(platform, product, date);
+CREATE TABLE IF NOT EXISTS fact_listed(
+  date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, product TEXT NOT NULL,
+  listing_sum REAL, listing_count INTEGER,
+  PRIMARY KEY(date, platform, city, product)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_listed_ppd ON fact_listed(platform, product, date);
 CREATE TABLE IF NOT EXISTS fact_listing(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, brand TEXT NOT NULL,
-  category TEXT NOT NULL, listing_sum REAL, listing_count INTEGER,
+  category TEXT NOT NULL, listing_sum REAL, listing_count INTEGER, category_size_sp REAL,
   PRIMARY KEY(date, platform, city, brand, category)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS fact_size(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, category TEXT NOT NULL,
@@ -47,7 +52,7 @@ CREATE TABLE IF NOT EXISTS dim_city(
   city TEXT PRIMARY KEY, state TEXT, region TEXT, latitude REAL, longitude REAL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
-DATA_TABLES = ("fact_sales", "fact_listing", "fact_size", "fact_supply", "rollup_sales_day",
+DATA_TABLES = ("fact_sales", "fact_listed", "fact_listing", "fact_size", "fact_supply", "rollup_sales_day",
                "rollup_listing_day", "rollup_size_day", "dim_product", "dim_city")
 
 AUTH_SCHEMA = """

@@ -13,7 +13,7 @@ from tests.api import refcheck as rc
 from tests.api.conftest import Clock, csrf, login
 
 pytestmark = rc.SKIP
-AV = ("out_of_stock_pct", "weighted_osa_pct", "ds_listing_pct", "ds_listing_estimate")
+AV = ("out_of_stock_pct", "weighted_osa_pct", "ds_listing_pct")
 
 
 @pytest.fixture(scope="module")
@@ -135,7 +135,7 @@ def test_trend_endpoints(client, ref, name, i):
     d = data(client, "/trends/sales/platform_mix", body)
     rc.same(d["by_platform"], {p: [s["mix"]["shares"].get(p) for s in t["sales"]] for p in picked}, "mix")
     d = data(client, "/trends/availability/ds_listing_pct", body)
-    assert d["estimate"] == any(s["perPlatform"][p]["ds_listing_estimate"] for s in t["sales"] for p in picked)
+    assert "estimate" not in d   # no estimate flag since 22 Dec 2026
     supply_picked = [p for p in picked if p in ref["supplyPlatforms"]]
     for k in SUPPLY:
         d = data(client, f"/trends/supply/{k}", body)

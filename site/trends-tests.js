@@ -186,7 +186,7 @@
       [["net", "net_sales", F.money], ["orders", "cities_where_sold", F.whole], ["aov", "aov", F.money], ["asp", "asp", F.money], ["atq", "atq", F.one]].forEach(([b, k, f]) =>
         check("Tree box " + b + " equals Home", txt("tr-tree-box-" + b + "-value") === f(home[k]), txt("tr-tree-box-" + b + "-value")));
       check("Discount comes from totals", Math.abs(home.discount_pct - 100 * (1 - home.net_sales / home.gmv_mrp)) < 1e-6);
-      check("Orders, AOV and ATQ carry the Estimate tag", ["orders", "aov", "atq"].every((b) => /Estimate/.test(txt("tr-tree-box-" + b))) && !/Estimate/.test(txt("tr-tree-box-asp")));
+      check("No tree box carries an Estimate tag", ["net", "orders", "aov", "asp", "atq"].every((b) => !/Estimate/.test(txt("tr-tree-box-" + b))));
       check("Net sales chart is open under the tree", !!$('[data-el="tr-open-net-plot"] svg.recharts-surface'));
       check("Tree connectors drawn, one path in orange", $$('[data-el^="tr-tree-link-"]').length === 4 && $$('[data-el^="tr-tree-link-"].hot').length >= 1);
       check("No bar charts and no donut", !$("#page-trends .recharts-bar-rectangle, #page-trends .recharts-pie"));
