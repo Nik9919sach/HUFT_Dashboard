@@ -42,8 +42,8 @@ day, week and metric it tried.
 
 Left as they are, with the reason:
 
-- R5, the monthly gate counts calendar months touched (31 Oct to 1 Dec passes). This is the rule in the agreed spec and the server applies it the same way. Tightening it needs a server change, which this redesign keeps out of scope.
-- R6, weekly ghost lines line up week by week, so a part week can sit on a full week. The current part weeks are marked, the ghost's are not yet. A fair fix needs a decision on how to compare part weeks.
+- R5, closed 22 Dec 2026. Monthly no longer needs 3 months. It works on any range, and part months are marked with their days.
+- R6, closed 22 Dec 2026. Nikhil picked the average per day: when a part week or month is compared with one of a different length, the dashed line for net sales, GMV and units is scaled to the same number of days. Ratios are not scaled.
 - R11, a filter change took 435 to 460 ms for the reviewer and 180 to 306 ms for me, on made-up data. Most of it is 29 API calls. Getting under 200 ms needs fewer, bigger API answers, a server change. To be measured on his PC by `test_filter_change_under_200ms_on_30_days`.
 - R15, one headline card when Compare is off or there is no earlier data. Kept on purpose: there is nothing to compare.
 - R19, the GMV at MRP tile opens the net sales chart, because GMV has no chart of its own on the page.

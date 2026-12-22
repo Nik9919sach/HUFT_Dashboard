@@ -225,6 +225,15 @@
       fontWeight=${f.e.strong ? 500 : 400} fill=${f.e.ink ? CH.ink : CH.text2}>${f.e.text}</text>`)}</g>`;
   }
 
+  // A point's dot. A part week or part month is drawn lighter, so a short period never reads as a full one.
+  const partDot = (color) => (props) => {
+    const { cx, cy, payload, index } = props;
+    if (cx == null || cy == null || !isFinite(cx) || !isFinite(cy)) return html`<g key=${"d" + index}></g>`;
+    const part = !!(payload && payload.part);
+    return html`<circle key=${"d" + index} cx=${cx} cy=${cy} r=${3.5} fill=${color} fillOpacity=${part ? 0.35 : 1}
+      stroke=${part ? color : CH.surface} strokeWidth=${1.5} className=${part ? "tr-dot-part" : "tr-dot"} />`;
+  };
+
   // ---------- one time chart (Recharts) ----------
   // lines: { key, name, color, width, dash, dots, values, fmt, area, stroke, opacity, labels, labelFmt, hide, noTip, strong }
   function TimeChart({ id, periods, lines, width, height, axisFmt, yDomain, band, refLine, markers, ends, grain, extraTip, stack, rightPad }) {
@@ -257,7 +266,7 @@
           ? html`<${Area} key=${l.key} dataKey=${l.key} type="linear" stroke=${l.stroke || "none"} strokeWidth=${l.width || 0} fill=${l.color} fillOpacity=${l.opacity == null ? 1 : l.opacity}
               stackId=${stack ? "s" : undefined} hide=${!!l.hide} isAnimationActive=${MOTION} connectNulls=${false} activeDot=${false} name=${l.name} />`
           : html`<${Line} key=${l.key} dataKey=${l.key} type="linear" stroke=${l.color} strokeWidth=${l.width || 2} strokeDasharray=${l.dash ? "5 4" : undefined}
-              dot=${l.dots ? { r: 3.5, fill: l.color, stroke: CH.surface, strokeWidth: 1.5 } : false} activeDot=${l.noTip ? false : { r: 4.5, stroke: CH.surface, strokeWidth: 2 }}
+              dot=${l.dots ? partDot(l.color) : false} activeDot=${l.noTip ? false : { r: 4.5, stroke: CH.surface, strokeWidth: 2 }}
               hide=${!!l.hide} isAnimationActive=${MOTION} connectNulls=${false} name=${l.name} strokeLinejoin="round"
               label=${l.labels ? pointLabel(l.labels, l.labelFmt || axisFmt, l.labelColor) : false} />`))}
         ${(markers || []).map((m) => html`<${ReferenceDot} key=${"m" + m.i} x=${periods[m.i].label} y=${m.y} r=${5} fill=${m.color || CH.main} stroke=${CH.surface} strokeWidth=${2} ifOverflow="visible" />`)}

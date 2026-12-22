@@ -32,7 +32,8 @@ SALES_SUMS = ("gmv", "net_sales", "units", "units_without_discount", "osa_x_unit
 SUPPLY_SUMS = ("pos_raised", "po_lines", "units_ordered", "units_dispatched", "units_received",
                "closed_ordered", "closed_received", "units_lost", "days_sum", "days_lines")
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-MIN_MONTHS = 3
+# Monthly works for any range that holds data (22 Dec 2026). Same as site/trends-core.js.
+MIN_MONTHS = 1
 
 
 _ANSWERS = collections.OrderedDict()

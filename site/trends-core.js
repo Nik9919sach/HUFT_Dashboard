@@ -4,7 +4,9 @@
 (function (global) {
   "use strict";
 
-  const MIN_MONTHS = 3;
+  // Monthly works for any range that holds data (22 Dec 2026). A month cut short is a part month.
+  // api/metrics.py MIN_MONTHS must stay the same (tests/api/test_monthly_view.py checks it).
+  const MIN_MONTHS = 1;
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const DAY_MS = 86400000;
 

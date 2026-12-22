@@ -67,7 +67,8 @@
 
   // ---------- controls ----------
   const PRESETS = [{ id: "7d", label: "7D", title: "Last 7 days" }, { id: "14d", label: "14D", title: "Last 14 days" },
-    { id: "30d", label: "30D", title: "Last 30 days" }, { id: "custom", label: "Custom", title: "Pick your own dates" }];
+    { id: "30d", label: "30D", title: "Last 30 days" }, { id: "90d", label: "90D", title: "Last 90 days" },
+    { id: "all", label: "All", title: "Every date in the data" }, { id: "custom", label: "Custom", title: "Pick your own dates" }];
   function setPressed(sel, on) {
     document.querySelectorAll(sel).forEach((b) => {
       const yes = on(b);
@@ -240,17 +241,21 @@
     const c = C();
     const prevPs = (pr && pr.periods) || [];
     const byKey = new Map(prevPs.map((p) => [p.key, p.label]));
-    return r.periods.map((p, i) => ({ key: p.key, label: p.label, part: p.part,
-      prevLabel: !ctx.compare ? null : ctx.grain === "day" ? byKey.get(c.addDays(p.key, -ctx.days)) || null : (prevPs[i] && prevPs[i].label) || null }));
+    return r.periods.map((p, i) => ({ key: p.key, label: c.partLabel(p, ctx.grain), part: p.part,
+      prevLabel: !ctx.compare ? null : ctx.grain === "day" ? byKey.get(c.addDays(p.key, -ctx.days)) || null : (prevPs[i] && c.partLabel(prevPs[i], ctx.grain)) || null }));
   }
-  function prevValues(r, pr, values) {
+  // perDay: the metric adds up over days, so a part period is compared per day (see alignPrevious).
+  function prevValues(r, pr, values, perDay) {
     if (!r || !pr) return null;
-    return C().alignPrevious(r.periods, pr.periods, values, ctx.grain, ctx.days);
+    return C().alignPrevious(r.periods, pr.periods, values, ctx.grain, ctx.days, perDay);
   }
+  const PER_DAY = { net_sales: true, gmv_mrp: true, units_sold: true };
+  const scaledNote = (r, pr, key) => (PER_DAY[key] && r && pr && C().scaledAny(r.periods, pr.periods, ctx.grain)
+    ? "The dashed line is scaled for part " + GRAIN_WORD[ctx.grain] + "s: each one is compared per day, so a short " + GRAIN_WORD[ctx.grain] + " is fair against a full one." : null);
   const prevName = () => "Previous " + plural(ctx.days, "day");
   const compareText = () => "vs previous " + plural(ctx.days, "day");
-  const gateText = (dates) => "Monthly needs at least " + T.MIN_MONTHS + " months of data. The picked dates cover " +
-    plural(T.monthsCovered(dates.filter((d) => d >= state.from && d <= state.to)), "month") + ". Pick Custom for a longer range, or show by week.";
+  // Only when the picked dates hold no data for a chart at all (Monthly works for any range).
+  const gateText = (dates) => "No data in the picked dates for this chart." + (dates.length ? " The data covers " + C().rangeText(dates[0], dates[dates.length - 1]) + "." : "");
 
   function headlineProps() {
     const n = val("cards"), p = val("cards:prev");
@@ -277,7 +282,7 @@
   function sparkOf(nowKey, prevKey) {
     const r = val(nowKey), pr = val(prevKey);
     if (!r || r.gated) return null;
-    return { cur: clean(r.all), prev: ctx.compare && pr ? prevValues(r, pr, clean(pr.all)) : null };
+    return { cur: clean(r.all), prev: ctx.compare && pr ? prevValues(r, pr, clean(pr.all), PER_DAY[r.metric]) : null };
   }
   function tileSpark(t) {
     const src = TILE_SRC[t.key], daily = ctx.grain === "day", avail = src.indexOf("avail:") === 0;
@@ -311,12 +316,12 @@
     const need = [nowKey].concat(ctx.compare ? [prevKey] : []);
     let st = stOf(need, "No numbers in the picked dates. Try a longer range, or all cities and products.", () => !r.periods.length);
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
-    const pv = r && pr ? prevValues(r, pr, clean(pr.all)) : null;
+    const pv = r && pr ? prevValues(r, pr, clean(pr.all), PER_DAY[key]) : null;
     const o = { key: key, title: t.label + " " + BY[ctx.grain], colName: t.label, sub: t.unit.charAt(0).toUpperCase() + t.unit.slice(1) + ", each " + word,
       unit: t.fmt === "money" ? "₹" : t.fmt === "pct" ? "%" : "units", estimate: false, periods: periodsOf(r, pr), values: r ? clean(r.all) : [], prevValues: pv,
       fmt: UI.FMT[t.fmt], axisFmt: V().AXIS[AXIS_OF[t.fmt]], grain: ctx.grain, st: st, compare: !!pv, prevName: prevName(),
       summary: p && n ? UI.FMT[t.fmt](p.top[key]) + " in the " + prevName().toLowerCase() + ", against " + UI.FMT[t.fmt](n.top[key]) + " now." : null,
-      note: "High and low mark the best and worst " + word + "." };
+      note: [scaledNote(r, pr, key), "High and low mark the best and worst " + word + "."].filter(Boolean).join(" ") };
     return o;
   }
 
@@ -358,7 +363,7 @@
     if (ctx.salesGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.salesDates) };
     const periods = periodsOf(r, pr);
     const values = r ? clean(r.all) : [];
-    const pv = pr ? prevValues(r, pr, clean(pr.all)) : null;
+    const pv = pr ? prevValues(r, pr, clean(pr.all), PER_DAY[d.api]) : null;
     const o = { key: k, title: k === "net" ? "How did net sales move " + BY[ctx.grain] + "?" : d.label + " each " + word, colName: d.label,
       sub: d.unit.charAt(0).toUpperCase() + d.unit.slice(1) + ", each " + word, unit: d.fmt === "money" ? "₹" : d.fmt === "one" ? d.unit : d.unit.split(",")[0],
       estimate: !!d.estimate, periods: periods, values: values, prevValues: pv, fmt: fmt, axisFmt: axisFmt, grain: ctx.grain, st: st,
@@ -393,6 +398,8 @@
     } else if (p) {
       o.summary = fmt(p.top[d.api]) + (k === "asp" ? " per unit" : "") + " in the " + prevName().toLowerCase() + ".";
     }
+    const scaled = scaledNote(r, pr, d.api);
+    if (scaled) o.note = o.note ? scaled + " " + o.note : scaled;
     return o;
   }
 
@@ -426,10 +433,13 @@
       : stOf(keys, "No POs in the picked dates. Try 30D or Custom.", () => !r0.periods.length);
     if (sp.length && ctx.supplyGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.supplyDates) };
     const who = pick === "both" ? sp.join(" and ") : pick;
+    // The PO dumps keep only recent PO dates, so say which of the picked dates they cover.
+    const po = window.HUFT_STATE.supplyDates.filter((d) => d >= state.from && d <= state.to);
+    const poText = po.length && (po[0] > state.from || po[po.length - 1] < state.to) ? ". PO dates cover " + C().rangeText(po[0], po[po.length - 1]) + " only" : "";
     return { periods: periodsOf(r0, null), choices: choices, pick: pick, onPick: (id) => { state.supplyPick = id; paint(); },
       ordered: series("units_ordered"), received: series("units_received"), lost: series("units_lost"), fill: series("grn_fill_rate_pct"),
       lowFill: RULES.lowFillRatePct, st: st, grain: ctx.grain,
-      sub: "Units, by PO date" + (who ? ", " + who : ""),
+      sub: "Units, by PO date" + (who ? ", " + who : "") + poText,
       foot: ctx.picked.indexOf("Blinkit") >= 0 ? "Blinkit supply flow is coming in the next update." : null };
   }
   const AVAIL_DEF = {

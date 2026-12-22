@@ -18,6 +18,8 @@
     check("Last 7 and Last 30", same(C.presetRange("7d", sd), { from: "2026-12-11", to: "2026-12-17" }) && same(C.presetRange("30d", sd), { from: "2026-11-18", to: "2026-12-17" }));
     check("A preset never starts before the first sales date", same(C.presetRange("30d", days("2026-12-10", 8)), { from: "2026-12-10", to: "2026-12-17" }));
     check("No sales dates gives no range", C.presetRange("14d", []) === null);
+    check("Last 90 days", same(C.presetRange("90d", days("2026-10-01", 90)), { from: "2026-10-01", to: "2026-12-29" }));
+    check("All is every sales date", same(C.presetRange("all", days("2026-10-01", 90)), { from: "2026-10-01", to: "2026-12-29" }));
     check("Previous range has the same length, just before", same(C.previousRange("2026-12-04", "2026-12-17"), { from: "2026-11-20", to: "2026-12-03" }));
     check("Previous range of one day", same(C.previousRange("2026-10-02", "2026-10-02"), { from: "2026-10-01", to: "2026-10-01" }));
     check("hasPrevious: data reaches back", C.hasPrevious(sd, "2026-11-20") && !C.hasPrevious(sd, "2026-09-30") && !C.hasPrevious([], "2026-11-20"));
@@ -38,6 +40,19 @@
     const alw = C.alignPrevious([{ key: "a" }, { key: "b" }], [{ key: "x" }], [7], "week", 14);
     check("Weekly: lined up by position", same(alw, [7, null]), JSON.stringify(alw));
     check("No previous values gives all empty", same(C.alignPrevious(cur, [], [], "day", 14), [null, null, null]));
+    // Part periods: per day. Current 1 to 29 Dec (29 days) against 1 to 30 Nov (30 days).
+    const mc = [{ key: "2026-12", from: "2026-12-01", to: "2026-12-29", part: true }];
+    const mp = [{ key: "2026-11", from: "2026-11-01", to: "2026-11-30", part: false }];
+    check("Monthly sums: a 30-day month is scaled to 29 days", near(C.alignPrevious(mc, mp, [300], "month", 29, true)[0], 290));
+    check("Monthly ratios are never scaled", C.alignPrevious(mc, mp, [12.5], "month", 29, false)[0] === 12.5);
+    check("Same number of days: no scaling", C.alignPrevious([{ from: "2026-11-01", to: "2026-11-30" }], mp, [300], "month", 30, true)[0] === 300);
+    check("Weekly part week scaled per day", near(C.alignPrevious([{ from: "2026-12-28", to: "2026-12-29" }], [{ from: "2026-12-21", to: "2026-12-27" }], [70], "week", 7, true)[0], 20));
+    check("scaledAny spots a part period", C.scaledAny(mc, mp, "month") && !C.scaledAny(mp, mp, "month") && !C.scaledAny(mc, mp, "day"));
+    check("Part month label names its days", C.partLabel({ label: "Dec 2026", from: "2026-12-01", to: "2026-12-29", part: true }, "month") === "Dec 2026, 1 to 29");
+    check("Part month of one day", C.partLabel({ label: "Nov 2026", from: "2026-11-30", to: "2026-11-30", part: true }, "month") === "Nov 2026, 30");
+    check("Part week label names its days", C.partLabel({ label: "Week of 28 Dec", from: "2026-12-28", to: "2026-12-29", part: true }, "week") === "Week of 28 Dec, 28 to 29 Dec");
+    check("Part week across months", C.partLabel({ label: "Week of 28 Sep", from: "2026-09-30", to: "2026-10-04", part: true }, "week") === "Week of 28 Sep, 30 Sep to 4 Oct");
+    check("A full month keeps its label", C.partLabel({ label: "Nov 2026", from: "2026-11-01", to: "2026-11-30", part: false }, "month") === "Nov 2026");
 
     // ---------- percentile and the usual range ----------
     check("Percentile p25, p50, p75 (linear)", near(C.percentile([1, 2, 3, 4, 5], 0.25), 2) && near(C.percentile([1, 2, 3, 4], 0.5), 2.5) && near(C.percentile([4, 1, 3, 2], 0.75), 3.25));

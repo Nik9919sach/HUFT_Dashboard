@@ -10,9 +10,9 @@ Ids are the `data-el` (or `id`) each element carries in the page, so tests, the 
 | Id | Element | Notes |
 |---|---|---|
 | `tr-bar` | The control bar under Home's filter card | Home's filter card moves onto Trends and back, as before |
-| `tr-presets` | 7D, 14D, 30D, Custom (`tr-preset-7d`, `tr-preset-14d`, `tr-preset-30d`, `tr-preset-custom`) | 14D by default |
+| `tr-presets` | 7D, 14D, 30D, 90D, All, Custom (`tr-preset-7d`, `tr-preset-14d`, `tr-preset-30d`, `tr-preset-90d`, `tr-preset-all`, `tr-preset-custom`) | 14D by default. All is every date in the data |
 | `tr-custom` | From and to date boxes (`tr-from`, `tr-to`) | Show only for Custom. Backwards dates are swapped |
-| `tr-grain` | Show by Daily, Weekly, Monthly | Monthly needs 3 months of data, else each chart says so |
+| `tr-grain` | Show by Daily, Weekly, Monthly | Monthly works on any range. A part week or month names its days and its dot is lighter. On Compare, a part period is compared per day |
 | `tr-compare` | Compare with previous period, or Off (`tr-compare-on`) | Off hides every ghost, change and the movers |
 | `tr-range` | "4 to 17 Dec 2026, against 20 Nov to 3 Dec" | Says so when the data doesn't reach back far enough |
 

@@ -17,12 +17,13 @@
   const dayCount = (a, b) => Math.round((toMs(b) - toMs(a)) / DAY_MS) + 1;
 
   // ---------- dates ----------
-  const PRESET_DAYS = { "7d": 7, "14d": 14, "30d": 30 };
-  // Last 7, 14 or 30 days, ending on the last sales date, never before the first.
+  const PRESET_DAYS = { "7d": 7, "14d": 14, "30d": 30, "90d": 90 };
+  // Last 7, 14, 30 or 90 days, ending on the last sales date, never before the first. "all": every sales date.
   function presetRange(id, salesDates) {
     if (!salesDates || !salesDates.length) return null;
     const sorted = salesDates.slice().sort();
     const last = sorted[sorted.length - 1], first = sorted[0];
+    if (id === "all") return { from: first, to: last };
     const from = addDays(last, -(PRESET_DAYS[id] - 1));
     return { from: from < first ? first : from, to: last };
   }
@@ -69,12 +70,35 @@
   }
   // The previous period's value under each current period. Daily: by date, offset days back,
   // so a missing day stays empty. Weekly and monthly: by position.
-  function alignPrevious(curPeriods, prevPeriods, prevValues, grain, offsetDays) {
+  // perDay: the values add up over days (net sales, GMV, units). Then on weekly and monthly a
+  // previous period with a different number of days is scaled to the current period's days
+  // (its average per day times the current days), so a part month is compared fairly with a
+  // full one. Ratios and counts of cities are never scaled.
+  function alignPrevious(curPeriods, prevPeriods, prevValues, grain, offsetDays, perDay) {
     if (grain === "day") {
       const byKey = new Map(prevPeriods.map((p, i) => [p.key, prevValues[i]]));
       return curPeriods.map((p) => { const v = byKey.get(addDays(p.key, -offsetDays)); return finite(v) ? v : null; });
     }
-    return curPeriods.map((_, i) => (finite(prevValues[i]) ? prevValues[i] : null));
+    return curPeriods.map((p, i) => {
+      const v = prevValues[i], q = prevPeriods[i];
+      if (!finite(v)) return null;
+      if (!perDay || !q || !p.from || !p.to || !q.from || !q.to) return v;
+      const a = dayCount(p.from, p.to), b = dayCount(q.from, q.to);
+      return a === b ? v : (v / b) * a;
+    });
+  }
+  // True when alignPrevious scaled at least one period (a part period against one of other length).
+  function scaledAny(curPeriods, prevPeriods, grain) {
+    if (grain === "day") return false;
+    return curPeriods.some((p, i) => { const q = prevPeriods[i]; return !!(q && p.from && q.from && dayCount(p.from, p.to) !== dayCount(q.from, q.to)); });
+  }
+  // A part period's label says which days it holds: "Dec 2026, 1 to 29", "Week of 28 Dec, 28 to 29 Dec".
+  // A full period keeps its own label.
+  function partLabel(p, grain) {
+    if (!p.part || grain === "day" || !p.from || !p.to) return p.label;
+    const d = (iso) => String(+iso.slice(8, 10));
+    if (grain === "month") return p.label + ", " + (p.from === p.to ? d(p.from) : d(p.from) + " to " + d(p.to));
+    return p.label + ", " + (p.from === p.to ? dayLabel(p.from) : (p.from.slice(5, 7) === p.to.slice(5, 7) ? d(p.from) : dayLabel(p.from)) + " to " + dayLabel(p.to));
   }
 
   // ---------- usual range ----------
@@ -369,7 +393,7 @@
   global.HUFTTrendCalc = {
     DAY_MS: DAY_MS, LOW_DAYS_FOR_BAND: LOW_DAYS_FOR_BAND,
     addDays: addDays, dayCount: dayCount, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
-    movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
+    movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, scaledAny: scaledAny, partLabel: partLabel, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
     rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, clampToData: clampToData, moverList: moverList, changeDomain: changeDomain, treeNote: treeNote, lineSummary: lineSummary, change: change, treePath: treePath, averagePeriod: averagePeriod,
     headlines: headlines, sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
     shortNum: shortNum, tableOf: tableOf, tsv: tsv, stackShares: stackShares,

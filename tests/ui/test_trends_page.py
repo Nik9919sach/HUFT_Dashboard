@@ -52,7 +52,7 @@ def click_and_settle(page, selector):
 @el("tr-presets")
 def test_presets(page):
     labels = page.eval_on_selector_all("#tr-presets [data-preset]", "bs => bs.map(b => b.textContent.trim())")
-    assert labels == ["7D", "14D", "30D", "Custom"]
+    assert labels == ["7D", "14D", "30D", "90D", "All", "Custom"]
     assert page.get_attribute('[data-el="tr-preset-14d"]', "aria-pressed") == "true"
     assert page.locator(".recharts-brush, #trend-zoom").count() == 0
     shot(page, "tr-bar")
@@ -256,13 +256,39 @@ def test_hover_shows_one_marker_on_every_time_chart(page):
 
 # ---------- grain, compare, presets, custom ----------
 @el("tr-grain")
-def test_weekly_and_monthly_gate(page):
+def test_weekly_and_monthly(page):
     click_and_settle(page, '#tr-grain [data-grain="week"]')
     _, rows = table(page, "tr-open-net")
     assert rows and all(r[0].startswith("Week of") for r in rows)
+    # Monthly works on any range now, 14D included: no message, one row per month.
     click_and_settle(page, '#tr-grain [data-grain="month"]')
-    assert "3 months" in text(page, "tr-mix")
+    assert "Monthly needs" not in text(page, "tr-mix")
+    _, rows = table(page, "tr-open-net")
+    assert rows and all(re.match(r"[A-Z][a-z]{2} [0-9]{4}", r[0]) for r in rows), rows
     click_and_settle(page, '#tr-grain [data-grain="day"]')
+    assert page.errors == []
+
+
+@el("tr-preset-all")
+def test_all_dates_monthly_equals_home(site, page):
+    """All dates by month: one row per month, part months name their days, the months add up to Home."""
+    sd = page.evaluate("() => window.HUFT_STATE.salesDates")
+    click_and_settle(page, '[data-el="tr-preset-all"]')
+    st = page.evaluate("() => window.HUFT_TRENDS.state")
+    assert (st["from"], st["to"]) == (sd[0], sd[-1])
+    click_and_settle(page, '#tr-grain [data-grain="month"]')
+    got = api(site, page, "trends/sales/net_sales")
+    assert not got["gated"] and len(got["periods"]) == len({d[:7] for d in sd})
+    home = api(site, page, "home/cards/sales", home=True)["top"]
+    assert abs(sum(v for v in got["all"] if v) - home["net_sales"]) < 1
+    _, rows = table(page, "tr-open-net")
+    for p, r in zip(got["periods"], rows):
+        assert r[0].startswith(p["label"]) and (", " in r[0]) == p["part"], (p, r[0])
+    click_and_settle(page, '#tr-grain [data-grain="day"]')
+    click_and_settle(page, '[data-el="tr-preset-90d"]')
+    st = page.evaluate("() => window.HUFT_TRENDS.state")
+    assert st["to"] == sd[-1] and st["preset"] == "90d"
+    click_and_settle(page, '[data-el="tr-preset-14d"]')
     assert page.errors == []
 
 

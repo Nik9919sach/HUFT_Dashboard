@@ -62,7 +62,7 @@
     const thirty = []; for (let i = 1; i <= 30; i++) thirty.push("2026-10-" + String(i).padStart(2, "0"));
     check("monthsCovered counts distinct months", T.monthsCovered(["2026-08-19", "2026-09-01", "2026-10-30"]) === 3);
     check("monthsCovered of 30 October days is 1", T.monthsCovered(thirty) === 1);
-    check("MIN_MONTHS is 3", T.MIN_MONTHS === 3);
+    check("MIN_MONTHS is 1 (Monthly on any range with data)", T.MIN_MONTHS === 1);
 
     // Sales series
     const series = T.salesSeries(store, filters, wk, ALL);
@@ -171,7 +171,7 @@
     if (ready) {
       const TR = w.HUFT_TRENDS, F = w.HUFT_UI.FMT;
       check("Default is 14D, daily, compare on", TR.state.preset === "14d" && TR.state.grain === "day" && TR.state.compare);
-      check("Period buttons are 7D, 14D, 30D, Custom", $$("#tr-presets [data-preset]").map((b) => b.textContent.trim()).join() === "7D,14D,30D,Custom");
+      check("Period buttons are 7D, 14D, 30D, 90D, All, Custom", $$("#tr-presets [data-preset]").map((b) => b.textContent.trim()).join() === "7D,14D,30D,90D,All,Custom");
       check("No zoom strip", !$(".recharts-brush, #trend-zoom"));
       check("Three headline cards in Home's markup", $$('[data-el^="tr-headline-"].insight').length === 3);
       // Trends equals Home: ask Home's card call with the same body.
@@ -194,7 +194,7 @@
       check("A second click closes it", await until(() => !el("tr-tree-open")));
       el("tr-tree-box-net").click();
       await until(() => !!el("tr-open-net"));
-      // Weekly, monthly gate, compare off.
+      // Weekly, monthly on any range, compare off.
       check("Weekly redraws", await redraw(() => $('#tr-grain [data-grain="week"]').click()));
       el("tr-open-net-table-toggle").click();
       await until(() => $$('[data-el="tr-open-net"] table.tv tbody th').length > 0);
@@ -202,7 +202,7 @@
       check("Weekly rows are weeks", rows.length > 0 && rows.every((r) => r.startsWith("Week of")), rows.join());
       el("tr-open-net-table-toggle").click();
       await redraw(() => $('#tr-grain [data-grain="month"]').click());
-      check("Monthly under 3 months shows the gate", /Monthly needs at least 3 months/.test(txt("tr-mix")));
+      check("Monthly works on 14D, no message", !/Monthly needs/.test(txt("tr-mix")) && !!$('[data-el="tr-open-net-plot"] svg.recharts-surface'));
       await redraw(() => $('#tr-grain [data-grain="day"]').click());
       await redraw(() => $('#tr-compare [data-compare="off"]').click());
       check("Compare off: no 'vs' on the tiles, movers ask to turn it on", !/vs previous/.test(txt("tr-kpis")) && /Turn Compare on/.test(txt("tr-movers")));

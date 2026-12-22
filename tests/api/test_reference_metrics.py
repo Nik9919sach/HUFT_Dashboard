@@ -85,6 +85,7 @@ def test_supply_numbers_match(conn, ref, name):
     rc.same([{"region": r, "m": by_region[r]} for r in regions], h["supplyRegionTop"], "supplyRegionTop")
 
 
+REFERENCE_MIN_MONTHS = 3
 TREND_CASES = [(c["name"], i) for c in (rc.load_reference()["cases"] if rc.HAVE else []) for i in range(len(c["trends"]))]
 
 
@@ -98,7 +99,8 @@ def test_trend_series_match(conn, ref, name, i):
     assert sales_dates == ref["dates"]["sales"] and supply_dates == ref["dates"]["supply"]
     inside = lambda ds: [d for d in ds if t["from"] <= d <= t["to"]]
     assert M.months_covered(inside(sales_dates)) == t["sales_months"]
-    gated = lambda ds: t["grain"] == "month" and M.months_covered(inside(ds)) < M.MIN_MONTHS
+    # The reference was saved when Monthly needed 3 months, so its cases follow that old rule.
+    gated = lambda ds: t["grain"] == "month" and M.months_covered(inside(ds)) < REFERENCE_MIN_MONTHS
     sp = [] if gated(sales_dates) else M.periods(sales_dates, t["grain"], t["from"], t["to"])
     up = [] if gated(supply_dates) else M.periods(supply_dates, t["grain"], t["from"], t["to"])
     rc.same(sp, t["sPeriods"], "sPeriods")
