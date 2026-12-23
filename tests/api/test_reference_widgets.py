@@ -83,7 +83,9 @@ def test_home_endpoints(client, ref, name):
     d = data(client, "/home/supply/by-platform", body)
     rc.same(d["rows"], [{"platform": p, "m": h["supplyPer"][p]} for p in h["covered"]], "supply.by-platform")
     rc.same(data(client, "/home/supply/by-warehouse", body)["rows"], h["supplyCities"], "supply.by-warehouse")
-    rc.same(data(client, "/home/insights", body)["items"], h["insights"], "insights")
+    # Insights changed on purpose on 23 Dec 2026 (one rule set for Home and Trends, api/insights.py),
+    # so they are no longer compared with the old page. Their numbers are checked in test_insights.py.
+    assert len(data(client, "/home/insights", body)["items"]) <= 4
 
 
 @pytest.mark.parametrize("name", NAMES)

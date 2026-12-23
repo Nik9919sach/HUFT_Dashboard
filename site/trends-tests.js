@@ -179,7 +179,7 @@
       check("Quick picks: latest day, 7, 14, 30, 90 days, this month, last month, all", $$("#date-range .cal-preset").map((b) => b.dataset.id).join() === P.map((p) => p.id).join() && P.length >= 6);
       check("The date line says which dates show and what they're compared with", /^Showing /.test(txt("date-line")) && /Compared with|doesn't reach back/.test(txt("date-compare")));
       check("No zoom strip", !$(".recharts-brush, #trend-zoom"));
-      check("Three headline cards in Home's markup", $$('[data-el^="tr-headline-"].insight').length === 3);
+      check("One to four headline cards in Home's markup", $$('[data-el^="tr-headline-"].insight').length >= 1 && $$('[data-el^="tr-headline-"].insight').length <= 4);
       // Trends equals Home: ask Home's card call with the same body.
       const body = Object.assign({}, TR.lastBody); delete body.grain;
       const home = (await w.HUFTApi.post("/home/cards/sales", body)).top;

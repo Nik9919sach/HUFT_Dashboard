@@ -16,9 +16,6 @@ def test_trends_rules_match_home():
     pairs = dict(re.findall(r"(\w+):\s*(\d+)", m.group(1)))
     for k in ("lowOsaPct", "lowListingPct", "lowFillRatePct"):
         assert int(pairs[k]) == API_RULES[k], k
-    js = (SITE / "insights.js").read_text(encoding="utf-8")
-    for k in ("lowOsaPct", "lowListingPct", "lowFillRatePct"):
-        assert re.search(k + r":\s*" + str(API_RULES[k]) + r"\b", js), k
 
 
 def test_every_slot_trends_draws_into_exists_once():

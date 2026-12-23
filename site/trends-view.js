@@ -1,6 +1,6 @@
 // Trends page drawing: React + Recharts (site/vendor/), written with htm so no build step is needed.
 // trends.js owns the data (API calls) and the controls. This file only draws what it is given.
-//   HUFTTrendView.headlines(el, props)  three headline cards, in Home's insight style
+//   HUFTTrendView.headlines(el, props)  up to four headline cards (api/insights.py), in Home's insight style
 //   HUFTTrendView.kpis(el, props)       four tiles: GMV at MRP, Units sold, Discount, Weighted OSA
 //   HUFTTrendView.tree(el, props)       the net sales tree as boxes, a click opens one metric's chart
 //   HUFTTrendView.mix(el, p)            platform mix, 100% stacked area of unit share
@@ -279,13 +279,19 @@
     crown: html`<svg viewBox="0 0 24 24"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z" /></svg>`,
     percent: html`<svg viewBox="0 0 24 24"><path d="M5 19L19 5" /><circle cx="7" cy="7" r="2.2" /><circle cx="17" cy="17" r="2.2" /></svg>`,
     shelf: html`<svg viewBox="0 0 24 24"><path d="M3 4h18M3 12h18M3 20h18" /><path d="M6 4v4h4V4M13 12v4h5v-4" /></svg>`,
+    pie: html`<svg viewBox="0 0 24 24"><path d="M12 3v9h9" /><path d="M20.5 15A9 9 0 1 1 9 3.5" /></svg>`,
+    store: html`<svg viewBox="0 0 24 24"><path d="M4 10v10h16V10" /><path d="M3 4h18l-1 6H4z" /><path d="M10 20v-5h4v5" /></svg>`,
+    truck: html`<svg viewBox="0 0 24 24"><path d="M2 7h12v9H2zM14 10h4l3 3v3h-7" /><circle cx="6" cy="18" r="1.8" /><circle cx="17" cy="18" r="1.8" /></svg>`,
+    alert: html`<svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z" /><path d="M12 10v5M12 18v.5" /></svg>`,
+    pin: html`<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.5-7-12a7 7 0 0 1 14 0c0 5.5-7 12-7 12z" /><circle cx="12" cy="9" r="2.5" /></svg>`,
+    map: html`<svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></svg>`,
   };
   function Headlines({ items, status, error, onRetry }) {
     if (!items && status === "error") return html`<div className="insights" data-el="tr-headlines"><p className="chart-empty tr-state" data-el="tr-headlines-error">
       ${"Couldn't load the headlines. " + (error || "")}${onRetry ? html` <button type="button" className="tv-toggle" onClick=${onRetry}>Retry</button>` : null}</p></div>`;
-    if (items && items.length === 1 && items[0].note) return html`<div className="insights tr-note-wrap" data-el="tr-headlines">
-      <p className="tr-note" data-el="tr-headline-note"><span className="tr-note-dot" aria-hidden="true"></span>${items[0].text}</p></div>`;
-    if (!items) return html`<div className="insights" data-el="tr-headlines" aria-busy=${status === "loading"}>${[0, 1, 2].map((i) => html`<div className="insight tr-skel-insight" key=${i}></div>`)}</div>`;
+    if (items && !items.length) return html`<div className="insights tr-note-wrap" data-el="tr-headlines">
+      <p className="tr-note" data-el="tr-headline-note"><span className="tr-note-dot" aria-hidden="true"></span>Nothing stands out for the picked filters.</p></div>`;
+    if (!items) return html`<div className="insights" data-el="tr-headlines" aria-busy=${status === "loading"}>${[0, 1, 2, 3].map((i) => html`<div className="insight tr-skel-insight" key=${i}></div>`)}</div>`;
     return html`<div className="insights" data-el="tr-headlines">${items.map((x, i) => html`<article className=${"insight insight-" + x.tone} key=${i} data-el=${"tr-headline-" + i}>
       <span className="insight-icon" aria-hidden="true">${ICON[x.icon] || ICON.crown}</span>
       <div><p className="insight-title">${x.title}${x.tone === "watch" ? html` <span className="insight-tag">Watch</span>` : null}</p>

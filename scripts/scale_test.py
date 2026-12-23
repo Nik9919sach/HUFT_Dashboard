@@ -95,7 +95,8 @@ def _synthetic_base(path, days=7, seed=7):
                 for brand in BRANDS[:3 if plat == "Blinkit" else 2]:
                     for cat in CATEGORIES[:5 if plat == "Blinkit" else 4]:
                         n = rnd.randint(1, 20)
-                        listing.append((day, plat, city, brand, cat, round(n * rnd.uniform(20, 95), 2), n))
+                        listing.append((day, plat, city, brand, cat, round(n * rnd.uniform(20, 95), 2), n,
+                                        round(rnd.uniform(500, 5000), 2)))
         loader.replace_day(conn, "fact_sales", day, sales)
         loader.replace_day(conn, "fact_listing", day, listing)
         loader.replace_day(conn, "fact_size", day, [k + (round(v, 2),) for k, v in sizes.items()])
@@ -211,7 +212,7 @@ def _calls(page):
     if page == "home":
         return [f"/api/v1/home/{p}" for p in HOME_CALLS]
     return ([f"/api/v1/trends/sales/{m}" for m in TRENDS_SALES] + [f"/api/v1/trends/availability/{m}" for m in TRENDS_AVAIL]
-            + [f"/api/v1/trends/supply/{m}" for m in TRENDS_SUPPLY] + ["/api/v1/trends/coverage"])
+            + [f"/api/v1/trends/supply/{m}" for m in TRENDS_SUPPLY] + ["/api/v1/trends/coverage", "/api/v1/trends/insights"])
 
 
 def _batch_click(c, page, body):

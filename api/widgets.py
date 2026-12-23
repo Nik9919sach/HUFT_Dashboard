@@ -210,11 +210,8 @@ def supply_by_warehouse(conn, f, body):
 
 
 def insights(conn, f, body):
-    if f.nothing_picked:
-        return {"items": []}
-    v, s = sales_view(conn, f), supply_view(conn, f)
-    return {"items": insights_mod.build(v["per_platform"], v["all_platforms"], M.city_table(conn, f),
-                                        M.region_totals(conn, f), s["per_platform"])}
+    """Home's What stands out: always compared with the period before (api/insights.py)."""
+    return {"items": insights_mod.build(conn, f, "home", True, "day")}
 
 
 def detail_metric(conn, f, body, key):
@@ -312,6 +309,14 @@ def trend_supply(conn, f, body, metric):
             "by_platform": {p: [_finite(s["perPlatform"][p][metric]) for s in series] for p in picked}}
 
 
+def trend_insights(conn, f, body):
+    """Trends' headline cards: the same rules as Home, compared only when Compare is on."""
+    compare = body.get("compare", True)
+    if not isinstance(compare, bool):
+        raise ApiError(422, "BAD_BODY", "'compare' must be true or false")
+    return {"items": insights_mod.build(conn, f, "trends", compare, _grain(body))}
+
+
 def trend_coverage(conn, f, body):
     inside = lambda ds: [d for d in ds if f.date_from <= d <= f.date_to]  # noqa: E731
     s, u = inside(_dates(conn, "rollup_sales_day", "date")), inside(_dates(conn, "fact_supply", "po_date"))
@@ -390,6 +395,7 @@ WIDGET_RULES = [(f"/home/{path}", "page:home", (lambda fn_: lambda conn, f, body
     ("/trends/availability/<metric>", "page:trends", _avail),
     ("/trends/supply/<metric>", "page:trends", trend_supply),
     ("/trends/coverage", "page:trends", trend_coverage),
+    ("/trends/insights", "page:trends", trend_insights),
 ]
 _MAP = Map([Rule(path, endpoint=i) for i, (path, _, _) in enumerate(WIDGET_RULES)], strict_slashes=False)
 BATCH_MAX = 40

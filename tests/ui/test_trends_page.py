@@ -81,8 +81,10 @@ def test_date_line(page):
 
 @el("tr-headlines")
 def test_headlines(page):
-    assert page.locator('[data-el^="tr-headline-"]').count() == 3
-    assert page.locator('[data-el="tr-headlines"].insights .insight .insight-title').count() == 3
+    # Up to four cards from api/insights.py, or one quiet line when nothing stands out.
+    n = page.locator('[data-el^="tr-headline-"].insight').count()
+    assert 1 <= n <= 4 or page.locator('[data-el="tr-headline-note"]').count() == 1, n
+    assert page.locator('[data-el="tr-headlines"].insights .insight .insight-title').count() == n
     shot(page, "tr-headlines")
 
 
@@ -312,8 +314,10 @@ def test_all_dates_monthly_equals_home(site, page):
 def test_compare_off(page):
     click_and_settle(page, '#tr-compare [data-compare="off"]')
     assert "Turn Compare on" in text(page, "tr-movers")
-    assert page.locator('[data-el="tr-headline-note"]').count() == 1      # one quiet line, not a card
-    assert page.locator('[data-el^="tr-headline-"].insight').count() == 0
+    # With Compare off the headlines keep the cards that need no comparison, and none of them
+    # compares with an earlier period.
+    heads = text(page, "tr-headlines")
+    assert "against the previous" not in heads and "a week before" not in heads, heads
     assert "vs previous" not in text(page, "tr-kpis")
     assert "Compared with" not in text(page, "date-line")
     click_and_settle(page, '#tr-compare [data-compare="on"]')
@@ -483,7 +487,7 @@ def test_days_past_the_data_cannot_be_picked_and_no_sales_says_so(page):
 @el("tr-headlines-error")
 def test_cards_failure_shows_retry_and_keeps_the_open_chart(site, browser):
     pg = open_trends(browser, site)
-    undo = fail_calls(pg, "**/api/v1/home/cards/sales")
+    undo = fail_calls(pg, "**/api/v1/trends/insights")
     d = draws(pg)
     pg.click("#page-trends #date-range .cal-btn")
     pg.click('#page-trends #date-range .cal-preset[data-id="7d"]')
@@ -493,7 +497,7 @@ def test_cards_failure_shows_retry_and_keeps_the_open_chart(site, browser):
     assert pg.locator('[data-el="tr-open-net-plot"]').count() == 1      # its own numbers loaded fine
     undo()
     pg.locator('[data-el="tr-headlines-error"] button').click()
-    wait(pg, "() => document.querySelectorAll('[data-el^=\"tr-headline-\"]').length === 3")
+    wait(pg, "() => document.querySelectorAll('[data-el^=\"tr-headline-\"]').length >= 1")
     pg.context.close()
 
 
