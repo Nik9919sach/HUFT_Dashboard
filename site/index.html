@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-19a">
+  <link rel="stylesheet" href="styles.css?v=2026-12-23a">
 </head>
 <body>
   <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
@@ -513,52 +513,100 @@
   <section class="page" id="page-settings" data-page="settings" aria-labelledby="title-settings" hidden>
     <header class="hero hero-slim"><div class="hero-inner"><div class="brand"><div>
 <h1 id="title-settings">Settings</h1>
-      <p class="hero-sub">Google Drive folders the daily files come from, and what was loaded</p>
+      <p class="hero-sub">Where the daily files come from, the run going now, and every past run</p>
     </div></div></div></header>
     <main class="set-main">
       <div class="set-offline" id="set-offline" hidden>
         Not connected to the dashboard service, so Settings cannot be shown. Start it with python -m api.serve.
       </div>
-      <section class="set-card set-banner is-idle" id="set-banner" aria-labelledby="set-banner-title">
-        <div class="set-banner-text">
-          <h2 id="set-banner-title">Loading…</h2>
-          <p class="set-status" id="set-status"></p>
-        </div>
-        <button type="button" class="set-btn set-btn-main" id="set-run" hidden>Run now</button>
-      </section>
-      <ol class="set-steps" aria-label="How daily files reach the dashboard">
-        <li><b>1</b><span>Drop the day's files into the linked Google Drive folder. Folders inside it, such as one per day, are fine. Keep the file names as they are.</span></li>
-        <li><b>2</b><span>The engine reads each file's columns, works out which report it is and loads only what is new.</span></li>
-        <li><b>3</b><span>The dashboard shows the new day. Anything that could not be loaded appears in red below, with the reason.</span></li>
-      </ol>
-      <div class="set-results">
-        <section class="set-card set-group set-bad" id="set-notloaded" aria-labelledby="set-notloaded-title" hidden>
-          <h3 id="set-notloaded-title"><span class="set-mark" aria-hidden="true"></span>Needs attention <span class="set-count">0</span></h3>
-          <ul class="set-list"></ul>
-        </section>
-        <section class="set-card set-group set-good" id="set-loaded" aria-labelledby="set-loaded-title" hidden>
-          <h3 id="set-loaded-title"><span class="set-mark" aria-hidden="true"></span>Loaded <span class="set-count">0</span></h3>
-          <ul class="set-list"></ul>
-          <button type="button" class="set-btn set-btn-quiet set-more" id="set-more" hidden></button>
+      <div class="set-layout">
+        <aside class="set-side" aria-label="Run">
+          <section class="set-run" id="set-runcard" aria-labelledby="set-run-title" aria-live="polite">
+            <div>
+              <span class="set-run-state" id="set-run-state">Loading…</span>
+              <h2 id="set-run-title">Loading…</h2>
+            </div>
+            <div id="set-barbox" hidden>
+              <div class="set-bar-row"><span id="set-pct"></span><span id="set-left"></span></div>
+              <div class="set-bar" id="set-bar" role="progressbar" aria-label="Whole run" aria-valuemin="0" aria-valuemax="100"><div class="set-bar-fill" id="set-bar-fill"></div></div>
+            </div>
+            <ol class="set-steps" id="set-steps" aria-label="Steps"></ol>
+            <p class="set-now" id="set-now" hidden></p>
+            <div class="set-run-actions">
+              <button type="button" class="set-btn set-btn-main" id="set-run" hidden>Run now</button>
+              <button type="button" class="set-btn set-stop" id="set-stop" hidden>Stop after this file</button>
+            </div>
+          </section>
+          <section class="set-card" aria-label="Status">
+            <dl class="set-facts" id="set-facts"></dl>
+            <p class="set-alert" id="set-alert" role="status" hidden></p>
+            <div class="set-side-actions">
+              <button type="button" class="set-btn" id="set-full" hidden>Rebuild everything</button>
+            </div>
+            <p class="set-note" id="set-full-note" hidden>Rebuild everything reads every file again and rebuilds every day. Use it if a number looks wrong. It takes longer than a normal run.</p>
+            <p class="set-note set-viewer" id="set-viewer" hidden>Only an admin can link folders or start a run. Sign in with an admin account to change these.</p>
+          </section>
+        </aside>
+
+        <section class="set-card set-panel" aria-label="Details">
+          <div class="set-tabs" role="tablist" aria-label="Settings sections">
+            <button type="button" class="set-tab" role="tab" id="set-tab-live" aria-controls="set-pane-live" aria-selected="true" data-tab="live">This run</button>
+            <button type="button" class="set-tab" role="tab" id="set-tab-files" aria-controls="set-pane-files" aria-selected="false" data-tab="files">Files <span class="set-tab-count" id="set-count-files"></span></button>
+            <button type="button" class="set-tab" role="tab" id="set-tab-history" aria-controls="set-pane-history" aria-selected="false" data-tab="history">Run history</button>
+            <button type="button" class="set-tab" role="tab" id="set-tab-folders" aria-controls="set-pane-folders" aria-selected="false" data-tab="folders">Folders</button>
+          </div>
+
+          <div role="tabpanel" id="set-pane-live" aria-labelledby="set-tab-live" class="set-pane">
+            <p class="set-sum" id="set-live-sum"></p>
+            <ul class="set-list" id="set-live"></ul>
+          </div>
+
+          <div role="tabpanel" id="set-pane-files" aria-labelledby="set-tab-files" class="set-pane" hidden>
+            <div class="set-tools">
+              <label class="set-field set-grow">Search
+                <input type="search" id="set-search" placeholder="File name or day, like 2026-11-14" autocomplete="off"></label>
+              <div class="set-pills" role="group" aria-label="Show">
+                <button type="button" class="set-pill" id="set-show-all" aria-pressed="true">All <span id="set-n-all"></span></button>
+                <button type="button" class="set-pill" id="set-show-bad" aria-pressed="false">Not loaded <span id="set-n-bad"></span></button>
+              </div>
+            </div>
+            <div id="set-days"></div>
+          </div>
+
+          <div role="tabpanel" id="set-pane-history" aria-labelledby="set-tab-history" class="set-pane" hidden>
+            <div class="set-tools" style="justify-content: space-between; align-items: center">
+              <p class="set-sum">One row per run. Open a run to see its files.</p>
+              <a class="set-btn set-link" id="set-excel" href="/api/v1/settings/runs.xlsx" download style="display: inline-flex; align-items: center; text-decoration: none">Download log as Excel</a>
+            </div>
+            <ul class="set-runs" id="set-runs"></ul>
+          </div>
+
+          <div role="tabpanel" id="set-pane-folders" aria-labelledby="set-tab-folders" class="set-pane" hidden>
+            <ul class="set-folders" id="set-folders"></ul>
+            <form class="set-add" id="set-add" hidden>
+              <h3>Add a folder</h3>
+              <fieldset class="set-kinds">
+                <legend>Where are the files?</legend>
+                <label><input type="radio" name="set-kind" value="local" checked> Folder on this computer</label>
+                <label class="is-off"><input type="radio" name="set-kind" value="drive" disabled> Google Drive link (later)</label>
+              </fieldset>
+              <div class="set-add-row">
+                <label class="set-field set-grow">Folder path
+                  <input id="set-ref" type="text" placeholder="G:\My Drive\HUFT_Generated_Data" required autocomplete="off"></label>
+                <label class="set-field" style="flex: 0 1 220px">Name (optional)
+                  <input id="set-label" type="text" maxlength="120" placeholder="Daily platform files" autocomplete="off"></label>
+              </div>
+              <div class="set-add-row">
+                <button type="button" class="set-btn" id="set-test-btn">Test folder</button>
+                <button type="submit" class="set-btn set-btn-main">Link folder</button>
+              </div>
+              <p class="set-test" id="set-test" role="status" hidden></p>
+              <p class="set-note" style="margin: 0">A Google Drive for desktop folder, like G:\My Drive\..., works the same as any folder on this computer.</p>
+            </form>
+            <p class="set-msg" id="set-msg" role="status" aria-live="polite"></p>
+          </div>
         </section>
       </div>
-      <section class="set-card" aria-labelledby="set-folders-title">
-        <div class="set-head">
-          <div><h3 id="set-folders-title">Linked folders</h3>
-            <p class="set-note">Set up once. The engine checks these folders on every run.</p></div>
-        </div>
-        <ul class="set-folders" id="set-folders"></ul>
-        <form class="set-add" id="set-add" hidden>
-          <label class="set-field"><span>Where</span>
-            <select id="set-kind"><option value="drive">Google Drive folder</option><option value="local">Folder on this computer</option></select></label>
-          <label class="set-field set-grow"><span>Folder link or path</span>
-            <input id="set-ref" type="text" placeholder="https://drive.google.com/drive/folders/…" required></label>
-          <label class="set-field"><span>Name (optional)</span><input id="set-label" type="text" maxlength="120" placeholder="Daily platform files"></label>
-          <button type="submit" class="set-btn">Link folder</button>
-        </form>
-        <p class="set-note set-viewer" id="set-viewer" hidden>Only an admin can link folders or start a run. Sign in with an admin account to change these.</p>
-        <p class="set-msg" id="set-msg" role="status" aria-live="polite"></p>
-      </section>
     </main>
   </section>
   </div>
@@ -591,8 +639,8 @@
   <script src="category-icons.js?v=2026-12-14a"></script>
   <script src="app.js?v=2026-12-14a"></script>
   <script src="trends-core.js?v=2026-12-14a"></script>
-  <script src="trends.js?v=2026-12-19a"></script>
+  <script src="trends.js?v=2026-12-23a"></script>
   <script src="nav.js?v=2026-12-14a"></script>
-  <script src="settings.js?v=2026-12-14a"></script>
+  <script src="settings.js?v=2026-12-23a"></script>
 </body>
 </html>

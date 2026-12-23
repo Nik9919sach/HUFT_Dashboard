@@ -7,11 +7,26 @@ This is for whoever runs the dashboard on a server: Nikhil's PC for testing, HUF
 One service does everything, from one address and one sign-in:
 
 - Serves the dashboard pages (Home, Trends, Settings) and the numbers behind them.
-- **Settings** page: an admin links one or more Google Drive folders and presses **Run now**.
+- **Settings** page (redesigned 23 Dec 2026): the run on the left, four tabs on the right.
+  - **Run card**: the five steps of a run (Finding files, Checking what is new, Copying new files, Rebuilding numbers, Filling the dashboard), a bar with the share done and the time left, the file being read now, **Run now** and **Stop after this file**.
+  - **Status**: last finished run, next daily run, how many days the dashboard holds, the code version, and a red note when something needs you (a restart after new code, a problem in the last run). **Rebuild everything** reads every file again and rebuilds every day, for when a number looks wrong.
+  - **This run**: every new or changed file as it loads, with what happened to it.
+  - **Files**: every file, one group per day folder, with a search box and a Not loaded filter.
+  - **Run history**: one row per run (when, started by, new, changed, skipped, failed, time). A row opens that run's files. **Download log as Excel** gives the same as a file (sheet Runs and sheet Files).
+  - **Folders**: link a folder, **Test folder** first (how many files, how many day folders, how big), pause, unlink (asked inside the page).
 - **The daily run** starts by itself at `run_time` (07:00 by default). It also catches up a day the computer was off, and tries again an hour after a run with a problem.
 - Each run picks up only files that are new or changed since they were last seen, works out which report each file is from its column headers, rebuilds the numbers, and **fills the dashboard's database**. The open dashboard shows the new days on its next click. No restart, no extra command.
 - When the service starts, it fills in any days the dashboard's database is missing.
-- The Settings page shows every file in two lists: **Loaded** (green) and **Not loaded** (red, with the reason), how many days the dashboard holds, and which code version is running.
+
+## Why runs are fast now (23 Dec 2026)
+
+- A file on this computer with the same size and modified time as last run is skipped without being opened. Only new or changed files are read to work out a checksum. Before this, every run read every file from start to end (5.7 GB for the 90 day folder), which is why a run looked stuck on the old file count. The first run after this update reads each file once more to note its size and time.
+- The rebuild keeps the stacked sales table in `data_dir/cache/` and reads only the sales files added since the last build. If an older file changes, or the code changes, it reads them all again.
+- Filling the dashboard's database writes only the days whose rows changed (each day's rows have a fingerprint in the `fill_days` table).
+- The result is the same as rebuilding everything: this was checked on 30 days of generated data, every summary file byte for byte and every database table row for row.
+- Stop ends a run after the file it is on. Files already copied stay loaded, and the next run does the rebuild.
+
+Timings in the cloud on generated data: a run with nothing new, about 1 second. Adding 1 day to 30 days, about 33 seconds (copy 6 s, rebuild 19 s, fill 9 s). A first load of 30 days, about 3.5 minutes.
 
 ## Start it
 
@@ -53,7 +68,7 @@ The service signs in to Drive with a **service account**: a robot Google account
 3. In Google Drive, share the folder with the daily files with the service account's email address (ends in `iam.gserviceaccount.com`), as Viewer.
 4. On the Settings page, sign in, choose *Google Drive folder*, paste the folder's link, and press **Link folder**, then **Run now**.
 
-A folder on the same computer also works (*Folder on this computer*), which is handy for testing without Drive.
+A folder on the same computer also works (*Folder on this computer*). A Google Drive for desktop folder such as `G:\My Drive\HUFT_Generated_Data` counts as one, and this is how the dashboard reads Drive today. The direct Drive link is parked for a later talk, so the Settings page shows it as later.
 
 ## Where the data is kept
 
