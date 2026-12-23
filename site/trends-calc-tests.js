@@ -118,28 +118,7 @@
     check("Average net sales: mean of the periods", near(C.averagePeriod("net", s), 200));
     check("Nothing sold: no average", C.averagePeriod("aov", { net_sales: [null], units_sold: [null], cities_where_sold: [null] }) === null);
 
-    // ---------- headlines ----------
-    const base = { net_sales: 1000, cities_where_sold: 100, aov: 10, asp: 3, atq: 10 / 3, discount_pct: 20, weighted_osa_pct: 90 };
-    const plats = (z) => [{ platform: "Blinkit", m: { discount_pct: 20, weighted_osa_pct: 92 } }, { platform: "Zepto", m: { discount_pct: 22, weighted_osa_pct: z } },
-      { platform: "Instamart", m: { discount_pct: 10, weighted_osa_pct: 88 } }];
-    const h = C.headlines({ now: Object.assign({}, base, tNow, { discount_pct: 20.2 }), prev: base, platformsNow: plats(84), platformsPrev: plats(90), days: 14 });
-    check("Three headlines", h.length === 3, h.length);
-    check("Net sales headline names the driver in words", h[0].title === "Net sales rose, mostly through bigger orders", h[0].title);
-    check("Discount within half a point held steady", h[1].title === "Discount held steady", h[1].title);
-    check("Stock slipped on the platform that fell most, marked Watch", h[2].title === "Stock slipped on Zepto" && h[2].tone === "watch", h[2].title);
-    check("Headlines repeat no number from the tiles or tree", h.every((x) => !/\d/.test(x.title + x.text.replace(/\d+ days/g, ""))), h.map((x) => x.text).join(" | "));
-    const steady = C.headlines({ now: Object.assign({}, base, { net_sales: 1010 }), prev: base, platformsNow: plats(90), platformsPrev: plats(90), days: 14 });
-    check("A small move held steady, within 2%", steady[0].title === "Net sales held steady" && /2%/.test(steady[0].text), steady[0].title + " " + steady[0].text);
-    check("Stock within a point held steady", steady[2].title === "Stock held steady" && steady[2].tone === "info");
-    const down = C.headlines({ now: Object.assign({}, base, { net_sales: 800, cities_where_sold: 80, aov: 10, asp: 3, atq: 10 / 3, discount_pct: 23 }), prev: base,
-      platformsNow: [{ platform: "Zepto", m: { discount_pct: 23, weighted_osa_pct: 95 } }], platformsPrev: [{ platform: "Zepto", m: { discount_pct: 20, weighted_osa_pct: 90 } }], days: 7 });
-    check("Net sales fell through fewer orders", down[0].title === "Net sales fell, mostly through fewer orders", down[0].title);
-    check("Discount went up", down[1].title === "Discount went up", down[1].title);
-    check("Stock improved", down[2].title === "Stock improved on Zepto", down[2].title);
-    const none = C.headlines({ now: base, prev: null, platformsNow: [], platformsPrev: [], days: 14 });
-    check("No previous period: one headline says so", none.length === 1 && none[0].title === "Nothing to compare yet" && none[0].note === true);
-    const off = C.headlines({ now: base, prev: null, off: true, platformsNow: [], platformsPrev: [], days: 14 });
-    check("Compare off: one headline says so", off.length === 1 && off[0].title === "Compare is off");
+    // The headline cards are built on the server now (api/insights.py, tests/api/test_insights.py).
 
     // ---------- sizes and labels ----------
     check("Size classes at the breakpoints", [319, 480, 767, 768, 1023, 1024, 1599, 1600, 2560].map(C.sizeClass).join() === "xs,sm,sm,md,md,lg,lg,xl,xl", [319, 480, 767, 768, 1023, 1024, 1599, 1600, 2560].map(C.sizeClass).join());
@@ -197,14 +176,6 @@
     check("Cell label of a gap is empty", C.cellLabel(null, { below: 80 }, true) === "");
 
     // ---------- review findings (independent review, 18 Dec) ----------
-    const plat = (rows) => rows.map((r) => ({ platform: r[0], m: { weighted_osa_pct: r[1] } }));
-    const mixed = C.headlines({ now: { net_sales: 100, discount_pct: 10 }, prev: { net_sales: 100, discount_pct: 10 }, days: 14,
-      platformsNow: plat([["Blinkit", 84.4], ["Instamart", 83], ["Zepto", 80.2]]), platformsPrev: plat([["Blinkit", 80], ["Instamart", 80], ["Zepto", 80]]) })[2];
-    check("Stock: a rise on some platforms and none falling is not held steady", mixed.title === "Stock improved on Blinkit and Instamart" && mixed.text === "Zepto held.", JSON.stringify(mixed));
-    const fromZero = C.headlines({ now: { net_sales: 500, discount_pct: 10 }, prev: { net_sales: 0, discount_pct: 10 }, days: 7, platformsNow: [], platformsPrev: [] })[0];
-    check("Net sales up from nothing is not held steady", fromZero.title === "Net sales started" && /no sales in the previous 7 days/.test(fromZero.text), JSON.stringify(fromZero));
-    const bothZero = C.headlines({ now: { net_sales: 0, discount_pct: 0 }, prev: { net_sales: 0, discount_pct: 0 }, days: 7, platformsNow: [], platformsPrev: [] })[0];
-    check("No sales in either period says so", bothZero.title === "No sales in either period", JSON.stringify(bothZero));
     const dd = ["2026-10-19", "2026-10-20", "2026-12-16", "2026-12-17"];
     const cl = C.clampToData("2026-12-10", "2027-01-20", dd);
     check("Custom dates past the data end at the last day of data", cl.from === "2026-12-10" && cl.to === "2026-12-17" && cl.clamped && !cl.none, JSON.stringify(cl));
@@ -221,11 +192,6 @@
     check("Chart summary with no numbers says so", C.lineSummary("Net sales", ["4 Dec"], [null], fmtT) === "Net sales: no numbers in the picked dates.");
 
     // ---------- Top line option A and Cities option A (19 Dec) ----------
-    const offH = C.headlines({ off: true, days: 14 });
-    check("Compare off gives one note line, not a card", offH.length === 1 && offH[0].note === true && /Compare is off/.test(offH[0].text), JSON.stringify(offH));
-    const noPrevH = C.headlines({ now: { net_sales: 1 }, prev: null, days: 30 });
-    check("No earlier data gives one note line", noPrevH.length === 1 && noPrevH[0].note === true && /nothing earlier to compare/.test(noPrevH[0].text), JSON.stringify(noPrevH));
-    check("Headlines with a comparison are cards, not a note", C.headlines({ now: { net_sales: 100, discount_pct: 10 }, prev: { net_sales: 100, discount_pct: 10 }, days: 7, platformsNow: [], platformsPrev: [] }).every((h) => !h.note));
     const ml = C.moverList([{ city: "A", change: 5 }, { city: "B", change: 2 }], [{ city: "C", change: -4 }, { city: "D", change: -1 }]);
     check("Movers in one list: biggest rise first, biggest fall last", ml.map((r) => r.city).join("") === "ABDC", ml.map((r) => r.city).join(""));
     const cd = C.changeDomain([310000, -120000, 50000]);

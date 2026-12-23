@@ -457,10 +457,14 @@ ROLLUPS_HELD = {"rollup_sales_day": ", ".join(SALES_SUMS), "rollup_listing_day":
                 "rollup_size_day": "category_size_sp"}
 
 
+FULL_HELD = 8      # entries of _FULL: the three rollups and the variant days (api/insights.py), per data version
+WARMERS = []       # more tables to read into memory after a load (registered by api/insights.py)
+
+
 def _full(conn, table):
     cols = ROLLUPS_HELD[table]
     key = ("full", _data_version(conn), table)
-    return _single_flight(_FULL, 6, key, lambda: _Part(conn.execute(
+    return _single_flight(_FULL, FULL_HELD, key, lambda: _Part(conn.execute(
         f"SELECT date, platform, city, {cols} FROM {table} ORDER BY date, platform, city").fetchall(),
         cols.count(",") + 1))
 
@@ -470,6 +474,8 @@ def warm(conn):
     for table in ROLLUPS_HELD:
         _full(conn, table)
     _listing_rows(conn)
+    for fn in WARMERS:
+        fn(conn)
 
 
 def _build_cube(conn, f):

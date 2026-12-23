@@ -4,7 +4,8 @@
 // Page order: headlines, four KPI tiles, the net sales tree (a box opens its chart), platform mix
 // and discount, supply, availability by platform, cities that moved.
 // Every number comes from the API, worked out by the same formulas as Home:
-//   /home/cards/sales            the tiles, the tree boxes and the headlines (Home's numbers)
+//   /home/cards/sales            the tiles and the tree boxes (Home's numbers)
+//   /trends/insights             the headline cards: Home's insight rules (api/insights.py) over these dates
 //   /trends/sales/<metric>       one value per period, as Home shows with that period as its dates
 //   /trends/availability/<m>     the heatmap
 //   /trends/supply/<metric>      ordered, received, lost, fill rate
@@ -16,11 +17,11 @@
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-23a";
+  const VERSION = "2026-12-23b";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
     "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
-  // Home's insight rules (site/insights.js RULES and api/insights.py), kept the same by a test.
+  // Home's insight rules (api/insights.py RULES), kept the same by a test.
   const RULES = { lowOsaPct: 80, lowListingPct: 50, lowFillRatePct: 85 };
   const MOVER_MIN_NET_SALES = 200000;   // ₹2 L: cities under this in both periods are left out
   const MOVERS_EACH = 8;
@@ -189,6 +190,8 @@
     Object.keys(res).forEach((k) => { res[k] = { status: "loading", value: res[k].value, stale: !!res[k].value }; });
     if (!ctx) ctx = nextCtx;
     ask("cards", "/home/cards/sales", now);
+    // Headlines: the same rules as Home's What stands out, compared only when Compare is on.
+    ask("insights", "/trends/insights", Object.assign({}, nowG, { compare: !!state.compare }));
     if (compare) ask("cards:prev", "/home/cards/sales", before);
     SALES_NOW.forEach((m) => ask("now:" + m, "/trends/sales/" + m, nowG));
     if (compare) SALES_PREV.forEach((m) => ask("prev:" + m, "/trends/sales/" + m, beforeG));
@@ -243,14 +246,12 @@
   const gateText = (dates) => "No data in the picked dates for this chart." + (dates.length ? " The data covers " + C().rangeText(dates[0], dates[dates.length - 1]) + "." : "");
 
   function headlineProps() {
-    const n = val("cards"), p = val("cards:prev");
-    const r = res.cards;
-    if (!n) {
-      const st = stOf(["cards"]);
+    const d = val("insights");
+    if (!d) {
+      const st = stOf(["insights"]);
       return { items: null, status: st.status, error: st.error, onRetry: st.onRetry };
     }
-    return { items: C().headlines({ now: n.top, prev: ctx.compare ? p && p.top : null, platformsNow: n.per_platform, platformsPrev: p ? p.per_platform : [],
-      days: ctx.days, off: !ctx.offOn }), status: "ok" };
+    return { items: d.items, status: "ok" };
   }
 
   const TILES = [
@@ -286,7 +287,7 @@
         value: n ? UI.FMT[t.fmt](a) : res.cards && res.cards.status === "error" ? "–" : "…",
         badge: n && p ? C().change(t, a, b) : null,
         // With nothing to compare, the note line above the tiles says so once.
-        note: !n && res.cards && res.cards.status === "error" ? "Couldn't load. Retry in the headlines." : "",
+        note: !n && res.cards && res.cards.status === "error" ? "Couldn't load. Retry in the tree below." : "",
         prevText: p ? UI.FMT[t.fmt](b) : null,
         spark: tileSpark(t) };
     });

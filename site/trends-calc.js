@@ -260,72 +260,7 @@
     return sn / n;
   }
 
-  // ---------- headline cards ----------
-  // Three sentences in words: net sales and what drove it, discount, stock. No numbers that the
-  // tiles or the tree show. in: { now, prev, platformsNow, platformsPrev, days, off }.
-  const DRIVER = {
-    orders: { up: "more orders", down: "fewer orders", sayUp: "More cities bought HUFT", sayDown: "Fewer cities bought HUFT", other: "the number of orders" },
-    atq: { up: "bigger orders", down: "smaller orders", sayUp: "Each order had more units", sayDown: "Each order had fewer units", other: "units per order" },
-    asp: { up: "higher prices", down: "lower prices", sayUp: "Each unit sold for more", sayDown: "Each unit sold for less", other: "prices per unit" },
-  };
-  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-  const joinAnd = (list) => (list.length < 2 ? list.join("") : list.slice(0, -1).join(", ") + " and " + list[list.length - 1]);
-  function netHeadline(now, prev, days) {
-    if (!(prev.net_sales > 0)) {
-      if (now.net_sales > 0) return { tone: "info", icon: "crown", title: "Net sales started", text: "There were no sales in the previous " + days + " days." };
-      return { tone: "info", icon: "crown", title: "No sales in either period", text: "Try a longer range or all cities." };
-    }
-    const chg = now.net_sales / prev.net_sales - 1;
-    if (!finite(chg) || Math.abs(chg) < 0.02) return { tone: "info", icon: "crown", title: "Net sales held steady", text: "Within 2% of the previous " + days + " days." };
-    const path = treePath(now, prev);
-    const k = path[path.length - 1];
-    const d = DRIVER[k];
-    const word = chg > 0 ? "rose" : "fell";
-    if (!d) return { tone: "info", icon: "crown", title: "Net sales " + word, text: "Compared with the previous " + days + " days." };
-    const up = logChange(now, prev, k === "orders" ? "cities_where_sold" : k) > 0;
-    const others = Object.keys(DRIVER).filter((x) => x !== k).map((x) => DRIVER[x].other);
-    return { tone: "info", icon: "crown", title: "Net sales " + word + ", mostly through " + (up ? d.up : d.down),
-      text: (up ? d.sayUp : d.sayDown) + ". " + cap(joinAnd(others)) + " moved less." };
-  }
-  function discountHeadline(now, prev, pn, pp, days) {
-    const d = now.discount_pct - prev.discount_pct;
-    if (!finite(d) || Math.abs(d) < 0.5) return { tone: "info", icon: "percent", title: "Discount held steady", text: "Within half a point of the previous " + days + " days." };
-    const before = new Map(pp.map((p) => [p.platform, p.m.discount_pct]));
-    const moves = pn.filter((p) => finite(p.m.discount_pct) && finite(before.get(p.platform)))
-      .map((p) => ({ name: p.platform, d: p.m.discount_pct - before.get(p.platform) }));
-    const most = moves.length > 1 ? moves.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a)) : null;
-    return { tone: "info", icon: "percent", title: "Discount went " + (d > 0 ? "up" : "down"),
-      text: most ? most.name + " moved it the most." : "Compared with the previous " + days + " days." };
-  }
-  function stockHeadline(pn, pp) {
-    const before = new Map(pp.map((p) => [p.platform, p.m.weighted_osa_pct]));
-    const moves = pn.filter((p) => finite(p.m.weighted_osa_pct) && finite(before.get(p.platform)))
-      .map((p) => ({ name: p.platform, d: p.m.weighted_osa_pct - before.get(p.platform) }));
-    if (!moves.length) return { tone: "info", icon: "shelf", title: "No stock data to compare", text: "Weighted OSA is missing in one of the two periods." };
-    const fell = moves.filter((m) => m.d <= -1).sort((a, b) => a.d - b.d);
-    if (fell.length) {
-      const rest = moves.filter((m) => m.d > -1).map((m) => m.name);
-      const text = fell.length > 1 ? "It slipped on " + joinAnd(fell.slice(1).map((m) => m.name)) + " too." : rest.length ? joinAnd(rest) + " held." : "Compared with the previous period.";
-      return { tone: "watch", icon: "shelf", title: "Stock slipped on " + fell[0].name, text: text };
-    }
-    if (moves.every((m) => m.d >= 1)) {
-      return { tone: "info", icon: "shelf", title: "Stock improved" + (moves.length === 1 ? " on " + moves[0].name : ""),
-        text: moves.length === 1 ? "Weighted OSA rose." : "Weighted OSA rose on every picked platform." };
-    }
-    const rose = moves.filter((m) => m.d >= 1).sort((a, b) => b.d - a.d);
-    if (rose.length) {
-      return { tone: "info", icon: "shelf", title: "Stock improved on " + joinAnd(rose.map((m) => m.name)),
-        text: joinAnd(moves.filter((m) => m.d < 1).map((m) => m.name)) + " held." };
-    }
-    return { tone: "info", icon: "shelf", title: "Stock held steady", text: "Weighted OSA stayed within a point on " + (moves.length === 1 ? moves[0].name : "every platform") + "." };
-  }
-  function headlines(x) {
-    // Nothing to compare: one quiet line, not a card.
-    if (x.off) return [{ note: true, tone: "info", title: "Compare is off", text: "Compare is off, so changes are hidden. Turn it back on to see what changed." }];
-    if (!x.now || !x.prev) return [{ note: true, tone: "info", title: "Nothing to compare yet", text: "There is nothing earlier to compare with for the previous " + x.days + " days yet, so changes are hidden." }];
-    return [netHeadline(x.now, x.prev, x.days), discountHeadline(x.now, x.prev, x.platformsNow || [], x.platformsPrev || [], x.days),
-      stockHeadline(x.platformsNow || [], x.platformsPrev || [])];
-  }
+  // The headline cards are built on the server now, by the same rules as Home (api/insights.py).
 
   // ---------- layout helpers ----------
   function sizeClass(w) {
@@ -403,7 +338,7 @@
     addDays: addDays, dayCount: dayCount, autoGrain: autoGrain, presetRange: presetRange, previousRange: previousRange, hasPrevious: hasPrevious,
     movingAverage: movingAverage, movingAverageByDate: movingAverageByDate, rangeText: rangeText, dayLabel: dayLabel, alignPrevious: alignPrevious, scaledAny: scaledAny, partLabel: partLabel, periodDates: periodDates, percentile: percentile, usualBand: usualBand, aboveBand: aboveBand,
     rankMovers: rankMovers, heatScale: heatScale, cellLabel: cellLabel, heatCellWidth: heatCellWidth, clampToData: clampToData, moverList: moverList, changeDomain: changeDomain, treeNote: treeNote, lineSummary: lineSummary, change: change, treePath: treePath, averagePeriod: averagePeriod,
-    headlines: headlines, sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
+    sizeClass: sizeClass, labelEvery: labelEvery, labelPoints: labelPoints, spreadLabels: spreadLabels,
     shortNum: shortNum, tableOf: tableOf, tsv: tsv, stackShares: stackShares,
   };
 })(typeof window !== "undefined" ? window : globalThis);
