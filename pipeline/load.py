@@ -7,6 +7,9 @@ Rules (CLAUDE.md and the rulebook doc):
 - Keep only the columns the page needs. Everything else, including any customer level
   column, is dropped here.
 """
+import hashlib
+import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -62,17 +65,81 @@ def _clean_keys(frame, keys):
     return frame
 
 
-def load_all_offtake(data_dir):
-    """Stack the four offtake files and any sales files the engine loaded, all brands,
-    only the columns we keep. A later row with the same key replaces an earlier one."""
-    frames = [
-        pd.read_csv(path, usecols=list(KEEP_COLUMNS), dtype={c: str for c in TEXT_COLUMNS})
-        for path in _base_and_inbox(data_dir, OFFTAKE_FILES, "sales")
-    ]
-    if not frames:
-        raise FileNotFoundError(f"No sales files in {data_dir}")
+def _read_offtake(paths):
+    return [pd.read_csv(path, usecols=list(KEEP_COLUMNS), dtype={c: str for c in TEXT_COLUMNS}) for path in paths]
+
+
+def _stack(frames):
     stacked = _clean_keys(pd.concat(frames, ignore_index=True), TEXT_COLUMNS)
     return stacked.drop_duplicates(subset=TEXT_COLUMNS, keep="last").reset_index(drop=True)
+
+
+CACHE_DIR = "cache"
+OFFTAKE_CACHE = "offtake_stack.pkl"
+OFFTAKE_MANIFEST = "offtake_stack.json"
+
+
+def _code_stamp():
+    """Changes when this file changes, so a cache made by older code is never used."""
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+
+
+def _stat(path):
+    st = Path(path).stat()
+    return [Path(path).name, st.st_size, st.st_mtime_ns]
+
+
+def clear_cache(data_dir):
+    """Rebuild everything: the next build reads every sales file again."""
+    for name in (OFFTAKE_CACHE, OFFTAKE_MANIFEST):
+        p = Path(data_dir) / CACHE_DIR / name
+        if p.exists():
+            p.unlink()
+
+
+def load_all_offtake(data_dir, cache=False):
+    """Stack the four offtake files and any sales files the engine loaded, all brands,
+    only the columns we keep. A later row with the same key replaces an earlier one.
+
+    cache=True (the engine's rebuild): keep the stacked table in data_dir/cache/. The engine only ever
+    adds inbox files, named so that they sort after the older ones. So when every file the cache was
+    made from is still there unchanged and first in the list, only the files after them are read and
+    stacked on top. "A later row replaces an earlier one" gives the same table as reading them all.
+    Anything else (a base file changed, a file removed, new code) reads everything again."""
+    paths = _base_and_inbox(data_dir, OFFTAKE_FILES, "sales")
+    if not paths:
+        raise FileNotFoundError(f"No sales files in {data_dir}")
+    if not cache:
+        return _stack(_read_offtake(paths))
+    folder = Path(data_dir) / CACHE_DIR
+    pkl, manifest = folder / OFFTAKE_CACHE, folder / OFFTAKE_MANIFEST
+    stats = [_stat(p) for p in paths]
+    stamp = _code_stamp()
+    old = None
+    if pkl.exists() and manifest.exists():
+        try:
+            info = json.loads(manifest.read_text(encoding="utf-8"))
+            used = info.get("files", [])
+            if info.get("code") == stamp and len(used) <= len(stats) and stats[:len(used)] == used:
+                old = (pd.read_pickle(pkl), len(used))
+        except (OSError, ValueError, EOFError, KeyError, TypeError, AttributeError, ImportError):
+            old = None
+    if old is not None and old[1] == len(stats):
+        return old[0]
+    if old is not None:
+        added = _clean_keys(pd.concat(_read_offtake(paths[old[1]:]), ignore_index=True), TEXT_COLUMNS)
+        both = pd.concat([old[0], added], ignore_index=True)
+        result = both.drop_duplicates(subset=TEXT_COLUMNS, keep="last").reset_index(drop=True)
+    else:
+        result = _stack(_read_offtake(paths))
+    folder.mkdir(parents=True, exist_ok=True)
+    tmp = pkl.with_name(pkl.name + ".part")
+    result.to_pickle(tmp)
+    os.replace(tmp, pkl)
+    tmp = manifest.with_name(manifest.name + ".part")
+    tmp.write_text(json.dumps({"code": stamp, "files": stats}), encoding="utf-8")
+    os.replace(tmp, manifest)
+    return result
 
 
 def load_category_size(data_dir):
@@ -103,9 +170,9 @@ def load_huft_master(data_dir):
     return out.drop_duplicates(["platform", "product_id"]).reset_index(drop=True)
 
 
-def load_huft_offtake(data_dir):
+def load_huft_offtake(data_dir, cache=False):
     """HUFT rows only, with clean column names and numbers ready to add up."""
-    offtake = load_all_offtake(data_dir)
+    offtake = load_all_offtake(data_dir, cache=cache)
     keys = huft_product_keys(data_dir)
     huft = offtake.merge(keys, on=["Platform", "Product ID"], how="inner")
     huft = huft.rename(columns=KEEP_COLUMNS)[list(KEEP_COLUMNS.values())]

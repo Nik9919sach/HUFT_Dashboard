@@ -4,6 +4,7 @@ A file is "final" once it was loaded, or set aside because it could not be recog
 not a supported type. A failed file is tried again on the next run. A file whose content
 changed (new checksum) is treated as new.
 """
+import json
 import sqlite3
 import threading
 from dataclasses import dataclass
@@ -25,6 +26,14 @@ CREATE TABLE IF NOT EXISTS runs (
   loaded INTEGER, not_loaded INTEGER, error TEXT);
 CREATE TABLE IF NOT EXISTS flags (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 """
+
+# Columns added after the first state.db files were made. Old files get them on open.
+NEW_COLUMNS = {
+    "files": {"size": "INTEGER", "modified": "TEXT", "run_id": "INTEGER", "change": "TEXT"},
+    "runs": {"code": "TEXT", "trigger": "TEXT", "total": "INTEGER", "new_files": "INTEGER",
+             "changed": "INTEGER", "skipped": "INTEGER", "failed": "INTEGER", "stopped": "INTEGER",
+             "steps": "TEXT", "days": "INTEGER"},
+}
 
 
 @dataclass(frozen=True)
@@ -62,10 +71,14 @@ class Ledger:
         self._lock = threading.Lock()
         with self._lock:
             self._db.executescript(SCHEMA)
-            cols = {r[1] for r in self._db.execute("PRAGMA table_info(runs)")}
-            if "code" not in cols:      # state.db files made before runs recorded their code version
-                self._db.execute("ALTER TABLE runs ADD COLUMN code TEXT")
-                self._db.commit()
+            for table, wanted in NEW_COLUMNS.items():
+                have = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
+                for name, kind in wanted.items():
+                    if name not in have:
+                        self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            self._db.execute("CREATE INDEX IF NOT EXISTS files_by_run ON files (run_id)")
+            self._db.execute("CREATE INDEX IF NOT EXISTS files_by_file ON files (folder_id, file_id)")
+            self._db.commit()
 
     def close(self):
         self._db.close()
@@ -96,10 +109,35 @@ class Ledger:
                          "ORDER BY id DESC LIMIT 1", (folder_id, file_id, checksum))
         return bool(rows) and rows[0][0] in FINAL
 
-    def record(self, folder_id, file_id, name, checksum, outcome, report_type, reason, now):
-        self._run("INSERT INTO files (folder_id, file_id, name, checksum, outcome, report_type, reason, at) "
-                  "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                  (folder_id, file_id, name, checksum, outcome, report_type, reason or "", _ts(now)))
+    def record(self, folder_id, file_id, name, checksum, outcome, report_type, reason, now,
+               size=None, modified=None, run_id=None, change=None):
+        self._run("INSERT INTO files (folder_id, file_id, name, checksum, outcome, report_type, reason, at, "
+                  "size, modified, run_id, change) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                  (folder_id, file_id, name, checksum, outcome, report_type, reason or "", _ts(now),
+                   size, modified, run_id, change))
+
+    def known_files(self, folder_id):
+        """file_id -> (checksum, size, modified) of the newest row for each file in the folder."""
+        rows = self._run("SELECT file_id, checksum, size, modified FROM files WHERE id IN "
+                         "(SELECT MAX(id) FROM files WHERE folder_id = ? GROUP BY file_id)", (folder_id,))
+        return {fid: (c, size, mod) for fid, c, size, mod in rows}
+
+    def remember_stat(self, folder_id, file_id, checksum, size, modified):
+        """Note the size and time of a settled file, so the next run can skip it without reading it.
+        Only rows made before the ledger kept sizes and times lack them."""
+        self._run("UPDATE files SET size = ?, modified = ? WHERE id = (SELECT MAX(id) FROM files "
+                  "WHERE folder_id = ? AND file_id = ? AND checksum = ?)",
+                  (size, modified, folder_id, file_id, checksum))
+
+    def forget_stats(self):
+        """Rebuild everything: every file is read again on the next run to check its content."""
+        self._run("UPDATE files SET size = NULL, modified = NULL")
+
+    def run_files(self, run_id):
+        rows = self._run("SELECT f.name, f.report_type, f.outcome, f.reason, f.at, f.change, d.label FROM files f "
+                         "JOIN folders d ON d.id = f.folder_id WHERE f.run_id = ? ORDER BY f.id", (run_id,))
+        return [{"name": n, "report_type": rt, "outcome": o, "reason": r, "at": at, "change": ch or "new",
+                 "folder_label": lab} for n, rt, o, r, at, ch, lab in rows]
 
     def files_view(self):
         rows = self._run(
@@ -115,13 +153,35 @@ class Ledger:
         return view
 
     # Runs
-    def start_run(self, now, code=None):
+    def start_run(self, now, code=None, trigger=None):
         with self._lock, self._db:
-            return self._db.execute("INSERT INTO runs (started, code) VALUES (?, ?)", (_ts(now), code)).lastrowid
+            return self._db.execute("INSERT INTO runs (started, code, trigger) VALUES (?, ?, ?)",
+                                    (_ts(now), code, trigger)).lastrowid
 
-    def finish_run(self, run_id, now, loaded, not_loaded, error):
-        self._run("UPDATE runs SET finished = ?, loaded = ?, not_loaded = ?, error = ? WHERE id = ?",
-                  (_ts(now), loaded, not_loaded, error, run_id))
+    def finish_run(self, run_id, now, loaded, not_loaded, error, *, total=None, new_files=None, changed=None,
+                   skipped=None, failed=None, stopped=False, steps=None, days=None):
+        self._run("UPDATE runs SET finished = ?, loaded = ?, not_loaded = ?, error = ?, total = ?, new_files = ?, "
+                  "changed = ?, skipped = ?, failed = ?, stopped = ?, steps = ?, days = ? WHERE id = ?",
+                  (_ts(now), loaded, not_loaded, error, total, new_files, changed, skipped, failed,
+                   int(bool(stopped)), json.dumps(steps) if steps else None, days, run_id))
+
+    def runs(self, limit=50):
+        """The newest runs first, for the run log."""
+        rows = self._run("SELECT id, started, finished, loaded, not_loaded, error, code, trigger, total, new_files, "
+                         "changed, skipped, failed, stopped, steps, days FROM runs ORDER BY id DESC LIMIT ?", (limit,))
+        out = []
+        for (rid, s, f, lo, nl, e, code, trig, total, new, ch, sk, fa, st, steps, days) in rows:
+            out.append({"id": rid, "started": s, "finished": f, "loaded": lo, "not_loaded": nl, "error": e or "",
+                        "code": code, "trigger": trig or "", "total": total, "new": new, "changed": ch,
+                        "skipped": sk, "failed": fa, "stopped": bool(st), "steps": json.loads(steps) if steps else {},
+                        "days": days})
+        return out
+
+    def last_steps(self):
+        """Step times of the newest run that finished without a problem, for the time left estimate."""
+        rows = self._run("SELECT steps, new_files, changed FROM runs WHERE finished IS NOT NULL AND steps IS NOT NULL "
+                         "AND (error IS NULL OR error = '') AND (stopped IS NULL OR stopped = 0) ORDER BY id DESC LIMIT 5")
+        return [(json.loads(s), (n or 0) + (c or 0)) for s, n, c in rows]
 
     def last_run(self):
         rows = self._run("SELECT started, finished, loaded, not_loaded, error, code FROM runs ORDER BY id DESC LIMIT 1")

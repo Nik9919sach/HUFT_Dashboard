@@ -26,11 +26,13 @@ def _report(path, rows, label):
     print(f"Wrote {path.name}: {rows:,} {label} ({path.stat().st_size / 1024:.0f} KB)")
 
 
-def build(data_dir, out_dir):
-    """Read the raw files in data_dir (and data_dir/inbox/) and write the summary files to out_dir."""
+def build(data_dir, out_dir, cache=False):
+    """Read the raw files in data_dir (and data_dir/inbox/) and write the summary files to out_dir.
+    cache=True (the engine): keep the stacked sales table between builds, so a build after a new day
+    reads only that day's files (pipeline/load.py load_all_offtake)."""
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     start = time.perf_counter()
-    huft = load.load_huft_offtake(data_dir)
+    huft = load.load_huft_offtake(data_dir, cache=cache)
     master = load.load_huft_master(data_dir)
     categories = load.load_category_size(data_dir)
     print(f"HUFT rows: {len(huft):,}")

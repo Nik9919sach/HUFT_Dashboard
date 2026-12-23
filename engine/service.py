@@ -12,9 +12,11 @@ import threading
 import time as _time
 from pathlib import Path
 
+from engine.progress import Progress
 from engine.runner import run_once
 from engine.schedule import is_due, next_run_after
 from pipeline import build as pipeline_build
+from pipeline import load as pipeline_load
 
 ROOT = Path(__file__).resolve().parent.parent
 _DRIVE_ID = re.compile(r"(?:/folders/|[?&]id=)([A-Za-z0-9_-]+)")
@@ -78,9 +80,12 @@ def dashboard_days(db_path):
         c.close()
 
 
-def _fill_and_check(out_dir, db, fill=None):
+def _fill_and_check(out_dir, db, fill=None, stats=None):
     from api import build_db
-    (fill or build_db.build)(out_dir, db)
+    if fill is None:
+        build_db.build(out_dir, db, stats=stats)
+    else:
+        fill(out_dir, db)
     missing = sorted(summary_days(out_dir) - dashboard_days(db))
     if missing:
         raise RuntimeError(f"The dashboard is missing {len(missing)} days after loading, from {missing[0]}.")
@@ -92,11 +97,30 @@ def build_and_fill(config, rebuild=None, fill=None):
     the rebuild is in that database. The dashboard picks the new days up on its next click; no
     restart and no command is needed. If the check fails, the run reports it on Settings and the
     next run tries again (the engine keeps its rebuild flag until a run succeeds)."""
-    def run(data_dir, out_dir):
-        (rebuild or pipeline_build.build)(data_dir, out_dir)
+    def run(data_dir, out_dir, progress=None):
+        if rebuild is None:
+            pipeline_build.build(data_dir, out_dir, cache=True)
+        else:
+            rebuild(data_dir, out_dir)
         if config.dashboard_db:
-            _fill_and_check(out_dir, config.dashboard_db, fill)
+            if progress is not None:
+                progress.step("filling")
+            stats = {}
+            _fill_and_check(out_dir, config.dashboard_db, fill, stats)
+            if progress is not None and "days_written" in stats:
+                progress.days_written = stats["days_written"]
     return run
+
+
+def forget_everything(config, ledger):
+    """Rebuild everything on the next run: read every file again, rebuild every day, write every day.
+    The files already loaded stay; nothing is deleted."""
+    from api import build_db
+    ledger.forget_stats()
+    ledger.set_flag("needs_rebuild", True)
+    pipeline_load.clear_cache(config.data_dir)
+    if getattr(config, "dashboard_db", None):
+        build_db.forget_days(config.dashboard_db)
 
 
 # ---- one run at a time -------------------------------------------------------------------
@@ -111,36 +135,47 @@ class Engine:
         self._lock = threading.Lock()
         self._thread = None
         self.last_error = ""
+        self.progress = Progress()
 
     @property
     def running(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def _start(self, target):
+    def _start(self, target, *args):
         with self._lock:
             if self.running:
                 return False
-            self._thread = threading.Thread(target=target, daemon=True, name="huft-engine")
+            self._thread = threading.Thread(target=target, args=args, daemon=True, name="huft-engine")
             self._thread.start()
             return True
 
-    def start(self):
-        """Start a full run: copy new files, rebuild, fill the dashboard. False if one is going."""
-        return self._start(self._run)
+    def start(self, trigger="Run now", full=False):
+        """Start a full run: copy new files, rebuild, fill the dashboard. False if one is going.
+        full=True (Rebuild everything): every file is read again and every day rebuilt and written."""
+        return self._start(self._run, trigger, full)
+
+    def stop(self):
+        """Ask the run to stop after the file it is on. False if no run is going."""
+        return self.running and self.progress.request_stop()
 
     def start_catch_up(self):
         """Fill days the dashboard's database lacks, without a run (at service start)."""
         return self._start(self._catch_up)
 
-    def _run(self):
+    def _run(self, trigger="Run now", full=False):
         try:
+            if full:
+                forget_everything(self.config, self.ledger)
+            self.progress.history = self.ledger.last_steps()
             run_once(now=self.now_fn(), ledger=self.ledger, make_source=self.make_source,
                      data_dir=self.config.data_dir, out_dir=self.config.out_dir, build_fn=self.build_fn,
-                     code=self.code)
+                     code=self.code, progress=self.progress, trigger=trigger)
             self.last_error = ""
-            self.catch_up_dashboard()
+            if not self.progress.stop_requested:
+                self.catch_up_dashboard()
         except Exception as exc:  # run_once records its own problems; this is the fill check
             self.last_error = f"The run stopped: {exc}"
+            self.progress.finish()
 
     def _catch_up(self):
         try:
@@ -189,7 +224,7 @@ class Scheduler:
         return bool(failed and (now - last.started).total_seconds() >= self.retry_after)
 
     def tick(self):
-        return self.engine.start() if self.due() else False
+        return self.engine.start("Daily run") if self.due() else False
 
     def start(self):
         def loop():

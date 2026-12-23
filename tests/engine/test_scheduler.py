@@ -10,7 +10,7 @@ class FakeEngine:
     def __init__(self):
         self.running, self.starts = False, 0
 
-    def start(self):
+    def start(self, trigger="Run now", full=False):
         self.starts += 1
         return True
 

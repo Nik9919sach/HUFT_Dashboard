@@ -7,6 +7,14 @@
   DELETE /api/v1/settings/folders/<id>        admin: unlink a folder (its history is kept)
   POST   /api/v1/settings/run-now             admin: start a run now (one at a time). It copies new
                                               files, rebuilds the numbers and fills the dashboard.
+                                              {full: true} = Rebuild everything: every file read again
+                                              and every day rebuilt and written.
+  POST   /api/v1/settings/stop                admin: stop the run after the file it is on
+  POST   /api/v1/settings/folders/test        admin: look in a folder before linking it {kind, ref}:
+                                              how many files, how big, how many day folders
+  GET    /api/v1/settings/progress            the run going now: step, files done, time left, live list
+  GET    /api/v1/settings/runs/<id>/files     the files one run looked at
+  GET    /api/v1/settings/runs.xlsx           the run log as an Excel file
 
 Admins are the dashboard's own admin accounts (api/auth): the same username and password open the
 dashboard and change Settings. Every change goes to the audit log.
@@ -14,12 +22,12 @@ dashboard and change Settings. Every change goes to the audit log.
 from datetime import datetime
 from pathlib import Path
 
-from flask import current_app, g, request
+from flask import Response, current_app, g, request
 
-from engine import service
+from engine import runlog, service
 from engine.ledger import Ledger
 from engine.signatures import LABELS
-from engine.sources import DriveSource, LocalFolderSource
+from engine.sources import DriveSource, LocalFolderSource, SourceError
 
 from .auth import store
 from .auth.guard import guard
@@ -82,6 +90,15 @@ def _register(app, engine, scheduler, ledger, config):
         return {"running": running, "on_disk": disk,
                 "restart_needed": bool(running and disk and running != disk)}
 
+    def runs_view(limit=30):
+        out = []
+        for r in ledger.runs(limit):
+            steps = r.pop("steps") or {}
+            r["seconds"] = round(sum(steps.values())) if steps else None
+            r["step_seconds"] = steps
+            out.append(r)
+        return out
+
     @app.get("/api/v1/settings/state")
     @guard("page:settings")
     def settings_state():
@@ -91,6 +108,8 @@ def _register(app, engine, scheduler, ledger, config):
             for item in group:
                 item["report_label"] = LABELS.get(item["report_type"], "")
         return {
+            "progress": engine.progress.snapshot(),
+            "runs": runs_view(),
             "admin": g.user["role"] == "admin",
             "running": engine.running,
             "schedule": {"run_time": config.run_time.strftime("%H:%M"), "active": scheduler.active,
@@ -139,8 +158,62 @@ def _register(app, engine, scheduler, ledger, config):
     @app.post("/api/v1/settings/run-now")
     @guard("admin")
     def settings_run_now():
-        _body()
-        if not engine.start():
+        full = bool(_body().get("full"))
+        if not engine.start("Rebuild everything" if full else "Run now", full=full):
             raise ApiError(409, "RUN_GOING", "A run is already in progress.")
-        _audit("run_started")
+        _audit("run_started", "full" if full else None)
         return ok(_cfg(), {"started": True}, 202)
+
+    @app.post("/api/v1/settings/stop")
+    @guard("admin")
+    def settings_stop():
+        _body()
+        if not engine.stop():
+            raise ApiError(409, "NO_RUN", "No run is going.")
+        _audit("run_stop_asked")
+        return {"stopping": True}
+
+    @app.get("/api/v1/settings/progress")
+    @guard("page:settings")
+    def settings_progress():
+        return {"running": engine.running, "progress": engine.progress.snapshot()}
+
+    @app.get("/api/v1/settings/runs/<int:run_id>/files")
+    @guard("page:settings")
+    def settings_run_files(run_id):
+        files = ledger.run_files(run_id)
+        for item in files:
+            item["report_label"] = LABELS.get(item["report_type"] or "", "")
+        return {"files": files}
+
+    @app.get("/api/v1/settings/runs.xlsx")
+    @guard("page:settings")
+    def settings_runs_excel():
+        stamp = datetime.now().strftime("%Y-%m-%d")
+        return Response(runlog.workbook_bytes(ledger), headers={
+            "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "Content-Disposition": f'attachment; filename="HUFT run log {stamp}.xlsx"',
+            "Cache-Control": "no-store"})
+
+    @app.post("/api/v1/settings/folders/test")
+    @guard("admin")
+    def settings_test_folder():
+        body = _body()
+        kind = body.get("kind")
+        ref = str(body.get("ref", "")).strip()
+        if kind == "drive":
+            ref = service.drive_folder_id(ref)
+        if kind not in KINDS or not ref:
+            raise ApiError(400, "BAD_FOLDER", "Give a Google Drive folder link, or a folder path on this computer.")
+        source = (DriveSource(ref, credentials_file=config.credentials_file) if kind == "drive"
+                  else LocalFolderSource(ref))
+        try:
+            files = source.scan()
+        except SourceError as exc:
+            return {"ok": False, "message": str(exc)}
+        except Exception as exc:   # a path Windows cannot read, a network drive that is offline
+            return {"ok": False, "message": f"Could not read the folder: {exc}"}
+        days = {f.name.split("/")[0] for f in files if "/" in f.name}
+        size = sum(f.size or 0 for f in files)
+        return {"ok": True, "files": len(files), "bytes": size, "day_folders": len(days),
+                "message": "" if files else "The folder has no CSV or Excel files yet."}
