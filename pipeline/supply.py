@@ -88,8 +88,22 @@ def _city_for(platform, warehouse, raw_city, mapping, fixes):
     return "Not mapped"
 
 
+_INDENT_MEMO = {}
+
+
 def _indent(data_dir):
+    """The indent file grouped by PO and SKU. Reading the Excel takes seconds and both platforms need
+    it, so the result is kept while the file's size and time stay the same."""
     path = Path(data_dir) / "B2B Indent Fill Rate - All Platforms.xlsx"
+    st = path.stat()
+    key = (str(path.resolve()), st.st_size, st.st_mtime_ns)
+    if key not in _INDENT_MEMO:
+        _INDENT_MEMO.clear()
+        _INDENT_MEMO[key] = _read_indent(path)
+    return _INDENT_MEMO[key].copy()
+
+
+def _read_indent(path):
     ind = pd.read_excel(path, dtype=str)
     ind = ind.rename(columns={
         "Source": "po_number",

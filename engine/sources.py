@@ -13,7 +13,7 @@ import hashlib
 import json
 import os
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
@@ -47,6 +47,29 @@ class Source(Protocol):
     def download(self, file: SourceFile, dest: Path) -> None: ...
 
 
+# A run lists a folder in two steps so it can show progress and skip work:
+#   scan()                   every file with its name, size and time, read from the folder listing only
+#   with_checksum(f, known)  the same file with its checksum. A local file whose size and time match what
+#                            the ledger saw last time keeps that checksum without being read again.
+# Sources without these two (test fakes, older code) are read with list_files() instead.
+
+
+@dataclass(frozen=True)
+class Known:
+    """What the ledger saw last time for one file."""
+    checksum: str
+    size: int | None
+    modified: str | None
+
+
+def _sha256(path, chunk=1 << 20):
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(chunk), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def _skipped_name(name):
     return name.startswith("~$") or name.startswith(".")
 
@@ -59,7 +82,8 @@ class LocalFolderSource:
     def __init__(self, path):
         self.path = Path(path)
 
-    def list_files(self):
+    def scan(self):
+        """Every wanted file, from the folder listing only: no file is opened."""
         if not self.path.is_dir():
             raise SourceError(f"Folder not found: {self.path}")
         out = []
@@ -71,10 +95,20 @@ class LocalFolderSource:
                 p = Path(folder) / name
                 rel = p.relative_to(self.path).as_posix()
                 stat = p.stat()
-                digest = hashlib.sha256(p.read_bytes()).hexdigest()
                 modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
-                out.append(SourceFile(rel, rel, modified, digest, stat.st_size))
+                out.append(SourceFile(rel, rel, modified, "", stat.st_size))
         return out
+
+    def with_checksum(self, file, known=None):
+        """The file with its checksum. Same size and time as last time: the old checksum, no read."""
+        if file.checksum:
+            return file
+        if known and known.checksum and known.size == file.size and known.modified == file.modified:
+            return replace(file, checksum=known.checksum)
+        return replace(file, checksum=_sha256(self.path / file.file_id))
+
+    def list_files(self):
+        return [self.with_checksum(f) for f in self.scan()]
 
     def download(self, file, dest):
         shutil.copyfile(self.path / file.file_id, dest)
@@ -107,6 +141,12 @@ class DriveSource:
             except Exception as exc:  # bad key file, no network
                 raise SourceError(f"Could not sign in to Google Drive: {exc}") from exc
         return self._service
+
+    def scan(self):
+        return self.list_files()     # Drive gives each file's checksum in the listing
+
+    def with_checksum(self, file, known=None):
+        return file
 
     def list_files(self):
         out, seen = [], set()

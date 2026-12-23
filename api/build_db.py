@@ -5,7 +5,13 @@ Run from the project root:  python -m api.build_db [summaries_dir] [huft.db]
 The summary files have the same grains as the database tables, so the numbers are the ones
 the page shows today. Each day is replaced inside its own transaction (api/loader.py), so a
 rebuild never doubles a day, and a day no longer in the files is emptied.
+
+A day whose rows are exactly the same as the last time they were written is left as it is: the
+fill_days table keeps a fingerprint of each day's rows. So after a new day arrives only that day
+(and any day whose numbers really changed) is written. forget_days() makes the next fill write
+every day again.
 """
+import hashlib
 import json
 import sqlite3
 import sys
@@ -35,11 +41,44 @@ def _set_meta(conn, key, value):
                  (key, str(value)))
 
 
-def build(src, db_path):
+FILL_DAYS = "CREATE TABLE IF NOT EXISTS fill_days(tbl TEXT NOT NULL, day TEXT NOT NULL, hash TEXT NOT NULL, " \
+            "PRIMARY KEY(tbl, day))"
+
+
+def _fingerprint(rows):
+    return hashlib.sha1(repr(rows).encode("utf-8")).hexdigest()
+
+
+def _prepare_fill_days(conn):
+    conn.execute(FILL_DAYS)
+    row = conn.execute("SELECT value FROM meta WHERE key='fill_days_layout'").fetchone()
+    if not row or row[0] != str(dbmod.DATA_VERSION):     # new table layout: write every day once
+        conn.execute("DELETE FROM fill_days")
+        _set_meta(conn, "fill_days_layout", dbmod.DATA_VERSION)
+    conn.commit()
+
+
+def forget_days(db_path):
+    """Rebuild everything: the next fill writes every day again."""
+    if not Path(db_path).exists():
+        return
+    conn = dbmod.open_data_rw(str(db_path))
+    try:
+        conn.execute(FILL_DAYS)
+        conn.execute("DELETE FROM fill_days")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def build(src, db_path, stats=None):
+    """Fill db_path from src. stats (a dict), if given, gets days_written and days_kept."""
     src = Path(src)
+    written = kept = 0
     conn = dbmod.open_data_rw(str(db_path))
     try:
         dbmod.init_data_schema(conn)
+        _prepare_fill_days(conn)
         for table, name in FILES.items():
             if table == "fact_listed" and not (src / name).exists():
                 continue  # summaries built before 22 Dec 2026 have no listed.json; a rebuild adds it
@@ -51,8 +90,21 @@ def build(src, db_path):
                 rec.setdefault("category_size_sp", 0.0)   # listing.json from before 22 Dec 2026 has no size
                 by_day[str(rec[day_col])].append(tuple(rec[c] for c in cols))
             old = {r[0] for r in conn.execute(f"SELECT DISTINCT {day_col} FROM {table}")}
+            marks = dict(conn.execute("SELECT day, hash FROM fill_days WHERE tbl=?", (table,)).fetchall())
             for day in sorted(old | set(by_day)):
-                loader.replace_day(conn, table, day, by_day.get(day, []))
+                rows = by_day.get(day, [])
+                mark = _fingerprint(rows)
+                if rows and day in old and marks.get(day) == mark:
+                    kept += 1
+                    continue
+                loader.replace_day(conn, table, day, rows)
+                if rows:
+                    conn.execute("INSERT INTO fill_days(tbl, day, hash) VALUES(?,?,?) "
+                                 "ON CONFLICT(tbl, day) DO UPDATE SET hash=excluded.hash", (table, day, mark))
+                else:
+                    conn.execute("DELETE FROM fill_days WHERE tbl=? AND day=?", (table, day))
+                conn.commit()
+                written += 1
 
         products = json.loads((src / "products.json").read_text(encoding="utf-8"))
         geo = json.loads((src / "geo.json").read_text(encoding="utf-8"))
@@ -77,6 +129,8 @@ def build(src, db_path):
         conn.execute("PRAGMA optimize")
     finally:
         conn.close()
+    if stats is not None:
+        stats.update(days_written=written, days_kept=kept)
     return db_path
 
 

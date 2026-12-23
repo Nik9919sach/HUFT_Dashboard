@@ -16,7 +16,7 @@
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-19a";
+  const VERSION = "2026-12-23a";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
     "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;

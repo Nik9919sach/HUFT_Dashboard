@@ -24,7 +24,7 @@
     const until = async (fn, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return true; } catch (e) {} await new Promise((r) => setTimeout(r, 50)); } return false; };
     const frame = document.getElementById("frame");
     const loaded = new Promise((r) => frame.addEventListener("load", r, { once: true }));
-    frame.src = "index.html?navtest&v=2026-12-12a&t=" + Date.now() + "#settings";   // fresh copy, never a cached one
+    frame.src = "index.html?navtest&v=2026-12-23a&t=" + Date.now() + "#settings";   // fresh copy, never a cached one
     await loaded;
     const w = frame.contentWindow, d = w.document;
     check("Settings script is loaded", await until(() => w.HUFT_SETTINGS && typeof w.HUFT_SETTINGS.render === "function"));
@@ -34,75 +34,111 @@
     const base = {
       admin: true, running: false, schedule: { run_time: "07:00", active: false },
       last_run: { started: "2026-12-09T07:00:00", finished: "2026-12-09T07:01:10", loaded: 1, not_loaded: 1, error: "" },
-      folders: [{ id: 1, kind: "drive", ref: "abc", label: "Daily files", paused: false }],
+      folders: [{ id: 1, kind: "local", ref: "G:\\My Drive\\HUFT", label: "Daily files", paused: false }],
       files: {
-        loaded: [{ name: "QC_Offtake_Fact_Zepto.csv", report_type: "sales", report_label: "Sales (offtake)", outcome: "loaded", reason: "", at: "2026-12-09T07:00:30", folder_label: "Daily files" }],
-        not_loaded: [{ name: "odd.csv", report_type: null, report_label: "", outcome: "not_recognised", reason: "The columns do not match any report the dashboard knows.", at: "2026-12-09T07:00:40", folder_label: "Daily files" }],
+        loaded: [{ name: "2026-10-01/QC_Offtake_Fact_Zepto.csv", report_type: "sales", report_label: "Sales (offtake)", outcome: "loaded", reason: "", at: "2026-12-09T07:00:30", folder_label: "Daily files" }],
+        not_loaded: [{ name: "2026-10-02/odd.csv", report_type: null, report_label: "", outcome: "not_recognised", reason: "The columns do not match any report the dashboard knows.", at: "2026-12-09T07:00:40", folder_label: "Daily files" }],
       },
+      runs: [{ id: 2, started: "2026-12-09T07:00:00", finished: "2026-12-09T07:01:10", trigger: "Run now", new: 2, changed: 0, skipped: 5,
+               failed: 1, loaded: 1, not_loaded: 1, stopped: false, error: "", seconds: 70,
+               step_seconds: { finding: 1, checking: 2, copying: 40, rebuilding: 20, filling: 7 } }],
+      progress: { active: false, recent: [], counts: {} },
     };
+    const running = { active: true, trigger: "Run now", started: "2026-12-09T18:10:00", step: "copying", done: 9, total: 14,
+      current: "2026-12-28/QC_Offtake_Fact_Zepto.csv", left: 130, percent: 58, stopping: false,
+      counts: { new: 12, changed: 2, skipped: 1259, loaded: 9, failed: 0 },
+      steps: [{ name: "finding", state: "done" }, { name: "checking", state: "done" }, { name: "copying", state: "now" },
+              { name: "rebuilding", state: "next" }, { name: "filling", state: "next" }],
+      recent: [{ name: "2026-12-28/QC_Offtake_Fact_Instamart.csv", state: "loaded", kind: "Sales (offtake)" },
+               { name: "<img src=x onerror=alert(1)>.csv", state: "new", kind: "" }] };
     const S = w.HUFT_SETTINGS;
+    const tab = (name) => { d.getElementById("set-tab-" + name).click(); };
 
     S.render(base);
-    check("Loaded section has one green row", $$("#set-loaded li.file-loaded").length === 1, $$("#set-loaded li").length);
-    check("Not loaded section has one red row", $$("#set-notloaded li.file-not-loaded").length === 1, $$("#set-notloaded li").length);
-    check("Loaded count shows 1", $("#set-loaded .set-count").textContent.trim() === "1", $("#set-loaded .set-count").textContent);
-    check("Not loaded count shows 1", $("#set-notloaded .set-count").textContent.trim() === "1");
-    check("Red row shows the reason", /do not match any report/.test($("#set-notloaded li").textContent));
-    check("Green row shows the report name", /Sales \(offtake\)/.test($("#set-loaded li").textContent));
-    check("Green and red rows use different animations",
-      w.getComputedStyle($("#set-loaded li")).animationName !== w.getComputedStyle($("#set-notloaded li")).animationName,
-      w.getComputedStyle($("#set-loaded li")).animationName);
-    check("Admin sees the add folder form and Run now", shown($("#set-add")) && shown($("#set-run")));
+    check("Layout B: run card on the left, tabs on the right", shown($("#set-runcard")) && $$(".set-tab").length === 4 &&
+      $("#set-runcard").getBoundingClientRect().left < $(".set-panel").getBoundingClientRect().left);
+    check("Idle: says how many files need attention", /1 file needs attention/.test($("#set-run-title").textContent), $("#set-run-title").textContent);
+    check("Idle: five steps with last run times, no bar", $$("#set-steps li").length === 5 && !shown($("#set-barbox")) && /40 s/.test($("#set-steps").textContent));
+    check("Admin sees Run now, not Stop", shown($("#set-run")) && !shown($("#set-stop")));
+    check("Admin sees Rebuild everything", shown($("#set-full")));
     check("Admin does not see the viewer note", !shown($("#set-viewer")));
-    check("Folder is listed with its name", /Daily files/.test($("#set-folders").textContent));
-    check("Schedule says it is not switched on yet", /07:00/.test($("#set-status").textContent) && /not switched on/i.test($("#set-status").textContent),
-      $("#set-status").textContent);
+    check("Status facts: last run with its counts", /Last finished run/.test($("#set-facts").textContent) && /2 new/.test($("#set-facts").textContent) && /5 skipped/.test($("#set-facts").textContent));
+    check("Schedule says it is not switched on yet", /07:00/.test($("#set-facts").textContent) && /not switched on/i.test($("#set-facts").textContent));
     check("Settings is no longer marked as being built", !/being built/i.test($("#page-settings").textContent));
+
+    S.render(Object.assign({}, base, { running: true, progress: running }));
+    check("Running: bar shows 58% and time left", shown($("#set-barbox")) && /58%/.test($("#set-pct").textContent) && /About 2 min left/.test($("#set-left").textContent),
+      $("#set-left").textContent);
+    check("Running: progress bar value is set", $("#set-bar").getAttribute("aria-valuenow") === "58");
+    check("Running: title says how many files load", /Loading 14 new files/.test($("#set-run-title").textContent));
+    check("Running: the step on now is marked", $$("#set-steps li.is-now").length === 1 && /Copying/.test($("#set-steps li.is-now").textContent) && /9 of 14/.test($("#set-steps li.is-now").textContent));
+    check("Running: names the file being read", shown($("#set-now")) && /QC_Offtake_Fact_Zepto/.test($("#set-now").textContent));
+    check("Running: Stop shows and Run now hides", shown($("#set-stop")) && !shown($("#set-run")));
+    check("Running: Rebuild everything is off", $("#set-full").disabled === true);
+    tab("live");
+    check("This run: live list shows each file", $$("#set-live li.set-row").length === 2 && /1,259 skipped/.test($("#set-live-sum").textContent));
+    check("File names are shown as text, not HTML", $$("#set-live img").length === 0 && /<img/.test($("#set-live").textContent));
+    S.render(Object.assign({}, base, { running: true, progress: Object.assign({}, running, { stopping: true }) }));
+    check("Stopping: the button says so and is off", $("#set-stop").disabled && /Stopping/.test($("#set-stop").textContent) && /Stopping after this file/.test($("#set-run-title").textContent));
+    S.render(Object.assign({}, base, { running: true, progress: Object.assign({}, running, { left: null, percent: null }) }));
+    check("Too early to tell: says it is working out the time", /Working out the time left/.test($("#set-left").textContent) && $("#set-bar").classList.contains("is-waiting"));
+
+    S.render(base);
+    tab("files");
+    check("Files tab: one group per day folder", $$("#set-days details").length === 2 && /2026-10-02/.test($$("#set-days summary")[0].textContent));
+    check("Files tab: a day with a problem says so", /0 of 1 loaded/.test($$("#set-days summary")[0].textContent));
+    $$("#set-days details")[1].open = true;
+    await until(() => $$("#set-days details")[1].querySelectorAll("li.set-row").length === 1);
+    check("Opening a day lists its files with their report", /QC_Offtake_Fact_Zepto/.test($$("#set-days details")[1].textContent) && /Sales/.test($$("#set-days details")[1].textContent));
+    $("#set-show-bad").click();
+    check("Not loaded shows only the problem day, opened, with the reason", $$("#set-days details").length === 1 && $$("#set-days details")[0].open && /do not match any report/.test($("#set-days").textContent));
+    $("#set-show-all").click();
+    const search = $("#set-search");
+    search.value = "zepto"; search.dispatchEvent(new w.Event("input"));
+    check("Search finds the file by name", $$("#set-days details").length === 1 && /2026-10-01/.test($("#set-days").textContent));
+    search.value = "nothing-like-this"; search.dispatchEvent(new w.Event("input"));
+    check("Search with no match says so", /No file matches/.test($("#set-days").textContent));
+    search.value = ""; search.dispatchEvent(new w.Event("input"));
+
+    tab("history");
+    check("Run history: one row per run with its counts", $$("#set-runs li.set-runrow").length === 1 && /New 2/.test($("#set-runs").textContent) && /Failed 1/.test($("#set-runs").textContent));
+    check("Run history: the Excel download link is there", shown($("#set-excel")) && /runs\.xlsx$/.test($("#set-excel").getAttribute("href")));
+
+    tab("folders");
+    check("Folders tab: the folder is listed with its name", /Daily files/.test($("#set-folders").textContent));
+    check("Folders tab: admin sees the add form with Test folder", shown($("#set-add")) && shown($("#set-test-btn")));
+    check("Google Drive link is shown as later and cannot be picked", $("#set-add").querySelector('input[value="drive"]').disabled);
+    const unlink = $$("#set-folders button").find((b) => b.textContent === "Unlink");
+    unlink.click();
+    check("Unlink asks inside the page, not a pop-up", /Unlink Daily files\?/.test($("#set-folders").textContent) && $$("#set-folders button").some((b) => b.textContent === "Keep it"));
+    $$("#set-folders button").find((b) => b.textContent === "Keep it").click();
+    check("Keep it puts the folder back", /This computer/.test($("#set-folders").textContent));
 
     S.render(Object.assign({}, base, { admin: false }));
     check("Viewer: the note says only an admin can change Settings", shown($("#set-viewer")) && /Only an admin/.test($("#set-viewer").textContent));
     check("Viewer: no add form, no Run now, no folder buttons",
-      !shown($("#set-add")) && !shown($("#set-run")) && $$("#set-folders button").length === 0);
+      !shown($("#set-add")) && !shown($("#set-run")) && !shown($("#set-full")) && $$("#set-folders button").length === 0);
 
-    S.render(Object.assign({}, base, { folders: [], files: { loaded: [], not_loaded: [] }, last_run: null }));
-    check("No folders: the two sections are hidden", !shown($("#set-loaded")) && !shown($("#set-notloaded")));
-    check("No folders: says none are linked", /No folders linked yet/.test($("#set-folders").textContent), $("#set-folders").textContent);
+    S.render(Object.assign({}, base, { folders: [], files: { loaded: [], not_loaded: [] }, last_run: null, runs: [] }));
+    check("No folders: the card says none are linked", /No folder linked yet/.test($("#set-run-title").textContent));
+    check("No folders: the folder list says so", /No folders linked yet/.test($("#set-folders").textContent));
+    tab("live");
+    check("No run yet: the live tab says what to do", /No run yet/.test($("#set-live").textContent));
 
-    S.render(Object.assign({}, base, { files: { loaded: [], not_loaded: [] } }));
-    check("Empty sections say so", /Nothing loaded yet/.test($("#set-loaded").textContent) && /Nothing set aside/.test($("#set-notloaded").textContent));
-
-    S.render(Object.assign({}, base, { running: true }));
-    check("While a run is going, Run now is disabled", $("#set-run").disabled === true);
-
-    S.render(Object.assign({}, base, { files: { loaded: [], not_loaded: [{ name: "<img src=x onerror=alert(1)>.csv", report_label: "", outcome: "failed", reason: "<b>x</b>", at: "2026-12-09T07:00:40", folder_label: "F" }] } }));
-    check("File names are shown as text, not HTML", $$("#set-notloaded img").length === 0 && /<img/.test($("#set-notloaded").textContent));
-
-    S.render(base);
-    check("Banner says how many files need attention", /1 file needs attention/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-bad"), $("#set-banner-title").textContent);
-    S.render(Object.assign({}, base, { files: { loaded: base.files.loaded, not_loaded: [] } }));
-    check("Banner is green and says all files loaded", /All files loaded/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-ok"));
-    S.render(Object.assign({}, base, { last_run: null, files: { loaded: [], not_loaded: [] } }));
-    check("Banner says no run yet before the first run", /No run yet/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-idle"));
-    check("The three steps are shown", $$(".set-steps li").length === 3 && shown($(".set-steps")));
-    const many = Array.from({ length: 45 }, (_, i) => Object.assign({}, base.files.loaded[0], { name: "2026-10-" + i + "/a.csv" }));
-    S.render(Object.assign({}, base, { files: { loaded: many, not_loaded: [] } }));
-    check("Long loaded list shows 30 rows and a Show all button", $$("#set-loaded li.file-loaded").length === 30 && shown($("#set-more")) && /Show all 45/.test($("#set-more").textContent), $$("#set-loaded li.file-loaded").length);
-    $("#set-more").click();
-    check("Show all reveals every row", $$("#set-loaded li.file-loaded").length === 45 && /Show fewer/.test($("#set-more").textContent));
-    check("Needs attention comes before Loaded", !!($("#set-notloaded").compareDocumentPosition($("#set-loaded")) & 4));
-
-    S.showOffline();
-    check("Offline message shows when the service is not running", shown($("#set-offline")) && /Not connected/i.test($("#set-offline").textContent));
+    S.render(Object.assign({}, base, { files: { loaded: base.files.loaded, not_loaded: [] }, runs: [Object.assign({}, base.runs[0], { new: 0, changed: 0, failed: 0 })] }));
+    check("Nothing new: the card says everything is loaded", /Nothing new/.test($("#set-run-title").textContent) && $("#set-runcard").classList.contains("is-ok"));
 
     S.render(Object.assign({}, base, { files: { loaded: base.files.loaded, not_loaded: [] },
       code: { running: "aaaaaaa", on_disk: "bbbbbbb", restart_needed: true } }));
-    check("Newer code on disk: banner asks for a restart", /Restart the service/.test($("#set-banner-title").textContent) && $("#set-banner").classList.contains("is-bad"));
-    check("Newer code on disk: status names both versions", /aaaaaaa/.test($("#set-status").textContent) && /bbbbbbb/.test($("#set-status").textContent));
+    check("Newer code on disk: the card asks for a restart", /Restart the service/.test($("#set-run-title").textContent) && $("#set-runcard").classList.contains("is-bad"));
+    check("Newer code on disk: the alert names both versions", shown($("#set-alert")) && /aaaaaaa/.test($("#set-alert").textContent) && /bbbbbbb/.test($("#set-alert").textContent));
     S.render(Object.assign({}, base, { code: { running: "aaaaaaa", on_disk: "aaaaaaa", restart_needed: false } }));
-    check("Same code: status shows the version", /Code version aaaaaaa/.test($("#set-status").textContent));
+    check("Same code: the facts show the version", /aaaaaaa/.test($("#set-facts").textContent) && !shown($("#set-alert")));
 
+    S.showOffline();
+    check("Offline message shows when the service is not running", shown($("#set-offline")) && /Not connected/i.test($("#set-offline").textContent));
     S.showNoAccess();
-    check("No access: says to ask an admin", /Ask an admin/.test($("#set-status").textContent) && !shown($("#set-run")));
+    check("No access: says to ask an admin", /Ask an admin/.test($("#set-run-title").textContent) && !shown($("#set-run")));
 
     const passed = results.filter(Boolean).length;
     const label = (passed === results.length ? "PASS " : "FAIL ") + passed + "/" + results.length;

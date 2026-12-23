@@ -59,12 +59,12 @@ def pick_dates(page, preset):
 # ---------- controls ----------
 @el("date-range")
 def test_shared_date_picker(page):
-    """Trends shows Home's date picker, opens on the last 14 days, and has no date buttons of its own."""
+    """Trends shows Home's date picker (here on the last 14 days, picked by open_trends) and has no date buttons of its own."""
     assert page.locator("#page-trends #date-range .cal-btn").is_visible()
     assert page.locator("#tr-presets, #tr-custom").count() == 0
     page.click("#page-trends #date-range .cal-btn")
     ids = page.eval_on_selector_all("#date-range .cal-preset", "bs => bs.map(b => b.dataset.id)")
-    assert ids[:4] == ["7d", "14d", "30d", "90d"] and "all" in ids and "month" in ids
+    assert ids[:5] == ["day", "7d", "14d", "30d", "90d"] and "all" in ids and "month" in ids
     assert page.get_attribute('#date-range .cal-preset[data-id="14d"]', "aria-pressed") == "true"
     page.keyboard.press("Escape")
     assert page.locator(".recharts-brush, #trend-zoom").count() == 0

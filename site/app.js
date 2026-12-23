@@ -174,13 +174,14 @@
   }
   const isoMinus = (d, n) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) - n)); return x.toISOString().slice(0, 10); };
   const dayCount = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1;
-  const DEFAULT_PRESET = "14d";
+  const DEFAULT_PRESET = "day";   // Nikhil, 23 Dec 2026: Home opens on the latest day only
   function datePresets() {
     const sd = state.salesDates, first = sd[0], last = sd[sd.length - 1];
     const back = (n) => { const f = isoMinus(last, n - 1); return f < first ? first : f; };
     const monthStart = last.slice(0, 7) + "-01";
     const prevEnd = isoMinus(monthStart, 1), prevStart = prevEnd.slice(0, 7) + "-01";
     const list = [
+      { id: "day", label: "Latest day", from: last, to: last },
       { id: "7d", label: "Last 7 days", from: back(7), to: last },
       { id: "14d", label: "Last 14 days", from: back(14), to: last },
       { id: "30d", label: "Last 30 days", from: back(30), to: last },
@@ -1121,7 +1122,7 @@
       state.allStates.forEach((x) => p.states.add(x));
       state.allCities.forEach((x) => p.cities.add(x));
       state.products.forEach((x) => { p.brands.add(x.brand); p.categories.add(x.category); p.variants.add(String(x.product)); });
-      // Home and Trends open on the last 14 days (one date picker for both pages).
+      // Home and Trends open on the latest sales day (one date picker for both pages).
       const d = datePresets().find((x) => x.id === DEFAULT_PRESET) || datePresets()[0];
       p.from = d.from; p.to = d.to;
     }
@@ -1155,7 +1156,7 @@
       refreshLocation();
       state.showAllCities = false;
       render();
-      toast("Filters reset. Showing the last 14 days, every platform, location and product.");
+      toast("Filters reset. Showing the latest day, every platform, location and product.");
     });
     document.getElementById("city-more").addEventListener("click", () => { state.showAllCities = !state.showAllCities; renderCityTable(state.view.cityRows || []); });
 

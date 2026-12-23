@@ -311,3 +311,90 @@ def test_server_app_starts_the_same_service():
     import server.app
     import api.serve
     assert server.app.main is api.serve.main
+
+
+# ---- fast runs (plan fix 3): progress, Stop, run log, folder test -------------------------------
+
+def test_progress_and_run_log_after_a_run(svc):
+    app = svc(build_fn=lambda d, o: None)
+    c = signed_in(app, ADMIN)
+    c.post("/api/v1/settings/folders", json={"kind": "local", "ref": str(svc.drop)}, headers=c.h)
+    (svc.drop / "2026-10-01").mkdir()
+    write_csv(svc.drop / "2026-10-01" / "QC_Offtake_Fact_Zepto.csv", [offtake_row()])
+    run_and_wait(app, c)
+    s = state(c)
+    run = s["runs"][0]
+    assert (run["new"], run["skipped"], run["loaded"], run["trigger"], run["stopped"]) == (1, 0, 1, "Run now", False)
+    assert set(run["step_seconds"]) >= {"finding", "checking", "copying", "rebuilding"}
+    assert s["progress"]["active"] is False and s["progress"]["recent"][0]["state"] == "loaded"
+    files = c.get(f"/api/v1/settings/runs/{run['id']}/files").get_json()["data"]["files"]
+    assert [f["name"] for f in files] == ["2026-10-01/QC_Offtake_Fact_Zepto.csv"]
+    assert files[0]["report_label"] == "Sales (offtake)"
+    p = c.get("/api/v1/settings/progress").get_json()["data"]
+    assert p["running"] is False
+    run_and_wait(app, c)                                   # nothing new the second time
+    assert state(c)["runs"][0]["skipped"] == 1
+
+
+def test_run_log_excel_download(svc):
+    from io import BytesIO
+    from openpyxl import load_workbook
+    app = svc(build_fn=lambda d, o: None)
+    c = signed_in(app, ADMIN)
+    c.post("/api/v1/settings/folders", json={"kind": "local", "ref": str(svc.drop)}, headers=c.h)
+    write_csv(svc.drop / "QC_Offtake_Fact_Zepto.csv", [offtake_row()])
+    run_and_wait(app, c)
+    r = c.get("/api/v1/settings/runs.xlsx")
+    assert r.status_code == 200 and "attachment" in r.headers["Content-Disposition"]
+    wb = load_workbook(BytesIO(r.data))
+    assert wb.sheetnames == ["Runs", "Files"] and wb["Files"]["B2"].value == "QC_Offtake_Fact_Zepto.csv"
+    assert signed_in(app, VIEWER).get("/api/v1/settings/runs.xlsx").status_code == 200
+    assert app.test_client().get("/api/v1/settings/runs.xlsx").status_code == 401
+
+
+def test_stop_ends_the_run_and_only_admins_may(svc):
+    slow = SlowBuild()
+    app = svc(build_fn=slow)
+    c = signed_in(app, ADMIN)
+    assert c.post("/api/v1/settings/stop", json={}, headers=c.h).status_code == 409      # nothing going
+    c.post("/api/v1/settings/folders", json={"kind": "local", "ref": str(svc.drop)}, headers=c.h)
+    write_csv(svc.drop / "a.csv", [offtake_row()])
+    c.post("/api/v1/settings/run-now", json={}, headers=c.h)
+    deadline = time.time() + 5
+    while slow.calls == 0 and time.time() < deadline:
+        time.sleep(0.02)
+    v = signed_in(app, VIEWER)
+    assert v.post("/api/v1/settings/stop", json={}, headers=v.h).status_code == 403
+    assert c.post("/api/v1/settings/stop", json={}, headers=c.h).status_code == 200
+    assert c.get("/api/v1/settings/progress").get_json()["data"]["progress"]["stopping"] is True
+    slow.release.set()
+    app.extensions["huft_engine"].join()
+
+
+def test_rebuild_everything_reads_every_file_again(svc):
+    calls = []
+    app = svc(build_fn=lambda d, o: calls.append(d))
+    c = signed_in(app, ADMIN)
+    c.post("/api/v1/settings/folders", json={"kind": "local", "ref": str(svc.drop)}, headers=c.h)
+    write_csv(svc.drop / "QC_Offtake_Fact_Zepto.csv", [offtake_row()])
+    run_and_wait(app, c)
+    assert c.post("/api/v1/settings/run-now", json={"full": True}, headers=c.h).status_code == 202
+    app.extensions["huft_engine"].join()
+    run = state(c)["runs"][0]
+    assert (run["trigger"], run["skipped"]) == ("Rebuild everything", 1)
+    assert len(calls) == 2                                 # rebuilt even though no file was new
+
+
+def test_test_folder_counts_files_before_linking(svc):
+    c = signed_in(svc(), ADMIN)
+    for day in ("2026-10-01", "2026-10-02"):
+        (svc.drop / day).mkdir()
+        write_csv(svc.drop / day / "QC_Offtake_Fact_Zepto.csv", [offtake_row(date=day)])
+    r = c.post("/api/v1/settings/folders/test", json={"kind": "local", "ref": str(svc.drop)}, headers=c.h)
+    got = r.get_json()["data"]
+    assert (got["ok"], got["files"], got["day_folders"]) == (True, 2, 2) and got["bytes"] > 0
+    missing = c.post("/api/v1/settings/folders/test", json={"kind": "local", "ref": str(svc.tmp / "nope")}, headers=c.h)
+    assert missing.get_json()["data"]["ok"] is False and "not found" in missing.get_json()["data"]["message"]
+    assert state(c)["folders"] == []                       # a test links nothing
+    v = signed_in(svc(), VIEWER)
+    assert v.post("/api/v1/settings/folders/test", json={"kind": "local", "ref": "x"}, headers=v.h).status_code == 403

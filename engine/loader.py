@@ -46,16 +46,19 @@ def _clean(columns):
     return [str(c).replace("﻿", "").strip() for c in columns]
 
 
-def _read(path):
-    """The whole file as text. Returns (frame, needs_rewrite)."""
+def _read(path, only=None):
+    """The whole file as text. Returns (frame, needs_rewrite).
+    only: read just these columns (matched after trimming spaces), for a CSV whose other columns are
+    dropped anyway. A daily sales file keeps 11 of its columns, so this reads it about twice as fast."""
+    pick = None if only is None else (lambda c: str(c).replace("\ufeff", "").strip() in only)
     try:
         if path.suffix.lower() == ".xlsx":
             frame, rewrite = pd.read_excel(path, dtype=str), False
         else:
             try:
-                frame, rewrite = pd.read_csv(path, dtype=str, encoding="utf-8-sig"), False
+                frame, rewrite = pd.read_csv(path, dtype=str, encoding="utf-8-sig", usecols=pick), False
             except UnicodeDecodeError:
-                frame, rewrite = pd.read_csv(path, dtype=str, encoding="cp1252"), True
+                frame, rewrite = pd.read_csv(path, dtype=str, encoding="cp1252", usecols=pick), True
     except Exception as exc:
         raise LoadError(f"The file could not be read: {exc}") from exc
     cleaned = _clean(frame.columns)
@@ -118,7 +121,10 @@ def install(src, report_type, original_name, data_dir, now):
     src, data_dir = Path(src), Path(data_dir)
     if report_type not in REPORT_TYPES:
         raise LoadError(f"Unknown report type: {report_type}")
-    frame, rewrite = _read(src)
+    only = set(pipeline_load.KEEP_COLUMNS) if report_type == "sales" else None
+    frame, rewrite = _read(src, only)
+    if only is not None and set(frame.columns) != only:
+        frame, rewrite = _read(src)        # a column is missing: read it all, so the problem shows as before
     _check(frame, report_type)
     stamp = f"{now:%Y%m%dT%H%M%S}"
     stem = Path(safe_name(original_name)).stem
