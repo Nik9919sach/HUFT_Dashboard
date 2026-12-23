@@ -56,11 +56,10 @@
     const goldenName = golden ? "the check number " : "HUFTMetrics' ";
     check("Home net sales is " + goldenName + expected.net, net() === expected.net, net());
 
-    // First screen: Home opens on the last 14 days (the date picker Home and Trends share).
-    // The latest-day files must still give exactly the numbers the full files give for that day.
+    // First screen: Home opens on the latest sales day (the date picker Home and Trends share).
+    // The latest-day files must give exactly the numbers the full files give for that day.
     const S = w.HUFT_STATE, M = w.HUFTMetrics, last = S.salesDates[S.salesDates.length - 1];
-    const p14 = w.HUFT_DATE_PRESETS().find((p) => p.id === "14d");
-    check("Home opens on the last 14 days (" + p14.from + " to " + last + ")", S.picked.from === p14.from && S.picked.to === last, S.picked.from + " to " + S.picked.to);
+    check("Home opens on the latest sales day (" + last + ")", S.picked.from === last && S.picked.to === last, S.picked.from + " to " + S.picked.to);
     check("All dates load after the first screen", await until(() => w.HUFT_FULL_MS, 30000));
     check("Date field unlocks once all dates are in", !d.querySelector(".field-date").classList.contains("is-loading") && d.getElementById("date-loading").hidden);
     const getJson = (p) => fetch("summaries/" + p + ".json?t=" + Date.now()).then((r) => r.json());

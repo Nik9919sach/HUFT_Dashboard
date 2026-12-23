@@ -170,11 +170,13 @@
     check("Trends page draws once the data is in (sign in first if this fails)", ready);
     if (ready) {
       const TR = w.HUFT_TRENDS, F = w.HUFT_UI.FMT;
-      const P = w.HUFT_DATE_PRESETS(), p14 = P.find((p) => p.id === "14d");
-      check("Default is the last 14 days, daily, compare on", TR.state.from === p14.from && TR.state.to === p14.to && TR.state.grain === "day" && TR.state.compare);
+      const P = w.HUFT_DATE_PRESETS(), p14 = P.find((p) => p.id === "14d"), lastDay = w.HUFT_STATE.salesDates[w.HUFT_STATE.salesDates.length - 1];
+      check("Opens on the latest day, daily, compare on", TR.state.from === lastDay && TR.state.to === lastDay && TR.state.grain === "day" && TR.state.compare);
+      // The checks below read 14 days of charts.
+      await redraw(() => { $("#date-range .cal-btn").click(); $('#date-range .cal-preset[data-id="14d"]').click(); });
       check("Trends shows Home's date picker", !!$("#page-trends .filter-card #date-range .cal-btn") && shown($("#page-trends #date-range")));
       check("No date buttons of Trends' own", !$("#tr-presets, #tr-custom"));
-      check("Quick picks: 7, 14, 30, 90 days, this month, last month, all", $$("#date-range .cal-preset").map((b) => b.dataset.id).join() === P.map((p) => p.id).join() && P.length >= 6);
+      check("Quick picks: latest day, 7, 14, 30, 90 days, this month, last month, all", $$("#date-range .cal-preset").map((b) => b.dataset.id).join() === P.map((p) => p.id).join() && P.length >= 6);
       check("The date line says which dates show and what they're compared with", /^Showing /.test(txt("date-line")) && /Compared with|doesn't reach back/.test(txt("date-compare")));
       check("No zoom strip", !$(".recharts-brush, #trend-zoom"));
       check("Three headline cards in Home's markup", $$('[data-el^="tr-headline-"].insight').length === 3);

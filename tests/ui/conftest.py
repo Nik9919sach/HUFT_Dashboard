@@ -99,8 +99,15 @@ def open_trends(browser, site, width=1280, height=1000, **ctx):
     pg.fill("#login-pass", PASS)
     pg.click("#login-form button[type=submit]")
     wait(pg, "() => document.querySelectorAll('#cards .card').length > 0")
+    last = pg.evaluate("() => window.HUFT_STATE.salesDates[window.HUFT_STATE.salesDates.length - 1]")
+    assert pg.evaluate("() => [window.HUFT_STATE.picked.from, window.HUFT_STATE.picked.to]") == [last, last]  # Home opens on the latest day
     pg.click('nav a[data-page="trends"]')
     settle(pg, 0)
+    # The Trends checks read 14 days of charts: pick them in the shared date picker.
+    d = pg.evaluate("() => window.HUFT_TRENDS.draws")
+    pg.click("#page-trends #date-range .cal-btn")
+    pg.click('#page-trends #date-range .cal-preset[data-id="14d"]')
+    settle(pg, d)
     return pg
 
 

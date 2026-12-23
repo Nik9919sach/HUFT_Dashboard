@@ -10,7 +10,7 @@ Ids are the `data-el` (or `id`) each element carries in the page, so tests, the 
 | Id | Element | Notes |
 |---|---|---|
 | `tr-bar` | The control bar under Home's filter card | Home's filter card moves onto Trends and back, as before |
-| `date-range` | Home's date picker, on Trends too (one set of dates for both pages). Quick picks `cal-preset-7d`, `-14d`, `-30d`, `-90d`, `-month`, `-lastmonth`, `-all`, each with its dates under its name, and a calendar for your own dates | Last 14 days by default. Days outside the data can't be picked |
+| `date-range` | Home's date picker, on Trends too (one set of dates for both pages). Quick picks `cal-preset-day`, `-7d`, `-14d`, `-30d`, `-90d`, `-month`, `-lastmonth`, `-all`, each with its dates under its name, and a calendar for your own dates | Latest day by default (his pick, 23 Dec). Days outside the data can't be picked |
 | `date-line` | "Showing 1 Oct to 29 Dec 2026, 90 days." over the filters; on Trends `date-compare` adds "Compared with ..., the 90 days before." | Says so when the data doesn't reach back far enough, or the dates hold no sales |
 | `tr-grain` | Show by Daily, Weekly, Monthly | Set from the dates: up to 31 days daily, up to 89 weekly, then monthly. A click keeps your pick until the dates change (`tr-grain-note` says which). A part week or month names its days and its dot is lighter. On Compare, a part period is compared per day. Table rows name their days |
 | `tr-compare` | Compare with previous period, or Off (`tr-compare-on`) | Off hides every ghost, change and the movers |
