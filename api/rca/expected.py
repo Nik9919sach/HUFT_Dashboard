@@ -12,6 +12,7 @@ from ..metrics import with_
 
 SPREADS = 2          # the normal range is this many spreads each side ...
 SALES_FLOOR = 0.05   # ... and never narrower than this share of expected sales
+MIN_POINTS = 3       # a spread needs at least this many windows
 PIECE = ["platform", "city", "product"]
 SUMS = ["gmv", "net_sales", "units"]
 
@@ -19,13 +20,9 @@ SUMS = ["gmv", "net_sales", "units"]
 @dataclass(frozen=True)
 class PlatformExpected:
     expected: float
-    average: float       # plain average of the earlier windows
     actual: float
-
-    @property
-    def factor(self):
-        """Lifts a small piece's average onto the platform's trend, so pieces add up to the total."""
-        return self.expected / self.average if self.average else 0.0
+    factors: dict        # GMV, net sales and units: expected over the plain average of the windows.
+                         # Lifts a small piece's average onto the trend, so pieces add up to the total.
 
 
 @dataclass(frozen=True)
@@ -81,13 +78,19 @@ def read_sales(conn, scope, wins):
 def expected_sales(rows, wins):
     """rows: read_sales. Each platform has its own line. The scope is their sum."""
     backs = [w.back for w in wins]
-    net = rows.groupby(["platform", "back"])["net_sales"].sum()
+    sums = rows.groupby(["platform", "back"])[SUMS].sum()
     platforms, misses = {}, [0.0] * len(backs)
     for p in sorted(rows["platform"].unique()):
-        past = [float(net.get((p, b), 0.0)) for b in backs]
-        slope, level = _line([(-b, y) for b, y in zip(backs, past)])
-        misses = [m + y - (level - slope * b) for m, y, b in zip(misses, past, backs)]
-        platforms[p] = PlatformExpected(max(level, 0.0), sum(past) / len(past), float(net.get((p, 0), 0.0)))
+        mine = sums.loc[p].reindex([0, *backs], fill_value=0.0)
+        value, factors = {}, {}
+        for c in SUMS:      # each has its own line, so a price that keeps rising is not read as a jump
+            past = [float(y) for y in mine[c].iloc[1:]]
+            slope, level = _line([(-b, y) for b, y in zip(backs, past)])
+            value[c] = max(level, 0.0)
+            factors[c] = value[c] * len(past) / sum(past) if sum(past) else 0.0
+            if c == "net_sales":
+                misses = [m + y - (level - slope * b) for m, y, b in zip(misses, past, backs)]
+        platforms[p] = PlatformExpected(value["net_sales"], float(mine["net_sales"].iloc[0]), factors)
     total = sum(p.expected for p in platforms.values())
     low, high = band(total, _spread(misses), SALES_FLOOR)
     return Expected(total, sum(p.actual for p in platforms.values()), low, high, platforms, tuple(backs))
@@ -97,7 +100,9 @@ def pieces(rows, exp):
     """One row per platform, city and variant: expected (g0, n0, u0) and actual (g1, n1, u1)
     GMV, net sales and units. A window with no sale of a variant counts as 0."""
     past = rows[rows["back"] > 0].groupby(PIECE)[SUMS].sum() / len(exp.backs)
-    past = past.mul(past.index.get_level_values("platform").map(lambda p: exp.platforms[p].factor).to_numpy(float), axis=0)
+    platform = past.index.get_level_values("platform")
+    for c in SUMS:
+        past[c] *= platform.map({p: x.factors[c] for p, x in exp.platforms.items()}).to_numpy(float)
     now = rows[rows["back"] == 0].groupby(PIECE)[SUMS].sum()
     out = past.set_axis(["g0", "n0", "u0"], axis=1).join(now.set_axis(["g1", "n1", "u1"], axis=1), how="outer")
     return out.fillna(0.0).reset_index()

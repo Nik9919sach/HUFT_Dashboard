@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Step 1 is built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 3 are built, see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -337,11 +337,15 @@ Each step starts with its tests and ends with something that can be checked. The
 - *Works by* section 4.3 on one table of platform, city and variant, read once per case.
 - *Tests first.* The 16,000 to 14,175 example. A mix only example (10 units at 100 and 10 at 200 become 15 and 5, so units 0 and mix -500). New and gone variants. Zero GMV. Every box uses the Trends page formula. The parts equal the gap on every full week in the database.
 - *Done when* the difference is under 1 rupee everywhere and actual sales match the Home card.
+- **Built 23 Dec.** The effects add up to the gap in 32 weekly cases on the 90 days, and actual values match Home. Planted MRP, discount, quantity and city problems each showed up in the right box. When many small cities stop selling, Orders falls a lot and order quantity rises to offset it, because the cities left are bigger than average. The case page must show the two together.
 
 **Step 3. Where it happened** (`drill.py`)
 - *Works by* section 4.4. `level(table, by, within)` returns one table for any level. `path(table)` follows the rules. `short_list(table)` crosses cities with variants.
 - *Tests first, with planted problems.* A box outside its band is marked on the tree. One variant missing in South must be named. A 20% fall across Blinkit must say "spread evenly". Zepto 10% cheaper must point to discount. Hyderabad down 20% for 3 days must show when the scope is Hyderabad, and those 3 days must be lower than in the untouched data. A normal week must say "within the normal range". Shares stay within 0 to 100% when rises and falls cancel out.
 - *Done when* all planted problems are found. If a limit in 4.4 fails a test, tune it and write the new number here.
+- **Built 24 Dec.** Every level adds up to the gap in 40 weekly cases on the 90 days. The limits in 4.4 did not need to change. A new variant that makes the rise is also followed, although nothing was expected of it.
+- **Changed.** The first version of hidden movers marked about 60 cities in every normal week, because four windows cannot show how much one city usually swings. Its own swing is now blended with the typical swing for its size, and the range is 4 spreads. A normal week now shows 0 to 3 cities and 0 to 5 variants. Check this again on real history.
+- **Known limit.** A big problem in one city can still leave the total within its normal range. Bengaluru down 60% on Blinkit is about 4.6% of all sales, so the case says "within the normal range" and shows Bengaluru first in the hidden movers. The case page must put hidden movers near the top.
 
 **Step 4. Save it and show it** (`run.py`, `store.py`, `routes.py`, `site/rca.js`)
 - *Works by* running steps 1 to 3 in one call and saving the result. The page draws from the saved result. Opening another level calls `/drill`.
@@ -353,6 +357,11 @@ Each step starts with its tests and ends with something that can be checked. The
 - *Works by* writing the new tables in the same rebuild the daily run already does. PO lines are added or updated by PO, warehouse and product, and never dropped when a newer file no longer has them. The Blinkit scorecards repeat about two thirds of their lines from week to week, so the newest file wins. A Blinkit line that sits at two warehouses is left out, as in the warehouse map.
 - *Tests first.* The same file loaded twice does not double. An old PO survives a new dump. A new product does not break a saved case. Home and Trends numbers do not change.
 - *Done when* the counts match the raw files, and the added rebuild time and database size are measured and reported.
+
+**Before step 6. Planted stories** (agreed by Nikhil, 24 Dec)
+- The generator picks out of stock days at random, whatever was dispatched or received. Add a few linked stories with known answers. HUFT runs short of a variant, stock stays at the warehouse, an offer ends, and a platform delists a variant.
+- Join the daily dispatch files, which each hold 14 days, into one history. Check that the joined lines match.
+- Keep all of it apart from the real 1 Oct files, and label it as test data on the page.
 
 **Step 6. Warehouse, reasons and actions** (`evidence.py`, `explain.py`)
 - *Works by* sections 4.5 to 4.7 for the short list only, so it stays fast.
