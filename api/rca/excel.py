@@ -1,0 +1,230 @@
+"""One RCA case as an Excel file (plan step 7). Written from the saved run, never from the live data,
+so the file always equals the page. Totals are plain values, so they also show in a phone preview."""
+from datetime import datetime, timedelta, timezone
+from io import BytesIO
+
+from openpyxl import Workbook
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+IST = timezone(timedelta(hours=5, minutes=30))
+BOLD, TITLE, NOTE = Font(bold=True), Font(bold=True, size=14), Font(color="595959")
+HEAD = PatternFill("solid", fgColor="EDEBE6")
+PCT, DAY, TIME, COUNT, ONE = "0.0%", "d mmm yyyy", "d mmm yyyy, h:mm AM/PM", "#,##0", "#,##0.0"
+DEPTH = {"net": 0, "orders": 1, "aov": 1, "atq": 2, "asp": 2, "mrp": 3, "discount": 3, "mix": 3}
+# What to print before the numbers on each level: (header, field).
+PLACE = [("Region", "region")]
+PRODUCT = [("Size", "size"), ("Platform", "platform"), ("Brand", "brand"), ("Category", "category")]
+LEVELS = [("day", "Day", []), ("platform", "Platform", []), ("region", "Region", []), ("city", "City", PLACE),
+          ("brand", "Brand", []), ("category", "Category", []), ("variant", "Variant", PRODUCT)]
+
+
+def _inr(v):
+    """Lakh and crore commas. Excel allows two conditions in a format, so the sign picks the format.
+    It adds the minus itself only in the last part."""
+    if v is not None and v < 0:
+        return r"[<=-9999999.5]-##\,##\,##\,##0;[<=-99999.5]-##\,##\,##0;##,##0"
+    return r"[>=9999999.5]##\,##\,##\,##0;[>=99999.5]##\,##\,##0;##,##0"
+
+
+def _date(iso):
+    return datetime.strptime(iso, "%Y-%m-%d")
+
+
+def _time(seconds):
+    return datetime.fromtimestamp(seconds, IST).replace(tzinfo=None)
+
+
+def _share(points):
+    return None if points is None else points / 100
+
+
+def _put(ws, row, col, value, fmt=None, font=None):
+    if isinstance(value, str):
+        value = ILLEGAL_CHARACTERS_RE.sub("", value)
+    cell = ws.cell(row, col, value)
+    if isinstance(value, str):
+        cell.data_type = "s"            # a name that starts with = is text, never a formula
+    if fmt:
+        cell.number_format = _inr(value) if fmt == "inr" else fmt
+    if font:
+        cell.font = font
+    return cell
+
+
+def _widths(ws, widths):
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+
+
+def _table(ws, cols, rows, at=1, total=None):
+    """cols: (header, format, value of a row). Returns the row after the table."""
+    for c, (header, fmt, _get) in enumerate(cols, 1):
+        cell = _put(ws, at, c, header, font=BOLD)
+        cell.fill = HEAD
+        cell.alignment = Alignment(horizontal="right" if fmt else "left", vertical="top", wrap_text=True)
+    for r, row in enumerate(rows, at + 1):
+        for c, (_header, fmt, get) in enumerate(cols, 1):
+            _put(ws, r, c, get(row), fmt)
+    end = at + len(rows) + 1
+    if total:
+        _put(ws, end, 1, "Total", font=BOLD)
+        for c, (header, fmt, get) in enumerate(cols, 1):
+            if header in total:
+                _put(ws, end, c, sum(get(row) or 0 for row in rows), fmt, BOLD)
+        end += 1
+    return end
+
+
+def _field(key):
+    return lambda r: r.get(key)
+
+
+def _percent(key):
+    return lambda r: _share(r.get(key))
+
+
+SALES = [("Expected", "inr", _field("expected")), ("Actual", "inr", _field("actual")), ("Gap", "inr", _field("gap")),
+         ("Own change", PCT, lambda r: r["gap"] / r["expected"] if (r["expected"] or 0) > 0 else None)]
+SUMMED = ("Expected", "Actual", "Gap", "Units expected", "Units actual")
+
+
+def _summary(ws, case):
+    r, e = case["result"], case["result"]["expected"]
+    _put(ws, 1, 1, "RCA case " + str(case["id"]), font=TITLE)
+    lines = [("Result", r["headline"], None), ("Filters", case["title"], None),
+             ("From", _date(case["from"]), DAY), ("To", _date(case["to"]), DAY), None,
+             ("Expected net sales", e["expected"], "inr"), ("Actual net sales", e["actual"], "inr"),
+             ("Gap", e["gap"], "inr"), ("Change", _share(e["change_pct"]), PCT),
+             ("Normal range, low", e["low"], "inr"), ("Normal range, high", e["high"], "inr"),
+             ("Outside the normal range", "Yes" if e["outside"] else "No", None), None,
+             ("Started by", case["started_by"], None), ("Run", case["run_no"], "0"),
+             ("Run at", _time(case["ran_at"]), TIME)]
+    for i, line in enumerate(lines, 3):
+        if line:
+            _put(ws, i, 1, line[0], font=BOLD).alignment = Alignment(vertical="top")
+            _put(ws, i, 2, line[1], line[2]).alignment = Alignment(horizontal="left", vertical="top", wrap_text=True)
+    _put(ws, len(lines) + 4, 1, "Money is in INR.", font=NOTE)
+    _widths(ws, [28, 70])
+
+
+def _act_on(ws, r):
+    short = r["short_list"]
+    _put(ws, 1, 1, "The biggest city and variant pairs in the places and products that stand out." if short["why"] == "found"
+         else "Nothing stands out, so these are only the biggest gaps. They are not the reason.", font=NOTE)
+    cols = [("City", None, _field("city")), ("Region", None, _field("region")), ("Variant", None, _field("label"))] + [
+        (h, None, _field(k)) for h, k in PRODUCT] + SALES
+    if short["rows"]:
+        end = _table(ws, cols, short["rows"], 3, SUMMED)
+        _put(ws, end, 1, "Whole gap", font=BOLD)
+        _put(ws, end, [c[0] for c in cols].index("Gap") + 1, r["expected"]["gap"], "inr", BOLD)
+    else:
+        _put(ws, 3, 1, "No rows.")
+    _widths(ws, [20, 12, 44, 14, 12, 20, 24, 14, 14, 14, 12])
+
+
+def _moved(ws, r):
+    _put(ws, 1, 1, "Orders and average order quantity can offset each other, so read them together. "
+                   "The effect of discount is shown only as a %.", font=NOTE)
+
+    def fmt(b):
+        return PCT if b["unit"] == "%" else {"orders": COUNT, "atq": ONE}.get(b["key"], "inr")
+
+    def value(b, key):
+        return _share(b[key]) if b["unit"] == "%" else b[key]
+    cols = [("Part", None, lambda b: "    " * DEPTH[b["key"]] + b["label"]),
+            ("Unit", None, lambda b: "INR" if b["key"] == "net" else "% of MRP" if b["key"] == "discount" else b["unit"]),
+            ("Expected", COUNT, lambda b: value(b, "expected")), ("Actual", COUNT, lambda b: value(b, "actual")),
+            ("Effect on net sales (INR)", "inr", _field("effect")),
+            ("Effect, % of expected sales", PCT, _percent("effect_pct")),
+            ("Note", None, lambda b: "Outside normal range" if b["outside"] else None)]
+    _table(ws, cols, r["tree"], 3)
+    for i, b in enumerate(r["tree"], 4):            # each part has its own unit
+        for c in (3, 4):
+            f, cell = fmt(b), ws.cell(i, c)
+            cell.number_format = _inr(cell.value) if f == "inr" else f
+    _widths(ws, [32, 18, 16, 16, 18, 18, 22])
+
+
+def _movers(ws, r):
+    _put(ws, 1, 1, "Cities and variants outside their own normal range. They can hide behind a total that looks fine.", font=NOTE)
+    at = 3
+    for by, title, extra in (("city", "City", PLACE), ("variant", "Variant", PRODUCT)):
+        rows = r["movers"][by]
+        if rows:
+            at = _table(ws, [(title, None, _field("label"))] + SALES + [(h, None, _field(k)) for h, k in extra], rows, at) + 1
+        else:
+            _put(ws, at, 1, "No " + ("cities." if by == "city" else "variants."))
+            at += 2
+    _widths(ws, [44, 14, 14, 14, 12, 14, 14, 20, 24])
+
+
+def _level(ws, by, title, extra, rows, e):
+    def note(row):                                  # the same marks as on the page
+        if row.get("follow") and e["outside"] and row["gap"] * e["gap"] > 0:
+            return "Stands out"
+        return "Outside its range" if row.get("outside") else None
+    first = (title, DAY, lambda x: _date(x["day"])) if by == "day" else (title, None, _field("label"))
+    cols = [first] + [(h, None, _field(k)) for h, k in extra] + SALES
+    if by != "day":
+        cols.append(("Share of the gap", PCT, _percent("share_pct")))
+    if any(x.get("units_expected") is not None for x in rows):
+        cols += [("Units expected", COUNT, _field("units_expected")), ("Units actual", COUNT, _field("units_actual"))]
+    cols.append(("Note", None, note))
+    _table(ws, cols, rows, total=SUMMED)
+    ws.freeze_panes = "B2"
+    if rows:
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(cols))}{len(rows) + 1}"       # the total stays out of it
+    _widths(ws, [44 if by == "variant" else 24] + [{"Size": 14, "Platform": 12}.get(h, 22) for h, _k in extra]
+            + [14] * (len(cols) - 2 - len(extra)) + [20])
+    for i, c in enumerate(cols, 1):
+        if c[0] in ("Share of the gap", "Units expected"):          # room for the filter arrow
+            ws.column_dimensions[get_column_letter(i)].width = 20
+
+
+def _how(ws, case):
+    r, limit = case["result"], case["result"]["limits"]
+    lines = ["Expected sales follow the trend of the earlier periods below.",
+             f"The normal range is {limit['spreads']} times the usual swing, and at least {100 * limit['sales_floor']:g}% each side.",
+             f"A place or product stands out when it has at least {limit['min_share']:g}% of the gap, {limit['min_weight']:g} times "
+             f"its fair share, an own change of {limit['min_change']:g}% or more, and at least {limit['min_units']:g} units.",
+             "Share of the gap is out of everything that moved the same way, so rises and falls each add up to 100%.",
+             "This shows where sales moved. It does not prove why.",
+             "The numbers are the ones saved when the case ran. Later data does not change them."]
+    for i, text in enumerate(lines, 1):
+        _put(ws, i, 1, text)
+    at = len(lines) + 2
+    for c, head in enumerate(("", "From", "To"), 1):
+        _put(ws, at, c, head or None, font=BOLD)
+    for i, w in enumerate(r["windows"], 1):
+        _put(ws, at + i, 1, f"Earlier period {i}")
+        _put(ws, at + i, 2, _date(w["from"]), DAY)
+        _put(ws, at + i, 3, _date(w["to"]), DAY)
+    _put(ws, at + len(r["windows"]) + 2, 1, "Data version")
+    _put(ws, at + len(r["windows"]) + 2, 2, case["data_version"], "0")
+    _widths(ws, [24, 14, 14])
+
+
+def filename(case):
+    return f"HUFT RCA case {case['id']}, {case['from']} to {case['to']}.xlsx"
+
+
+def workbook_bytes(case):
+    """case: as store.get_case returns it, with a result."""
+    wb, r = Workbook(), case["result"]
+    wb.active.title = "Summary"
+    _summary(wb.active, case)
+    _act_on(wb.create_sheet("Act on"), r)
+    _moved(wb.create_sheet("What moved"), r)
+    _movers(wb.create_sheet("Moved unusually"), r)
+    rows = {lv["by"]: lv["rows"] for lv in r["levels"]} | {"day": r["days"]}
+    for by, title, extra in LEVELS:
+        _level(wb.create_sheet(title), by, title, extra, rows[by], r["expected"])
+    _how(wb.create_sheet("How it was worked out"), case)
+    for ws in wb:
+        ws.page_setup.orientation, ws.page_setup.fitToHeight = "landscape", 0
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()

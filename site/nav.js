@@ -1,10 +1,11 @@
 // Sidebar and page switching. One page shows at a time; the address says which (#trends).
+// A page may add its own part after a slash (#rca/12).
 // Anything else in the address (#tab=..., #shot=...) belongs to Home, so old links still work.
 // Everything stays in one file: no reload, the sidebar stays put and only the page moves.
 (function () {
   "use strict";
-  const PAGES = ["home", "trends", "forecast", "settings"];
-  const TITLES = { home: "HUFT quick commerce dashboard", trends: "Trends · HUFT dashboard",
+  const PAGES = ["home", "trends", "rca", "forecast", "settings"];
+  const TITLES = { home: "HUFT quick commerce dashboard", trends: "Trends · HUFT dashboard", rca: "RCA · HUFT dashboard",
     forecast: "Forecast · HUFT dashboard", settings: "Settings · HUFT dashboard" };
   const body = document.body;
   const side = document.getElementById("side");
@@ -17,7 +18,7 @@
   const pageEl = (p) => document.getElementById("page-" + p);
   const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches || body.classList.contains("shot");
   const narrow = () => matchMedia("(max-width: 760px)").matches;
-  const pageFromHash = () => { const h = location.hash.slice(1); return PAGES.includes(h) ? h : "home"; };
+  const pageFromHash = () => { const h = location.hash.slice(1).split("/")[0]; return PAGES.includes(h) ? h : "home"; };
 
   // ---------- markers ----------
   function place(el, a, instant) {
@@ -87,10 +88,11 @@
   // Up and down arrows move between pages in the sidebar.
   nav.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const i = links.indexOf(document.activeElement);
+    const seen = links.filter((a) => !a.hidden);     // RCA is hidden without access
+    const i = seen.indexOf(document.activeElement);
     if (i < 0) return;
     e.preventDefault();
-    links[(i + (e.key === "ArrowDown" ? 1 : links.length - 1)) % links.length].focus();
+    seen[(i + (e.key === "ArrowDown" ? 1 : seen.length - 1)) % seen.length].focus();
   });
 
   // ---------- phones: the sidebar slides in ----------

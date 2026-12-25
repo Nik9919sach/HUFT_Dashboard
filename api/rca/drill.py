@@ -23,6 +23,7 @@ MOVER_SPREADS = 4    # a single city or variant swings a lot, and there are hund
                      # weeks a plain range of 2 spreads marked about 60 cities a week, this marks 0 to 3
 TYPICAL = 4          # how much the typical swing counts, against 2 for the item's own four windows
 KEEP = 0.8           # the short list goes one level deeper only if that still covers this much of the gap
+MIN_COVER = 0.5      # the crossed list must explain at least this much of the gap
 TOP = 10             # rows in the short list and in each list of hidden movers
 
 PLACE = ("platform", "region", "city")
@@ -30,6 +31,7 @@ PRODUCT = ("brand", "category", "variant")
 KEYS = {**{k: [k] for k in ("platform", "region", "city", "brand", "category")},
         "variant": ["platform", "product", "name", "size"]}
 MOVERS = ("city", "variant")
+BELONGS = {"city": ["region"], "variant": ["brand", "category"]}      # the bigger group each one is in
 OTHER = "Other"
 
 
@@ -110,7 +112,10 @@ def level(t, by, within=None):
     for col, value in (within or {}).items():
         t = t[t[col] == value]
     backs = _backs(t)
-    out = t.groupby(KEYS[by], sort=True)[["n0", "n1", "u0", "u1", *backs]].sum().reset_index()
+    groups = t.groupby(KEYS[by], sort=True)
+    out = groups[["n0", "n1", "u0", "u1", *backs]].sum().reset_index()
+    for col in BELONGS.get(by, ()):
+        out[col] = groups[col].first().to_numpy()
     out["gap"] = out["n1"] - out["n0"]
     out["change_pct"] = (100 * out["gap"] / out["n0"]).where(out["n0"] > 0)    # blank for a new item
     same_way = np.where(out["gap"] < 0, -out["gap"].clip(upper=0).sum(), out["gap"].clip(lower=0).sum())
@@ -157,18 +162,30 @@ def _narrowest(p, branch):
     return next((lv for lv in reversed(hits) if lv.share >= KEEP * best), None)
 
 
+def _inside(rows, lv):
+    """Which rows belong to the items followed at this level. All of them when none was."""
+    if lv is None:
+        return pd.Series(True, index=rows.index)
+    if lv.by == "variant":
+        return pd.Series([k in lv.followed for k in zip(rows["platform"], rows["product"])], index=rows.index)
+    return rows[lv.by].isin(lv.followed)
+
+
 def short_list(t, p):
     """The city and variant pairs to act on: the places found crossed with the products found."""
     rows = t.assign(gap=t["n1"] - t["n0"])
     if p.verdict == "normal":
         return ShortList("normal", rows.iloc[:0])
-    rows = _same_way(rows, rows["gap"].sum())
-    for branch in (PLACE, PRODUCT):
-        lv = _narrowest(p, branch)
-        if lv and lv.by == "variant":
-            rows = rows[[k in lv.followed for k in zip(rows["platform"], rows["product"])]]
-        elif lv:
-            rows = rows[rows[lv.by].isin(lv.followed)]
+    total = rows["gap"].sum()
+    place, product = (_inside(rows, _narrowest(p, branch)) for branch in (PLACE, PRODUCT))
+    # Crossing a place with a product can leave only a sliver of the gap. Then the side that explains
+    # more of it is used alone.
+    both = place & product
+    covers = {k: rows.loc[m, "gap"].sum() / total for k, m in (("both", both), ("place", place), ("product", product))
+              if not m.all()}
+    if covers and covers.get("both", 0) < MIN_COVER:
+        both = {"both": both, "place": place, "product": product}[max(covers, key=covers.get)]
+    rows = _same_way(rows[both], total)
     rows = rows.reindex(rows["gap"].abs().sort_values(ascending=False, kind="stable").index)
     return ShortList("found" if p.verdict == "found" else "biggest", rows.head(TOP).reset_index(drop=True))
 

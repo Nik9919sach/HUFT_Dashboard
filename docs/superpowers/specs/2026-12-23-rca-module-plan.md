@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 3 are built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 4 and 7 are built, see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -352,6 +352,10 @@ Each step starts with its tests and ends with something that can be checked. The
 - Adds the RCA link in the sidebar, the `rca` permission (existing users need it switched on by an admin), an address for each case (`#rca/12`), and an Investigate button on the Home net sales card and on the Trends net sales tree.
 - *Tests first.* No sign in, no access. A bad filter gives a clear message. A failed run is saved as failed with a reason. An old case shows the same numbers after new data loads. A page test in the browser from button to case.
 - *Done when* a case opens in under 3 seconds on 90 days of data.
+- **Built 25 Dec.** RCA page with the list of cases and one case, saved in `rca.db` next to `auth.db`. On the 90 days a case for all platforms opens in under 3 seconds and takes about 200 KB to save. Opening a level inside an item takes about half a second.
+- **Rules added.** A level is opened only on the same data the case ran on. After new data loads the page asks for Run again, so old and new numbers never mix. Variants are saved by platform, name and size, because their numbers can change in a rebuild.
+- **Short list changed.** Crossing the places with the products could leave a sliver of the gap (10% for Instamart, 21 to 27 Dec). When the cross explains under half of it, the side that explains more is used alone. The page says how much of the gap the list covers.
+- **Left for later.** The Investigate button on the Trends net sales tree, once Nikhil's fixes to that page are in.
 
 **Step 5. Stock, supply, dispatch and product IDs in the database** (`pipeline/`, `api/build_db.py`, `api/db.py`)
 - *Works by* writing the new tables in the same rebuild the daily run already does. PO lines are added or updated by PO, warehouse and product, and never dropped when a newer file no longer has them. The Blinkit scorecards repeat about two thirds of their lines from week to week, so the newest file wins. A Blinkit line that sits at two warehouses is left out, as in the warehouse map.
@@ -373,6 +377,8 @@ Each step starts with its tests and ends with something that can be checked. The
 - Sheets are Summary, What moved, Day, Region, City, Warehouse, Brand, Category, Variant, Act on, Why, and How it was worked out. The last one has the comparison dates, limits and data version. Uses `openpyxl`, which is already installed.
 - *Tests first.* Each sheet's gap total equals the Summary. A product name that starts with `=` is written as text, not as a formula.
 - *Done when* the file opens in Excel and the totals match the page.
+- **Built 25 Dec.** Download Excel button on the case page. Checked in Excel itself on two 90 day cases, every level's total equals the Summary. Adds Platform and Moved unusually sheets.
+- **Left for later.** The Warehouse sheet comes with step 5 and the Why sheet with step 6, because a case has no such numbers yet.
 
 **This is the version to show the client.** If there is less time, steps 0 to 4 and 7 already make a full demo, without the warehouse and reasons parts.
 

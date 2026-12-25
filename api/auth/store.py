@@ -7,8 +7,8 @@ import secrets
 import sqlite3
 
 ROLES = ("viewer", "admin")
-PAGES = ("home", "trends", "settings")
-DEFAULT_PAGES = {"viewer": ["home", "trends"], "admin": list(PAGES)}
+PAGES = ("home", "trends", "rca", "settings")
+DEFAULT_PAGES = {"viewer": ["home", "trends", "rca"], "admin": list(PAGES)}
 _NAME = re.compile(r"^[a-z0-9._-]{3,40}$")
 _N, _R, _P = 2 ** 14, 8, 1
 

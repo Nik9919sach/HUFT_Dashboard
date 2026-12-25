@@ -148,6 +148,15 @@ def test_short_list_crosses_the_places_with_the_variants():
     assert {(r.city, r.product) for r in s.rows.itertuples()} == {(c, p) for c in ("Hyderabad", "Bengaluru", "Kochi") for p in "45"}
 
 
+def test_short_list_drops_a_cross_that_misses_most_of_the_gap():
+    # Pune fell a little on everything and variant 3 fell everywhere. Together they are one small piece.
+    t, path, e = drilled(grid(lambda c, p: 0.5 if p == "3" else 0.8 if c == "Pune" else 1.0))
+    assert followed(path, "city") == ["Pune"] and followed(path, "variant") == [("Blinkit", "3")]
+    s = dr.short_list(t, path)
+    assert s.why == "found" and set(s.rows["product"]) == {"3"} and len(s.rows) == 10
+    assert s.rows.gap.sum() / (e.actual - e.expected) > 0.5
+
+
 def test_short_list_is_only_the_biggest_when_spread_evenly():
     t, path, _ = drilled(grid(lambda c, p: 0.8))
     s = dr.short_list(t, path)
