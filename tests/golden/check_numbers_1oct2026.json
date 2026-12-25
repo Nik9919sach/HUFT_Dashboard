@@ -25,7 +25,7 @@
     },
     "Zepto": {
       "gmv_mrp": 668883,
-      "net_sales": 520314,
+      "net_sales": 520313,
       "discount_pct": 22.2,
       "units_sold": 2978,
       "units_without_discount": 2365,
@@ -54,5 +54,13 @@
     "cities_where_sold": 270,
     "atq": 83.7
   },
-  "pending_metrics": "AOV, share of HUFT units, contribution to category, weighted OSA, dark store listing and the supply flow metrics are added here only after Nikhil checks them against the Excel."
+  "pending_metrics": "AOV, share of HUFT units, contribution to category, weighted OSA, dark store listing and the supply flow metrics are added here only after Nikhil checks them against the Excel.",
+  "source_note": "25 Dec 2026: the client's final sales file (QC Category Offtake & Share - All Platforms) keeps full decimals. Zepto net sales on it is 520,313 (Nikhil picked full decimals). The old four offtake files were rounded to 2 decimals and give 520,314; old_layout lists the numbers that differ on those files.",
+  "old_layout": {
+    "platforms": {
+      "Zepto": {
+        "net_sales": 520314
+      }
+    }
+  }
 }

@@ -1,6 +1,7 @@
 """City -> state -> region, for the location filters (region, then state, then city).
 
-States come from QC_City_State_Master.csv. Eleven cities have no state in that file;
+States come from QC_City_State_Master.csv, or from the State column of the client's one sales
+file (pipeline/client_format.py). Eleven cities have no state in that file;
 their states are filled in below from standard Indian geography.
 Regions are the four sales zones Nikhil asked for: North, South, East and West.
 """
@@ -52,9 +53,23 @@ def state_name(code):
     return " ".join(w if w == "and" else w.capitalize() for w in words)
 
 
+def read_city_states(data_dir):
+    """City and State columns: the city list in data_dir, with the cities of the client's one sales
+    file (if data_dir holds it) added on top. With neither, FileNotFoundError."""
+    from pipeline import client_format as cf
+    path = Path(data_dir) / CITY_STATE_MASTER
+    master = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else None
+    base = cf.base_file(data_dir)
+    if base is not None:
+        master = cf.merge_cities(master, cf.city_states(cf.read(base, usecols=cf.CITY_COLUMNS)))
+    if master is None:
+        raise FileNotFoundError(f"No city and state list in {data_dir}")
+    return master
+
+
 def load_geo(data_dir):
     """One row per city: city, state, region."""
-    master = pd.read_csv(Path(data_dir) / CITY_STATE_MASTER, dtype=str)
+    master = read_city_states(data_dir)
     master["City"] = master["City"].str.strip()
     codes = master["State"].where(master["State"].notna() & (master["State"].str.strip() != ""),
                                   master["City"].map(STATE_FIXES))

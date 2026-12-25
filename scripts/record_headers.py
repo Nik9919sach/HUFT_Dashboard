@@ -2,7 +2,9 @@
 
     python -m scripts.record_headers
 
-Only column names are stored, never any rows, so the file can live in Git. The tests use it
+Only column names are stored, never any rows, so the file can live in Git. Files that are not in
+data/ keep what headers.json already holds, so a folder of the client's files (Dec 2026, no old
+offtake files) and a folder in the old layout can both be recorded. The tests use it
 to check that the Drive engine recognises every real report from its headers alone.
 """
 import json
@@ -37,9 +39,11 @@ EXPECTED = {
 
 
 def main():
-    out = {}
+    out = json.loads(OUT.read_text(encoding="utf-8")) if OUT.exists() else {}
     for name, expected in EXPECTED.items():
         path = DATA_DIR / name
+        if not path.exists():
+            continue
         if path.suffix == ".xlsx":
             columns = list(pd.read_excel(path, nrows=0).columns)
         else:

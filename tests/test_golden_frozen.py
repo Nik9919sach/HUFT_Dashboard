@@ -10,7 +10,7 @@ import unittest
 
 from tests import real_data as rd
 
-FROZEN_SHA256 = "7de5dcfcfed7e7882a6f3768ec35c2a0cb015fc51b783bd602ce0025a7851efe"
+FROZEN_SHA256 = "85428f161c1145d871dde0bc3c0118f24395ccbbf66271f47850e08b6eee7910"   # 25 Dec 2026: Zepto net sales 520,313 on the client's file (Nikhil)
 
 
 class TestGoldenFrozen(unittest.TestCase):

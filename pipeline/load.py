@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from pipeline import client_format as cf
+
 OFFTAKE_FILES = [
     "QC_Offtake_Fact_Blinkit_Dog.csv",
     "QC_Offtake_Fact_Blinkit_Cat_and_Other.csv",
@@ -48,9 +50,13 @@ CATEGORY_SIZE_KEY = ["Platform", "Date", "City", "Category"]
 
 def _base_and_inbox(data_dir, base_names, inbox_name):
     """Paths in reading order: the base files that exist, then data/inbox/<inbox_name>/*.csv and
-    *.csv.gz by name. The Drive engine names inbox files so that name order is load order."""
+    *.csv.gz by name. The Drive engine names inbox files so that name order is load order.
+    A folder that holds the client's one sales file (pipeline/client_format.py) counts it as a
+    base sales file, after the four old offtake files."""
     data_dir = Path(data_dir)
     paths = [data_dir / n for n in base_names if (data_dir / n).exists()]
+    if inbox_name == "sales" and cf.base_file(data_dir) is not None:
+        paths.append(cf.base_file(data_dir))
     inbox = data_dir / INBOX / inbox_name
     paths += sorted([*inbox.glob("*.csv"), *inbox.glob("*.csv.gz")], key=lambda p: p.name)
     return paths
@@ -144,15 +150,36 @@ def load_all_offtake(data_dir, cache=False):
 
 def load_category_size(data_dir):
     """Category size file plus any the engine loaded. A later row for the same
-    platform, date, city and category replaces an earlier one."""
-    frames = [pd.read_csv(p, dtype={"Date": str}) for p in _base_and_inbox(data_dir, [CATEGORY_SIZE], "category_size")]
+    platform, date, city and category replaces an earlier one. The client's one sales file in
+    data_dir carries the sizes on its rows; they count after the old category size file."""
+    paths = _base_and_inbox(data_dir, [CATEGORY_SIZE], "category_size")
+    frames = [pd.read_csv(p, dtype={"Date": str}) for p in paths]
+    base = cf.base_file(data_dir)
+    if base is not None:
+        frames.insert(1 if (Path(data_dir) / CATEGORY_SIZE).exists() else 0,
+                      cf.category_sizes(cf.read(base, usecols=cf.SIZE_COLUMNS)))
+    if not frames:
+        raise FileNotFoundError(f"No category size in {data_dir}")
     stacked = _clean_keys(pd.concat(frames, ignore_index=True), CATEGORY_SIZE_KEY)
     return stacked.drop_duplicates(subset=CATEGORY_SIZE_KEY, keep="last").reset_index(drop=True)
 
 
+def read_master(data_dir):
+    """The product master: the file in data_dir, with the products of the client's one sales file
+    (if data_dir holds it) added on top. With neither, FileNotFoundError."""
+    path = Path(data_dir) / PRODUCT_MASTER
+    master = pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else None
+    base = cf.base_file(data_dir)
+    if base is not None:
+        master = cf.merge_master(master, cf.product_master(cf.read(base, usecols=cf.PRODUCT_COLUMNS)))
+    if master is None:
+        raise FileNotFoundError(f"No product master in {data_dir}")
+    return master
+
+
 def huft_product_keys(data_dir):
     """(platform, product ID) pairs that are HUFT's own products."""
-    master = pd.read_csv(Path(data_dir) / PRODUCT_MASTER, dtype=str)
+    master = read_master(data_dir)
     own = master["Own Brand SKU (has Item ID)"].str.strip().str.lower() == "yes"
     keys = master.loc[own, ["Platform", "Product ID"]].drop_duplicates()
     return keys
@@ -161,7 +188,7 @@ def huft_product_keys(data_dir):
 def load_huft_master(data_dir):
     """HUFT's own products from the product master: platform, product ID, brand, title, pack size.
     Used by the product filter. The category is not in the master; it comes from the offtake files."""
-    master = pd.read_csv(Path(data_dir) / PRODUCT_MASTER, dtype=str)
+    master = read_master(data_dir)
     own = master["Own Brand SKU (has Item ID)"].str.strip().str.lower() == "yes"
     out = master.loc[own, ["Platform", "Product ID", "Brand", "Product Title", "Grammage"]].rename(columns={
         "Platform": "platform", "Product ID": "product_id", "Brand": "brand", "Product Title": "title", "Grammage": "size"})

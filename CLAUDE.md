@@ -2,7 +2,7 @@
 
 Read this file fully before you write any code. It explains what we are building, how to build it step by step, which data files to use, and where the full business rules live. It does not repeat every business rule. The rulebook doc is the source for those.
 
-Last updated: 22 Dec 2026.
+Last updated: 25 Dec 2026.
 
 ## 1. What we are building
 
@@ -81,7 +81,19 @@ No metric carries an estimate tag: the client confirmed them (22 Dec 2026). The 
 
 Download these files from the HUFT Live Project in claude.ai and put them in a folder called `data/` inside your Claude Code project.
 
-### Needed for page 1
+### The client's final format (25 Dec 2026)
+
+The client sends 11 files a day (the scorecard once a week). Ten are the supply files below, unchanged.
+The sales side is one file, `QC Category Offtake & Share - All Platforms.csv`: every platform and brand,
+534,113 rows and about 110 MB on 1 Oct. It holds every column of the four old offtake files plus
+Product Title, Grammage, Brand, Item ID (old product master), Est. Category Size and Est. Category Size (SP)
+(old category size file) and State (old city and state list). A row with an Item ID is HUFT's own product.
+The numbers keep full decimals (the old files were rounded to 2). Code: `pipeline/client_format.py`.
+The engine splits it on arrival (`engine/loader.py`); a data folder holding it is read directly too.
+
+The old layout below still works until testing ends (Nikhil, 25 Dec 2026), then it goes.
+
+### Needed for page 1 (old layout)
 
 | File | Purpose |
 |---|---|
@@ -137,11 +149,12 @@ Every card must match these numbers. The tests use this table.
 | Platform | GMV at MRP (INR) | Net sales (INR) | Discount (%) | Units sold | Units without discount | ASP (INR per unit) | Cities where sold | ATQ (units per city) |
 |---|---|---|---|---|---|---|---|---|
 | Blinkit | 43,55,961 | 34,68,249 | 20.4 | 18,315 | 14,394 | 189 | 267 | 68.6 |
-| Zepto | 6,68,883 | 5,20,314 | 22.2 | 2,978 | 2,365 | 175 | 39 | 76.4 |
+| Zepto | 6,68,883 | 5,20,313 | 22.2 | 2,978 | 2,365 | 175 | 39 | 76.4 |
 | Instamart | 3,58,907 | 3,23,068 | 10.0 | 1,293 | 1,183 | 250 | 48 | 26.9 |
 | All platforms | 53,83,751 | 43,11,630 | 19.9 | 22,586 | 17,942 | 191 | 270 | 83.7 |
 
 Notes:
+- Zepto net sales is 5,20,313 on the client's final file (full decimals, Nikhil's pick on 25 Dec 2026). The old four offtake files, rounded to 2 decimals, give 5,20,314.
 - Zepto and Instamart units and net sales match the HUFT totals sheet in the approved Excel.
 - All platforms city count is 270, not the sum of the three. A city selling on two platforms counts once.
 - All platforms discount is worked out from totals, not averaged.

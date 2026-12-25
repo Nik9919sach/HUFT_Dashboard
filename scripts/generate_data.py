@@ -4,6 +4,10 @@
     python scripts/generate_data.py --days 30 --drive "G:/My Drive/HUFT_Generated_Data"
 
 Writes one folder per day into --out (default data/generated, kept out of Git).
+Each day is written in the client's layout (Dec 2026): one "QC Category Offtake & Share - All
+Platforms.csv" in place of the four offtake files, the product master and the category size file.
+--huft-only keeps only HUFT's rows in it (about 13 MB a day, same dashboard numbers); --full-days 1,2,3
+keeps every brand on those days, for speed tests. --layout old writes the seven old files instead.
 With --drive, the day folders are also copied to that folder (Google Drive for desktop
 then uploads them). Same --seed gives the same files every time.
 """
@@ -27,10 +31,15 @@ def main():
     ap.add_argument("--data", default=str(ROOT / "data"), help="folder with the real files")
     ap.add_argument("--out", default=str(ROOT / "data" / "generated"), help="where to write the day folders")
     ap.add_argument("--drive", default=None, help="optional folder to copy the day folders to")
+    ap.add_argument("--layout", choices=["client", "old"], default="client", help="file layout (default client)")
+    ap.add_argument("--huft-only", action="store_true", help="only HUFT's rows in the sales file")
+    ap.add_argument("--full-days", default="", help="day numbers that keep every brand, e.g. 1,2,3")
     args = ap.parse_args()
 
     began = time.time()
-    out = generator.generate(start=args.start, days=args.days, seed=args.seed, data_dir=args.data, out_dir=args.out)
+    full = tuple(int(x) for x in args.full_days.split(",") if x.strip())
+    out = generator.generate(start=args.start, days=args.days, seed=args.seed, data_dir=args.data, out_dir=args.out,
+                             layout=args.layout, huft_only=args.huft_only, full_days=full)
     print(f"Wrote {args.days} days to {out} in {time.time() - began:.0f} s")
 
     if args.drive:

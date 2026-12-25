@@ -25,7 +25,11 @@ SUPPLY_FILES = [
     "B2B Indent Fill Rate - All Platforms.xlsx",
 ]
 
-HAS_DATA = all((DATA_DIR / name).exists() for name in OFFTAKE_FILES + [PRODUCT_MASTER]) and EXCEL_FILE.exists()
+CLIENT_SALES_FILE = "QC Category Offtake & Share - All Platforms.csv"
+# Old layout: the four offtake files and the product master. Client layout (Dec 2026): one sales file.
+OLD_LAYOUT = all((DATA_DIR / name).exists() for name in OFFTAKE_FILES + [PRODUCT_MASTER])
+CLIENT_LAYOUT = (DATA_DIR / CLIENT_SALES_FILE).exists()
+HAS_DATA = (OLD_LAYOUT or CLIENT_LAYOUT) and EXCEL_FILE.exists()
 HAS_SUPPLY_DATA = HAS_DATA and all((DATA_DIR / name).exists() for name in SUPPLY_FILES) \
     and any(DATA_DIR.glob("HUFT_Warehouse_City_Map*.xlsx"))
 NO_DATA_REASON = "raw files not found in data/ (they are kept out of Git)"
@@ -39,8 +43,14 @@ def huft_offtake():
 
 @functools.lru_cache(maxsize=1)
 def golden():
+    """The frozen check numbers. On the old four offtake files (rounded to 2 decimals, no client file
+    in data/) the few numbers listed under old_layout replace the client-file numbers."""
     with open(GOLDEN_FILE, encoding="utf-8") as fh:
-        return json.load(fh)
+        data = json.load(fh)
+    if OLD_LAYOUT and not CLIENT_LAYOUT:
+        for platform, values in data.get("old_layout", {}).get("platforms", {}).items():
+            data["platforms"][platform].update(values)
+    return data
 
 
 def rounded(value, places):

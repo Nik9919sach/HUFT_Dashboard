@@ -1,10 +1,19 @@
-"""Runs the sales and supply generators day by day and writes one folder per day."""
+"""Runs the sales and supply generators day by day and writes one folder per day.
+
+The real day (data_dir) can be in the old layout (four offtake files, product master, category size,
+city and state list) or the client's layout (one sales file, pipeline/client_format.py).
+layout="client" (the default from 25 Dec 2026) writes each day as the client sends it: one sales
+file in place of those seven files, supply files as before. huft_only=True keeps only HUFT's rows
+in that file (about 13 MB a day in place of about 110 MB), with the same dashboard numbers.
+layout="old" writes the seven files as before.
+"""
 import shutil
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from pipeline import client_format as cf
 from pipeline import geo, load
 
 from . import config as C
@@ -33,16 +42,48 @@ def _write(df, path):
     df.to_csv(path, index=False, na_rep="", lineterminator="\n")
 
 
-def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data/generated"):
+def _real_offtake(data_dir):
+    """The real day's four offtake files: the files themselves, or cut from the client's file."""
+    if all((data_dir / name).exists() for name in OFFTAKE):
+        return {name: data_dir / name for name in OFFTAKE}, None
+    base = cf.base_file(data_dir)
+    if base is None:
+        raise FileNotFoundError(f"No offtake files in {data_dir}")
+    frame = cf.read(base)
+    return cf.split_old(frame), frame
+
+
+def _real_category_size(data_dir, client_frame):
+    if (data_dir / CATEGORY_SIZE).exists():
+        return _read_str(data_dir / CATEGORY_SIZE)
+    return cf.category_sizes(client_frame)
+
+
+def _write_client_day(day_frames, master, sizes, cities, path, huft_only):
+    offtake = pd.concat(list(day_frames.values()), ignore_index=True)
+    _write(cf.to_client(offtake, master, sizes, cities, huft_only=huft_only), path)
+
+
+def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data/generated",
+             layout="client", huft_only=False, full_days=()):
+    """full_days: day numbers (1 is the real day) written with every brand even when huft_only is on,
+    for speed tests on full-size files."""
+    if layout not in ("client", "old"):
+        raise ValueError("layout is 'client' or 'old'")
     data_dir, out_dir = Path(data_dir), Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    sources, client_frame = _real_offtake(data_dir)
+    if layout == "old" and client_frame is not None:
+        raise ValueError("layout='old' needs the four old offtake files in data_dir")
     start_ts = pd.Timestamp(start)
     keys = load.huft_product_keys(data_dir)
     huft_ids = {p: set(keys.loc[keys["Platform"] == p, "Product ID"]) for p in ["Blinkit", "Zepto", "Instamart"]}
 
     region_of_city = geo.load_geo(data_dir).set_index("city")["region"].to_dict()
-    chains = {name: OfftakeChain(name, data_dir / name, plat, huft_ids[plat], seed, region_of_city, start_ts)
+    chains = {name: OfftakeChain(name, sources[name], plat, huft_ids[plat], seed, region_of_city, start_ts)
               for name, plat in OFFTAKE.items()}
+    master = load.read_master(data_dir)
+    cities = geo.read_city_states(data_dir)
     d1 = {p: 0.0 for p in huft_ids}
     for ch in chains.values():
         d1[ch.platform] += float(np.nansum(np.where(ch.huft, ch.qty1, np.nan)))
@@ -58,7 +99,7 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
                            d1["Instamart"], C.TREND_PER_DAY["Instamart"], start_ts, seed, "SkuCode"),
     }
 
-    category = _read_str(data_dir / CATEGORY_SIZE)
+    category = _real_category_size(data_dir, client_frame)
     card_templates = pd.concat([_read_str(data_dir / n) for n in SCORECARDS], ignore_index=True)
     indent_templates = pd.read_excel(data_dir / INDENT, sheet_name="B2B Fill Rate", dtype=str).fillna("")
     zinv = _read_str(data_dir / ZEPTO_INV)
@@ -71,21 +112,35 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
         date = start_ts + pd.Timedelta(days=o)
         folder = out_dir / date.strftime("%Y-%m-%d")
         folder.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(data_dir / PRODUCT_MASTER, folder / PRODUCT_MASTER)
-        if t == 1:
-            shutil.copyfile(data_dir / CATEGORY_SIZE, folder / CATEGORY_SIZE)
-        else:
-            _write(category_size_day(category, t, date, seed, region_of_city, start_ts), folder / CATEGORY_SIZE)
+        sizes_today = category if t == 1 else category_size_day(category, t, date, seed, region_of_city, start_ts)
+        if layout == "old":
+            shutil.copyfile(data_dir / PRODUCT_MASTER, folder / PRODUCT_MASTER)
+            if t == 1:
+                shutil.copyfile(data_dir / CATEGORY_SIZE, folder / CATEGORY_SIZE)
+            else:
+                _write(sizes_today, folder / CATEGORY_SIZE)
 
         sold = {p: 0.0 for p in huft_ids}
+        day_frames = {}
         for name, ch in chains.items():
             if t == 1:
-                shutil.copyfile(data_dir / name, folder / name)
+                if layout == "old":
+                    shutil.copyfile(data_dir / name, folder / name)
+                day_frames[name] = ch.df
                 sold[ch.platform] += float(np.nansum(np.where(ch.huft, ch.qty1, np.nan)))
             else:
                 df, huft_units = ch.day(t, date)
-                _write(df, folder / name)
+                if layout == "old":
+                    _write(df, folder / name)
+                day_frames[name] = df
                 sold[ch.platform] += huft_units
+        if layout == "client":
+            target = folder / cf.CLIENT_SALES_FILE
+            slim = huft_only and t not in set(full_days)
+            if t == 1 and client_frame is not None and not slim:
+                shutil.copyfile(cf.base_file(data_dir), target)     # the real file, byte for byte
+            else:
+                _write_client_day(day_frames, master, sizes_today, cities, target, slim)
 
         _write(S.blinkit_po(sims["Blinkit"], o), folder / "Blinkit PO Dump.csv")
         _write(S.zepto_po(sims["Zepto"], o), folder / "Zepto PO Dump.csv")

@@ -88,7 +88,8 @@ class OfftakeChain:
     def __init__(self, name, path, platform, huft_ids, seed, region_of_city=None, start=None):
         self.name, self.platform, self.seed = name, platform, seed
         self.start = pd.Timestamp(start) if start is not None else None
-        self.df = pd.read_csv(path, dtype=str, keep_default_na=False)
+        # path: an old offtake file, or the same rows already read as text (from the client's file)
+        self.df = path.copy() if isinstance(path, pd.DataFrame) else pd.read_csv(path, dtype=str, keep_default_na=False)
         regions = self.df["City"].map(region_of_city or {}).fillna("Other")
         self.regions = regions.to_numpy()
         self.categories = self.df["Category"].to_numpy()
