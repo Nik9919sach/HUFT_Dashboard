@@ -105,8 +105,8 @@ def _synthetic_base(path, days=7, seed=7):
              u, int(u * 0.85), u - int(u * 0.85), rnd.uniform(1, 6) * 3, 3)
             for plat in ("Zepto", "Instamart") for c in range(20)])
     conn.executemany("INSERT INTO dim_product(platform, variant, variant_no, brand, category, variant_name, size, grp) "
-                     "VALUES(?,?,?,?,?,?,?,?)", [(p, v, v, b, c, "Variant " + v, "1 kg", str(i % 40))
-                                                for i, (p, v, b, c) in enumerate(products)])
+                     "VALUES(?,?,?,?,?,?,?,?)", [(p, v, v, b, c, "Variant " + v, "1 kg", b + "|" + c)   # a group is one brand x category, as in the real files
+                                                for p, v, b, c in products])
     conn.executemany("INSERT INTO dim_city(city, state, region) VALUES(?,?,?)",
                      [(c, f"State {i % 28}", REGIONS[i % len(REGIONS)]) for i, c in enumerate(sorted(cities))])
     conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('data_version','1')")

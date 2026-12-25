@@ -59,4 +59,8 @@ Trends only
 
 ## Speed
 
-The variant rules read one table of net sales per day, platform and variant, kept in memory after each data load. On the made-up 3 months, 10 of the 11 timed clicks stay under 150 ms for their slowest call. The one brand click was already over budget before this change (0.31 s). With the earlier period it now takes about 0.6 s the first time, and the same click again is instant.
+The variant rules read one table of net sales per day, platform and variant, kept in memory.
+
+A pick of one whole brand or one whole category (every variant of it on the platforms shown) now reads its sales from two tables kept in memory, one per brand and one per category, each added up per day, platform and city. Before, every click on a brand read every variant row of the picked dates. SQLite adds each brand's rows in the same order as before, so every number is the same to the last digit. On 24 filters and 1,128 answers per database, three made-up databases gave identical answers before and after (tests/api/test_dim_days.py checks it on every test run). Picks of part of a brand, or of two brands, read SQL as before.
+
+These tables are read into memory when the service starts and again right after each run fills the database, so the first click after a run does not wait. On 3 months of made-up data that read takes about 9 s instead of about 3 s, once per run, in the background.
