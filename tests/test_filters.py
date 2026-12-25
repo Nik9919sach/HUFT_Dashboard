@@ -44,7 +44,8 @@ class TestCityFilter(unittest.TestCase):
     def test_one_city_matches_excel_totals_sheet(self):
         result = f.top_line(rd.huft_offtake(), platforms=["Instamart"], cities=["Bengaluru"])
         self.assertEqual(result["units_sold"], 536)
-        self.assertEqual(rd.rounded(result["net_sales"], 2), 133358.29)
+        # The Excel was made from the old files, rounded to 2 decimals; the client's file keeps them all.
+        self.assertAlmostEqual(result["net_sales"], 133358.29, delta=0.05)
         self.assertEqual(result["cities_where_sold"], 1)
 
     def test_many_cities_match_excel_totals_sheet(self):
@@ -52,7 +53,7 @@ class TestCityFilter(unittest.TestCase):
             rd.huft_offtake(), platforms=["Instamart"], cities=["Bengaluru", "Hyderabad", "Mumbai"]
         )
         self.assertEqual(result["units_sold"], 536 + 167 + 114)
-        self.assertEqual(rd.rounded(result["net_sales"], 2), 206537.72)
+        self.assertAlmostEqual(result["net_sales"], 206537.72, delta=0.05)
         self.assertEqual(result["cities_where_sold"], 3)
 
     def test_no_city_filter_means_all_cities(self):

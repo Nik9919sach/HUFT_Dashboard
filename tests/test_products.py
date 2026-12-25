@@ -9,6 +9,7 @@ import unittest
 import pandas as pd
 
 from pipeline import formulas as f
+from pipeline import load
 from pipeline import products as p
 from pipeline import summaries as s
 from tests import real_data as rd
@@ -154,7 +155,7 @@ class TestProductsOnRealData(unittest.TestCase):
         cls.master = load.load_huft_master(rd.DATA_DIR)
         cls.products = p.build_products(cls.huft, cls.master)
         cls.sales = s.build_product_sales_summary(cls.huft, cls.products)
-        categories = pd.read_csv(rd.DATA_DIR / "QC_Category_Size.csv", dtype={"Date": str})
+        categories = load.load_category_size(rd.DATA_DIR)
         cls.old = s.build_sales_summary(cls.huft, categories)
         cls.listing = s.build_listing_summary(cls.huft, cls.master)
         cls.sizes = s.build_category_size_summary(cls.huft, categories)
@@ -193,7 +194,7 @@ class TestProductsOnRealData(unittest.TestCase):
         # Category size now covers every listed city and category (the Excel rule), so it is at least
         # the old sold-only total and equals the raw sizes of every listed combination.
         self.assertGreaterEqual(self.sizes["category_size_sp"].sum(), self.old["category_size_sp"].sum() - 0.01)
-        cats = pd.read_csv(rd.DATA_DIR / "QC_Category_Size.csv", dtype={"Date": str})
+        cats = load.load_category_size(rd.DATA_DIR)
         cats = cats.rename(columns={"Date": "date", "Platform": "platform", "City": "city", "Category": "category"})
         cats["date"] = cats["date"].str.slice(0, 10)
         listed = self.huft[["date", "platform", "city", "category"]].drop_duplicates()

@@ -161,6 +161,8 @@ def load_category_size(data_dir):
     if not frames:
         raise FileNotFoundError(f"No category size in {data_dir}")
     stacked = _clean_keys(pd.concat(frames, ignore_index=True), CATEGORY_SIZE_KEY)
+    for column in ("Est. Category Size", "Est. Category Size (SP)"):   # numbers, whichever file they came from
+        stacked[column] = pd.to_numeric(stacked[column], errors="coerce")
     return stacked.drop_duplicates(subset=CATEGORY_SIZE_KEY, keep="last").reset_index(drop=True)
 
 

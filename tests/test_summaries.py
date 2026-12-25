@@ -11,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from pipeline import formulas as f
+from pipeline import load
 from pipeline import summaries as s
 from tests import real_data as rd
 
@@ -194,7 +195,7 @@ class TestLatestDayFiles(unittest.TestCase):
 class TestSalesSummaryOnRealData(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        categories = pd.read_csv(rd.DATA_DIR / "QC_Category_Size.csv", dtype={"Date": str})
+        categories = load.load_category_size(rd.DATA_DIR)
         cls.summary = s.build_sales_summary(rd.huft_offtake(), categories)
 
     def test_summary_totals_match_the_formulas_per_platform(self):
