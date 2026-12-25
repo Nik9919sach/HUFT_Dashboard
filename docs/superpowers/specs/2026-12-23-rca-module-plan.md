@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 4 and 7 are built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 5 and 7 are built, see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -268,8 +268,8 @@ The existing formulas in `api/metrics.py` stay the only source for dashboard num
 
 - `dim_product` gets `product_id` and `item_id`.
 - `fact_listed` (already on `main`) gets availability for days when a listed variant did not sell.
-- `fact_dispatch` has platform, warehouse, product_id, indent_date, asked, delivered, status and remark, from the B2B indent file.
-- `fact_supply_line` has platform, po_number, warehouse, product_id, city, po_date, grn_date, ordered, received and status.
+- `fact_dispatch` has platform, warehouse, item_id, indent_date, PO number, asked, delivered, status, stock status and remark, from the B2B indent file.
+- `fact_supply_line` has platform, po_number, warehouse, item_id, po_date, grn_date, ordered, received and status. The city comes from `dim_warehouse`, so a fix in the map also fixes old lines.
 - `dim_warehouse` has platform, warehouse and city, from the warehouse city map.
 
 **Tables in the new `rca.db`**
@@ -361,6 +361,10 @@ Each step starts with its tests and ends with something that can be checked. The
 - *Works by* writing the new tables in the same rebuild the daily run already does. PO lines are added or updated by PO, warehouse and product, and never dropped when a newer file no longer has them. The Blinkit scorecards repeat about two thirds of their lines from week to week, so the newest file wins. A Blinkit line that sits at two warehouses is left out, as in the warehouse map.
 - *Tests first.* The same file loaded twice does not double. An old PO survives a new dump. A new product does not break a saved case. Home and Trends numbers do not change.
 - *Done when* the counts match the raw files, and the added rebuild time and database size are measured and reported.
+- **Built 26 Dec** (`pipeline/supply_history.py`, `api/build_supply.py`). The counts, units ordered and units received match the raw files on the real October files (13,846 PO lines) and on the 90 days (72,483). Home and Trends tables are the same as before.
+- **Time and size.** The 90 days add about 21 MB. The first load of all history takes about 50 seconds. A daily run takes about 11 seconds more, because a file that has not changed is not read again.
+- **Join to variants that sold.** Blinkit 99%, Instamart 83%, Zepto 77% of PO lines on the 90 days. Every dispatch line finds its warehouse.
+- **Gap to fill with the planted stories.** Only three older dumps were archived, so on the 90 days dispatch and Zepto POs have holes (mainly early October and November to mid December).
 
 **Before step 6. Planted stories** (agreed by Nikhil, 24 Dec)
 - The generator picks out of stock days at random, whatever was dispatched or received. Add a few linked stories with known answers. HUFT runs short of a variant, stock stays at the warehouse, an offer ends, and a platform delists a variant.

@@ -122,19 +122,22 @@ def build_product_sales_summary(huft, products):
     return out[PRODUCT_SALES_COLUMNS].sort_values(PRODUCT_GRAIN).reset_index(drop=True)
 
 
-LISTED_COLUMNS = ["date", "platform", "city", "product", "listing_sum", "listing_count"]
+LISTED_COLUMNS = ["date", "platform", "city", "product", "listing_sum", "listing_count", "osa_sum", "osa_count"]
 
 
 def build_listed_summary(huft, products):
     """The cities where a variant is listed but sold nothing that day: one row per date x platform
-    x city x variant, with its listing sum and count (0 when Gobble Cube left listing blank).
+    x city x variant, with its listing sum and count (0 when Gobble Cube left listing blank)
+    and the same for availability, so a day with no sale can be told from a day with no stock.
 
     The Excel (HUFT_SKUJurney_Dashboard) averages one SKU's listing over every city where it is
     listed and adds the category size of every such city, sold or not. With the sold rows in
     build_product_sales_summary this gives the same for any picked variants."""
     rows = _availability_columns(huft[huft["units"] <= 0])
+    osa = pd.to_numeric(rows["wt_osa_pct"], errors="coerce")
+    rows["osa_sum"], rows["osa_count"] = osa.fillna(0.0), osa.notna().astype(int)
     rows = rows.merge(products[["platform", "product_id", "product"]], on=["platform", "product_id"], how="inner")
-    out = rows.groupby(["date", "platform", "city", "product"], as_index=False)[["listing_sum", "listing_count"]].sum()
+    out = rows.groupby(["date", "platform", "city", "product"], as_index=False)[LISTED_COLUMNS[4:]].sum()
     return out[LISTED_COLUMNS].sort_values(LISTED_COLUMNS[:4]).reset_index(drop=True)
 
 
@@ -300,7 +303,7 @@ def write_products_json(products, path):
     """The variant list the product filter offers, in variant-number order."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    cols = ["platform", "brand", "category", "variant", "size", "group"]
+    cols = ["platform", "product_id", "item_id", "brand", "category", "variant", "size", "group"]
     data = {"columns": ["product"] + cols,
             "rows": [[int(r.product)] + [int(getattr(r, c)) if c == "group" else str(getattr(r, c)) for c in cols]
                      for r in products.itertuples(index=False)]}

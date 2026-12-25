@@ -96,7 +96,10 @@ def build_and_fill(config, rebuild=None, fill=None):
     database the dashboard reads (config.toml [api] data_db), then check that every sales day of
     the rebuild is in that database. The dashboard picks the new days up on its next click; no
     restart and no command is needed. If the check fails, the run reports it on Settings and the
-    next run tries again (the engine keeps its rebuild flag until a run succeeds)."""
+    next run tries again (the engine keeps its rebuild flag until a run succeeds). The supply lines
+    behind the RCA page are filled last, so a problem there leaves the sales numbers loaded."""
+    from api import build_supply
+
     def run(data_dir, out_dir, progress=None):
         if rebuild is None:
             pipeline_build.build(data_dir, out_dir, cache=True)
@@ -107,6 +110,8 @@ def build_and_fill(config, rebuild=None, fill=None):
                 progress.step("filling")
             stats = {}
             _fill_and_check(out_dir, config.dashboard_db, fill, stats)
+            if fill is None:
+                build_supply.fill(data_dir, config.dashboard_db)
             if progress is not None and "days_written" in stats:
                 progress.days_written = stats["days_written"]
     return run

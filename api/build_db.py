@@ -66,6 +66,8 @@ def forget_days(db_path):
     try:
         conn.execute(FILL_DAYS)
         conn.execute("DELETE FROM fill_days")
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='supply_files'").fetchone():
+            conn.execute("DELETE FROM supply_files")
         conn.commit()
     finally:
         conn.close()
@@ -87,6 +89,9 @@ def build(src, db_path, stats=None):
             for rec in _records(src / name):
                 if "product" in rec:
                     rec["product"] = str(rec["product"])
+                if table == "fact_listed":
+                    rec.setdefault("osa_sum", None)       # listed.json from before 25 Dec 2026 has no availability
+                    rec.setdefault("osa_count", None)
                 rec.setdefault("category_size_sp", 0.0)   # listing.json from before 22 Dec 2026 has no size
                 by_day[str(rec[day_col])].append(tuple(rec[c] for c in cols))
             old = {r[0] for r in conn.execute(f"SELECT DISTINCT {day_col} FROM {table}")}
@@ -112,10 +117,10 @@ def build(src, db_path, stats=None):
         try:
             conn.execute("DELETE FROM dim_product")
             conn.executemany(
-                "INSERT INTO dim_product(platform, variant, variant_no, brand, category, variant_name, size, grp) "
-                "VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT INTO dim_product(platform, variant, variant_no, brand, category, variant_name, size, grp, "
+                "product_id, item_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 [(r["platform"], str(r["product"]), str(r["product"]), r["brand"], r["category"], r["variant"],
-                  r["size"], str(r["group"]))
+                  r["size"], str(r["group"]), r.get("product_id"), r.get("item_id") or None)
                  for r in (dict(zip(products["columns"], row)) for row in products["rows"])])
             conn.execute("DELETE FROM dim_city")
             conn.executemany("INSERT INTO dim_city(city, state, region) VALUES(?,?,?)",

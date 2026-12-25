@@ -44,6 +44,8 @@ def make(path):
     dbmod.init_data_schema(conn)
     for table, days in (("fact_sales", SALES), ("fact_listed", LISTED), ("fact_listing", LISTING), ("fact_size", SIZES), ("fact_supply", SUPPLY)):
         for day, rows in days.items():
+            if table == "fact_listed":
+                rows = [(*r, 0.0, 0) for r in rows]        # no availability in these small answers
             loader.replace_day(conn, table, day, rows)
     conn.executemany("INSERT INTO dim_product(platform, variant, variant_no, brand, category, variant_name, size, grp) "
                      "VALUES(?,?,?,?,?,?,?,?)", [(p, v, v, b, c, "Var " + v, "1 kg", g) for p, v, b, c, g in PRODUCTS])
