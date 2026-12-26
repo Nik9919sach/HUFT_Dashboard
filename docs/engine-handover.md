@@ -77,9 +77,11 @@ The engine keeps its files outside the project folder, in the folder named by `d
 the `db_path` file, kept in the same place. The project folder holds only the code and the small
 summary files the page reads (`site/summaries/`).
 
-Start the data folder with the base files the pipeline reads: the product master, the city and
-state master, the PO, GRN and inventory dumps, the B2B indent file, the warehouse city map and
-the 1 Oct offtake files. After that the engine adds to it.
+Start the data folder with the warehouse city map (our own file). With the client's set (Dec 2026)
+that is all: the client's daily sales file carries the products, category sizes and states, so the
+product master, category size file and city and state list are made from it. With the old layout,
+add the product master, the city and state master and the 1 Oct offtake files. After that the engine
+adds to it.
 
 The full daily files stay in Google Drive, which is the archive. The engine stores only what the
 dashboard uses. A day of sales is 54 MB as delivered and about 0.8 MB as stored: HUFT's
@@ -95,12 +97,12 @@ the master did not list it at all. To pick up older rows for it, upload those da
 |---|---|
 | Sales (the four Gobble Cube offtake files) | added to `inbox/sales/`, day by day, slim and compressed (HUFT rows and the columns the page uses) |
 | Category size | added to `inbox/category_size/`, day by day, compressed |
-| Category offtake and share | added to `inbox/category_offtake_share/`, compressed (not used by the page yet) |
+| Daily sales, all platforms (`QC Category Offtake & Share - All Platforms.csv`, the client's file from Dec 2026) | split on arrival: HUFT rows (rows with an Item ID) and the 11 sales columns to `inbox/sales/`, category sizes to `inbox/category_size/`, its products added to the product master and its cities to the city and state list. The full file (about 110 MB) stays in Drive |
 | Product master, city and state list | replace the file in `data/` |
 | Blinkit PO dump, Zepto and Instamart PO, GRN and inventory dumps, B2B indent | replace the file in `data/` (they are running snapshots) |
 | Blinkit PO fill rate scorecards | kept under their own names in `data/` |
 
-A replaced file is kept in `data/archive/`. A corrected re-upload of a sales or category size file replaces rows with the same platform, date, city, category and product. It never adds them twice. The warehouse to city map (`HUFT_Warehouse_City_Map*.xlsx`) is a set-up file: put it in `data/` once.
+A replaced file is kept in `data/archive/`. A corrected re-upload of a sales or category size file replaces rows with the same platform, date, city, category and product. It never adds them twice. The warehouse to city map (`HUFT_Warehouse_City_Map*.xlsx`) is a set-up file: put it in `data/` once. The client can add a warehouse at any time. Every rebuild lists the warehouses in the supply files that the map lacks (Settings, Files tab, "Warehouses not in the city map", with the city the dashboard guesses for each now); `python -m scripts.check_warehouses --data-dir <data folder>` prints the same list. Add them to the map's Warehouse map sheet and press Run now.
 
 ## Files it does not load
 

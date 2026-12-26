@@ -53,6 +53,20 @@ class TestRunNowFillsTheDashboardDb(unittest.TestCase):
             c.close()
             self.assertEqual(got, days)
 
+    def test_a_fill_reads_the_new_data_into_memory(self):
+        """The run and the dashboard are one service: after a fill the new day totals are in memory,
+        so the first click after a run does not wait for them."""
+        from api import metrics as M
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            p = tmp / "config.toml"
+            p.write_text('[engine]\ndata_dir = "data"\n[api]\ndata_db = "huft.db"\n', encoding="utf-8")
+            M.clear_cache()
+            build_and_fill(load(p), rebuild=lambda d, o: _summaries(Path(o), ["2026-10-01"]))(tmp / "data", tmp / "summaries")
+            held = {k[2] if k[0] in ("full", "dim_days") else k[0] for k in M._FULL}
+            self.assertTrue({"rollup_sales_day", "brand", "category", "product_day"} <= held, held)
+            M.clear_cache()
+
     def test_no_dashboard_db_means_rebuild_only(self):
         calls = []
 

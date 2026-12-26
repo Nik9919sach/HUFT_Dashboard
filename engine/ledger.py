@@ -139,6 +139,13 @@ class Ledger:
         return [{"name": n, "report_type": rt, "outcome": o, "reason": r, "at": at, "change": ch or "new",
                  "folder_label": lab} for n, rt, o, r, at, ch, lab in rows]
 
+    def last_loaded(self):
+        """report type -> when a file of that type was last loaded (folders not removed)."""
+        rows = self._run("SELECT f.report_type, MAX(f.at) FROM files f JOIN folders d ON d.id = f.folder_id "
+                         "WHERE d.removed = 0 AND f.outcome = 'loaded' AND f.report_type IS NOT NULL "
+                         "GROUP BY f.report_type")
+        return {rt: at for rt, at in rows}
+
     def files_view(self):
         rows = self._run(
             "SELECT f.name, f.report_type, f.outcome, f.reason, f.at, d.label FROM files f "

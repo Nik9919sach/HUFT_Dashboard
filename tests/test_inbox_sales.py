@@ -89,8 +89,12 @@ class TestInboxSales(unittest.TestCase):
 @unittest.skipUnless(rd.HAS_DATA, rd.NO_DATA_REASON)
 class TestRealDataUnchanged(unittest.TestCase):
     def test_no_inbox_keeps_every_real_row(self):
-        frames = [pd.read_csv(rd.DATA_DIR / n, usecols=list(load.KEEP_COLUMNS), dtype=str) for n in rd.OFFTAKE_FILES]
-        self.assertEqual(len(load.load_all_offtake(rd.DATA_DIR)), sum(len(f) for f in frames))
+        names = [n for n in rd.OFFTAKE_FILES if (rd.DATA_DIR / n).exists()]
+        if rd.CLIENT_LAYOUT:
+            names.append(rd.CLIENT_SALES_FILE)
+        frames = [pd.read_csv(rd.DATA_DIR / n, usecols=list(load.KEEP_COLUMNS), dtype=str) for n in names]
+        keys = pd.concat(frames)[["Platform", "Date", "City", "Category", "Product ID"]].drop_duplicates()
+        self.assertEqual(len(load.load_all_offtake(rd.DATA_DIR)), len(keys))
 
 
 @unittest.skipUnless(rd.HAS_SUPPLY_DATA, rd.NO_DATA_REASON)

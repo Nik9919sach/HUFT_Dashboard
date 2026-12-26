@@ -40,7 +40,7 @@ REPORT_TYPES = {
 # Plain names for the Settings page.
 LABELS = {
     "sales": "Sales (offtake)",
-    "category_offtake_share": "Category offtake and share",
+    "category_offtake_share": "Daily sales, all platforms",
     "product_master": "Product master",
     "category_size": "Category size",
     "city_state_master": "City and state list",
@@ -55,7 +55,16 @@ LABELS = {
     "b2b_indent": "B2B indent fill rate",
 }
 
-# Reports that arrive day by day: each new file adds to data/inbox/<type>/.
+# What the client sends (Dec 2026 format), in the order the Settings page lists it. The scorecard
+# comes once a week; the rest every day.
+CLIENT_SET = [
+    "category_offtake_share", "blinkit_po_dump", "blinkit_scorecard", "zepto_po", "zepto_grn",
+    "zepto_inventory", "instamart_po", "instamart_grn", "instamart_inventory", "b2b_indent",
+]
+WEEKLY = {"blinkit_scorecard"}
+
+# Reports that arrive day by day: each new file adds to data/inbox/<type>/. The client's one sales
+# file (category_offtake_share) is split into sales and category_size there (engine/loader.py).
 DATED = {"sales", "category_size", "category_offtake_share"}
 
 # Snapshot reports: the newest file replaces the one the pipeline reads.

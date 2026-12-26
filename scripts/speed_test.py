@@ -56,7 +56,7 @@ def main():
     # ---------- 1. real data ----------
     _, t_stack = median_time(load.load_all_offtake, DATA_DIR)
     huft, t_huft = median_time(load.load_huft_offtake, DATA_DIR)
-    categories = pd.read_csv(DATA_DIR / "QC_Category_Size.csv", dtype={"Date": str})
+    categories = load.load_category_size(DATA_DIR)   # the old file, or the client's one sales file
     sales, t_sales = median_time(summaries.build_sales_summary, huft, categories)
     # Product filter files (docs/product-filter-plan.md)
     master = load.load_huft_master(DATA_DIR)

@@ -33,6 +33,7 @@ sys.path.insert(0, str(ROOT))
 OFFTAKE = ["QC_Offtake_Fact_Blinkit_Dog.csv", "QC_Offtake_Fact_Blinkit_Cat_and_Other.csv",
            "QC_Offtake_Fact_Zepto.csv", "QC_Offtake_Fact_Instamart.csv"]
 MASTER = "QC_Product_Master.csv"
+CLIENT_FILE = "QC Category Offtake & Share - All Platforms.csv"   # the client's one sales file (Dec 2026)
 RAW_COLS = {"Platform": "platform", "Date": "date", "City": "city", "Product ID": "product",
             "Offtake (MRP)": "gmv", "Offtake (SP)": "net_sales", "Offtake (Qty)": "units"}
 KEY = ["platform", "date", "city", "product"]
@@ -43,8 +44,33 @@ TOL = {"gmv_mrp": 0.01, "net_sales": 0.01, "units_sold": 0, "cities_where_sold":
 
 
 # ------------------------------------------------------------------ raw side (independent)
+def _clean_day(df):
+    for c in ("platform", "city", "product"):
+        df[c] = df[c].str.strip()
+    df["date"] = df["date"].str.strip().str.slice(0, 10)
+    return df
+
+
+def _client_day(path):
+    """HUFT rows of the client's one sales file: a row with an Item ID, brand from the row."""
+    cols = dict(RAW_COLS, **{"Brand": "brand", "Item ID": "item_id"})
+    df = pd.read_csv(path, usecols=list(cols), dtype={"Platform": str, "Date": str, "City": str, "Product ID": str,
+                                                      "Brand": str, "Item ID": str}).rename(columns=cols)
+    df = df[df["item_id"].fillna("").str.strip() != ""].drop(columns="item_id")
+    df["brand"] = df["brand"].fillna("").str.strip()
+    return _clean_day(df)
+
+
 def read_day(folder):
-    """HUFT rows of one day folder: platform, date, city, product, brand, gmv, net_sales, units."""
+    """HUFT rows of one day folder: platform, date, city, product, brand, gmv, net_sales, units.
+    The folder holds the client's one sales file or the old offtake files with the product master."""
+    if (folder / CLIENT_FILE).exists():
+        day = _client_day(folder / CLIENT_FILE).drop_duplicates(KEY, keep="last")
+        for c in ("gmv", "net_sales", "units"):
+            day[c] = pd.to_numeric(day[c], errors="coerce").fillna(0.0)
+        return day
+    if not (folder / MASTER).exists():
+        return pd.DataFrame(columns=KEY + ["brand", "gmv", "net_sales", "units"])
     master = pd.read_csv(folder / MASTER, dtype=str)
     own = master[master["Own Brand SKU (has Item ID)"].fillna("").str.strip().str.lower() == "yes"]
     own = own[["Platform", "Product ID", "Brand"]].rename(
@@ -59,9 +85,7 @@ def read_day(folder):
             continue
         df = pd.read_csv(p, usecols=list(RAW_COLS), dtype={"Platform": str, "Date": str, "City": str,
                                                            "Product ID": str}).rename(columns=RAW_COLS)
-        for c in ("platform", "city", "product"):
-            df[c] = df[c].str.strip()
-        df["date"] = df["date"].str.strip().str.slice(0, 10)
+        df = _clean_day(df)
         parts.append(df.merge(own, on=["platform", "product"], how="inner"))
     if not parts:
         return pd.DataFrame(columns=KEY + ["brand", "gmv", "net_sales", "units"])
@@ -248,12 +272,14 @@ def run(days_dir, db_path, out_dir, log=print):
         if "2026-10-01" in days and GOLDEN.exists():
             g = json.loads(GOLDEN.read_text(encoding="utf-8"))
             places, n, ok = g["rounding"], 0, 0
+            old_layout = g.get("old_layout", {}).get("platforms", {})   # the rounded old files give these
             for plats, want in [(None, g["all_platforms"])] + [([p], v) for p, v in g["platforms"].items()]:
                 got = home_top(api, body("2026-10-01", "2026-10-01", platforms=plats))
+                alt = old_layout.get(plats[0], {}) if plats else {}
                 for m, w in want.items():
                     n += 1
                     v = got.get(m)
-                    if v is not None and round(float(v), places[m]) == w:
+                    if v is not None and round(float(v), places[m]) in (w, alt.get(m, w)):
                         ok += 1
                     else:
                         res.bad.append({"check": "4. 1 Oct check numbers", "view": str(plats or "all platforms"),

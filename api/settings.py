@@ -26,7 +26,8 @@ from flask import Response, current_app, g, request
 
 from engine import runlog, service
 from engine.ledger import Ledger
-from engine.signatures import LABELS
+from engine.signatures import CLIENT_SET, LABELS, WEEKLY
+from pipeline import warehouse_check
 from engine.sources import DriveSource, LocalFolderSource, SourceError
 
 from .auth import store
@@ -123,7 +124,15 @@ def _register(app, engine, scheduler, ledger, config):
             "folders": [{"id": f.id, "kind": f.kind, "ref": f.ref, "label": f.label, "paused": f.paused}
                         for f in ledger.folders()],
             "files": files,
+            "expected": expected_view(),
+            "warehouses": warehouse_check.read_check(config.out_dir),
         }
+
+    def expected_view():
+        """The files the client sends, each with when one was last loaded (None: never yet)."""
+        seen = ledger.last_loaded()
+        return [{"report_type": t, "label": LABELS[t], "weekly": t in WEEKLY, "last_loaded": seen.get(t)}
+                for t in CLIENT_SET]
 
     @app.post("/api/v1/settings/folders")
     @guard("admin")

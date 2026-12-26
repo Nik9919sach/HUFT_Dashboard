@@ -9,6 +9,11 @@
 - Snapshot reports (product master, PO, GRN and inventory dumps, B2B indent) replace the file the
   pipeline reads. The old one is kept in data/archive/.
 - Blinkit scorecards are weekly files and keep their own (cleaned) names.
+- The client's one daily sales file (QC Category Offtake & Share - All Platforms, see
+  pipeline/client_format.py) is split on arrival into the pieces the pipeline reads: HUFT's rows with
+  the sales columns go to data/inbox/sales/, the category sizes to data/inbox/category_size/, and its
+  products and cities are added to the product master and the city and state list. The full file
+  (about 110 MB a day) is not kept; it stays in Drive.
 
 Every file is checked by reading it fully as text. A clean file in the format the target needs is
 copied byte for byte. Anything else (Excel where the pipeline reads CSV or the other way round,
@@ -26,6 +31,8 @@ from pathlib import Path
 import pandas as pd
 
 from engine.signatures import CANONICAL, DATED, REPORT_TYPES
+from pipeline import client_format as cf
+from pipeline import geo as pipeline_geo
 from pipeline import load as pipeline_load
 
 SALES_NUMBERS = ["Offtake (MRP)", "Offtake (SP)", "Offtake (Qty)"]
@@ -70,7 +77,7 @@ def _read(path, only=None):
 def _check(frame, report_type):
     if frame.empty:
         raise LoadError("The file has headers but no rows.")
-    if report_type == "sales":
+    if report_type in ("sales", "category_offtake_share"):
         for column in SALES_NUMBERS:
             raw = frame[column].fillna("").str.strip()
             bad = raw.ne("") & pd.to_numeric(raw, errors="coerce").isna()
@@ -116,18 +123,59 @@ def _write(src, frame, rewrite, target):
     return target
 
 
+def _write_csv(frame, target):
+    tmp = target.with_name(target.name + ".part")
+    frame.to_csv(tmp, index=False, encoding="utf-8")
+    os.replace(tmp, target)
+    return target
+
+
+def _read_plain(path):
+    return pd.read_csv(path, dtype=str, keep_default_na=False) if path.exists() else None
+
+
+def _install_client_sales(frame, data_dir, stamp, stem):
+    """Split the client's one sales file into the pieces the pipeline reads (see the module notes).
+    Returns the sales file written to the inbox."""
+    for column in cf.PRODUCT_COLUMNS + cf.SIZE_COLUMNS + cf.CITY_COLUMNS:
+        if column not in frame.columns:
+            raise LoadError(f"Column '{column}' is missing.")
+    sales_dir = data_dir / "inbox" / "sales"
+    size_dir = data_dir / "inbox" / "category_size"
+    n_sales = len(list(sales_dir.glob("*"))) if sales_dir.exists() else 0
+    n_size = len(list(size_dir.glob("*"))) if size_dir.exists() else 0
+    huft = frame[cf.is_huft(frame)][list(pipeline_load.KEEP_COLUMNS)]
+    if huft.empty:
+        raise LoadError("The file has no HUFT rows (no row carries an Item ID).")
+    master_path = data_dir / pipeline_load.PRODUCT_MASTER
+    cities_path = data_dir / pipeline_geo.CITY_STATE_MASTER
+    master = cf.merge_master(_read_plain(master_path), cf.product_master(frame))
+    cities = cf.merge_cities(_read_plain(cities_path), cf.city_states(frame))
+    _write_compressed(cf.category_sizes(frame), size_dir / f"{stamp}_{n_size:06d}__{stem}.csv.gz")
+    _write_csv(master, master_path)
+    _write_csv(cities, cities_path)
+    return _write_compressed(huft, sales_dir / f"{stamp}_{n_sales:06d}__{stem}.csv.gz")
+
+
 def install(src, report_type, original_name, data_dir, now):
     """Put src into data_dir for this report type and return where it went."""
     src, data_dir = Path(src), Path(data_dir)
     if report_type not in REPORT_TYPES:
         raise LoadError(f"Unknown report type: {report_type}")
-    only = set(pipeline_load.KEEP_COLUMNS) if report_type == "sales" else None
+    only = None
+    if report_type == "sales":
+        only = set(pipeline_load.KEEP_COLUMNS)
+    elif report_type == "category_offtake_share":   # the columns the split needs, not all 25
+        only = set(pipeline_load.KEEP_COLUMNS) | set(cf.PRODUCT_COLUMNS + cf.SIZE_COLUMNS + cf.CITY_COLUMNS)
     frame, rewrite = _read(src, only)
     if only is not None and set(frame.columns) != only:
         frame, rewrite = _read(src)        # a column is missing: read it all, so the problem shows as before
     _check(frame, report_type)
     stamp = f"{now:%Y%m%dT%H%M%S}"
     stem = Path(safe_name(original_name)).stem
+    if report_type == "category_offtake_share":
+        data_dir.mkdir(parents=True, exist_ok=True)
+        return _install_client_sales(frame, data_dir, stamp, stem)
     if report_type in DATED:
         folder = data_dir / "inbox" / report_type
         count = len(list(folder.glob("*"))) if folder.exists() else 0

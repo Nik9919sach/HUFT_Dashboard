@@ -18,6 +18,13 @@ class TestLedger(unittest.TestCase):
     def rec(self, outcome, checksum="c1", file_id="f1", name="a.csv", report_type=None, reason="", at=T0):
         self.led.record(self.fid, file_id, name, checksum, outcome, report_type, reason, at)
 
+    def test_last_loaded_per_report_type_for_the_settings_list(self):
+        self.assertEqual(self.led.last_loaded(), {})
+        self.rec("loaded", "c1", "f1", "a.csv", "zepto_po", at=T0)
+        self.rec("loaded", "c2", "f2", "b.csv", "zepto_po", at=T1)
+        self.rec("rejected", "c3", "f3", "c.csv", "instamart_po", at=T1)
+        self.assertEqual(self.led.last_loaded(), {"zepto_po": T1.isoformat(timespec="seconds")})
+
     def test_add_and_list_folders(self):
         self.assertEqual(self.led.folders(), [Folder(self.fid, "local", "C:/drop", "Drop folder", False)])
 

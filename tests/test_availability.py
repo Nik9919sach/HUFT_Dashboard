@@ -10,6 +10,7 @@ import unittest
 import pandas as pd
 
 from pipeline import formulas as f
+from pipeline import load
 from tests import real_data as rd
 
 # Excel Dashboard sheet, SKU 3 (Fresh dog food 300 g), all cities. Values as fractions.
@@ -41,7 +42,7 @@ class TestWeightedOsaSkipsBlanks(unittest.TestCase):
 class TestAvailabilityMatchesExcel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        master = pd.read_csv(rd.DATA_DIR / rd.PRODUCT_MASTER, dtype=str)
+        master = load.read_master(rd.DATA_DIR)
         lists = pd.read_excel(rd.EXCEL_FILE, sheet_name="Lists", nrows=5, dtype=str)
         cls.rows = {}
         for platform, column in [("Zepto", "Zepto item ID"), ("Instamart", "Instamart item ID"),

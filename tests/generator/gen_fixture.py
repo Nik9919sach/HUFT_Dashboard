@@ -30,12 +30,14 @@ SUPPLY = [
 CATEGORY_SIZE = "QC_Category_Size.csv"
 ALL_FILES = OFFTAKE + SUPPLY + [CATEGORY_SIZE]
 GENERATOR_SKIP_REASON = "raw files not found in data/ (they are kept out of Git)"
-HAS_ALL = rd.HAS_DATA and all((rd.DATA_DIR / n).exists() for n in SUPPLY)
+# These tests check the old layout file by file (generate(layout="old")), so they need the old
+# offtake files as the real day. tests/generator/test_client_layout.py checks the client layout.
+HAS_ALL = rd.HAS_DATA and rd.OLD_LAYOUT and all((rd.DATA_DIR / n).exists() for n in SUPPLY)
 
 
 def run_generator(out_dir, days=DAYS, seed=SEED):
     from pipeline import generator  # does not exist yet: the tests fail here first
-    generator.generate(start=START, days=days, seed=seed, data_dir=rd.DATA_DIR, out_dir=out_dir)
+    generator.generate(start=START, days=days, seed=seed, data_dir=rd.DATA_DIR, out_dir=out_dir, layout="old")
     return Path(out_dir)
 
 

@@ -25,7 +25,7 @@
 
   const OUTCOME = {
     not_recognised: "Not recognised", ambiguous: "Matches two reports", unsupported: "Not a CSV or Excel file",
-    rejected: "Could not load", failed: "Will try again next run",
+    rejected: "Could not load", failed: "Will try again next run", expected: "Not seen yet", unmapped: "Not in the map",
   };
   const LIVE_STATE = { new: "New", changed: "Changed", loaded: "Loaded", not_loaded: "Not loaded" };
   const STEP_LABELS = [["finding", "Finding files"], ["checking", "Checking what is new"], ["copying", "Copying new files"],
@@ -315,6 +315,10 @@
     });
     el.days.replaceChildren();
     const list = node("div", "set-list");
+    const expected = expectedBox(state.expected || []);
+    if (expected) list.append(expected);
+    const unmapped = warehouseBox(state.warehouses);
+    if (unmapped) list.append(unmapped);
     let shown = 0;
     names.forEach((day) => {
       const g = groups.get(day);
@@ -351,6 +355,45 @@
       return;
     }
     el.days.append(list);
+  }
+
+  // The files the client sends (Dec 2026 format): one line each, with when one was last loaded,
+  // so a kind of file that never arrives is easy to spot.
+  function expectedBox(items) {
+    if (!items.length) return null;
+    const missing = items.filter((x) => !x.last_loaded).length;
+    const det = node("details", "set-day set-expected" + (missing ? " is-bad" : ""));
+    const sum = node("summary");
+    sum.append(node("span", "set-day-name", "Files the client sends"),
+               node("span", "set-day-count", missing ? n(items.length - missing) + " of " + n(items.length) + " kinds loaded"
+                                                     : "All " + n(items.length) + " kinds loaded"));
+    det.append(sum);
+    const ul = node("ul", "set-list");
+    items.forEach((x) => ul.append(fileRow(x.label, x.last_loaded ? "loaded" : "expected",
+      x.weekly ? "Once a week" : "Every day",
+      x.last_loaded ? "Last loaded " + String(x.last_loaded).slice(0, 16).replace("T", " ") : "No file of this kind loaded yet")));
+    det.append(ul);
+    if (missing) det.open = true;
+    return det;
+  }
+
+  // Warehouses in the supply files that our HUFT_Warehouse_City_Map does not know (written by every
+  // rebuild, pipeline/warehouse_check.py). Their PO lines get a city guessed from the name, or none.
+  function warehouseBox(items) {
+    if (items == null) return null;          // no rebuild has run the check yet
+    const det = node("details", "set-day set-warehouses" + (items.length ? " is-bad" : ""));
+    const sum = node("summary");
+    sum.append(node("span", "set-day-name", "Warehouses not in the city map"),
+               node("span", "set-day-count", items.length ? n(items.length) + " to add"
+                                                          : "None, every warehouse is mapped"));
+    det.append(sum);
+    if (!items.length) return det;
+    const ul = node("ul", "set-list");
+    items.forEach((w) => ul.append(fileRow(w.warehouse, "unmapped", w.platform,
+      (w.guessed ? "Dashboard uses " + w.city_used + ", a guess, not from the map. " : "No city, shows as Not mapped. ")
+      + "In " + (w.files || []).join(", ") + ". Add it to the Warehouse map sheet, then press Run now.")));
+    det.append(ul);
+    return det;
   }
 
   // ---- Run history --------------------------------------------------------------------------

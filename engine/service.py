@@ -5,6 +5,7 @@ api/app.py builds these when it is given the engine's settings (api/serve.py doe
 service serves the dashboard and Settings, starts the daily run and keeps the dashboard's database
 up to date. Nobody has to run a second program or a command after a load.
 """
+import logging
 import re
 import sqlite3
 import subprocess
@@ -19,6 +20,7 @@ from pipeline import build as pipeline_build
 from pipeline import load as pipeline_load
 
 ROOT = Path(__file__).resolve().parent.parent
+log = logging.getLogger("huft.engine")
 _DRIVE_ID = re.compile(r"(?:/folders/|[?&]id=)([A-Za-z0-9_-]+)")
 _BARE_ID = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -89,6 +91,23 @@ def _fill_and_check(out_dir, db, fill=None, stats=None):
     missing = sorted(summary_days(out_dir) - dashboard_days(db))
     if missing:
         raise RuntimeError(f"The dashboard is missing {len(missing)} days after loading, from {missing[0]}.")
+    if fill is None:
+        _warm_dashboard(db)
+
+
+def _warm_dashboard(db):
+    """Read the new data into the dashboard's memory now (the run and the dashboard are one
+    service), so the first click after a run does not wait for it. Best effort: a click reads
+    whatever is missing by itself."""
+    try:
+        from api import db as dbmod, insights, metrics  # noqa: F401  (insights adds its table to warm)
+        conn = dbmod.open_data_ro(str(db))
+        try:
+            metrics.warm(conn)
+        finally:
+            conn.close()
+    except Exception as exc:  # noqa: BLE001
+        log.warning("could not read the new data into memory ahead: %s", exc)
 
 
 def build_and_fill(config, rebuild=None, fill=None):

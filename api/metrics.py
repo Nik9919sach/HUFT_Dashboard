@@ -373,9 +373,73 @@ def _picked_groups(conn, f):
                           lambda: _listing_rows(conn).picked(f.date_from, f.date_to, f.brands, f.categories))
 
 
+class _DimDays:
+    """fact_sales added up per date x platform x city x brand (or x category), in memory.
+
+    The usual product pick is one brand or one category: every variant of it on the platforms
+    shown. Its cube rows are then these rows, read once per data load, instead of a read of every
+    variant row of the picked dates. SQLite adds each brand's (or category's) rows in the same order
+    as the old read did, so the totals are the same to the last digit (tests/api/test_group_days.py)."""
+
+    def __init__(self, rows):
+        n = len(rows)
+        cols = list(zip(*rows)) if n else [()] * (4 + SUMS)
+
+        def codes(col):
+            if not n:
+                return [], np.empty(0, np.int64)
+            num, vals = pd.factorize(pd.Series(col, dtype=object), sort=True)
+            return [str(v) for v in vals], num.astype(np.int64)
+        (self.dv, self.d), (self.pv, self.p), (self.cv, self.c), (self.kv, self.k) = (codes(cols[i]) for i in range(4))
+        self.vals = np.column_stack([np.asarray(cols[4 + i], dtype=float) for i in range(SUMS)]) if n else np.empty((0, SUMS))
+        self.pidx = {v: i for i, v in enumerate(self.pv)}
+        self.cidx = {v: i for i, v in enumerate(self.cv)}
+        self.kidx = {v: i for i, v in enumerate(self.kv)}
+
+    def picked(self, name, platforms, date_from, date_to):
+        """The cube's sales rows (a _Part) for one brand or category on these platforms."""
+        lo, hi = np.searchsorted(self.d, [bisect.bisect_left(self.dv, date_from), bisect.bisect_right(self.dv, date_to)])
+        keep = (self.k[lo:hi] == self.kidx.get(name, -1)) & np.isin(self.p[lo:hi], [self.pidx[x] for x in platforms
+                                                                                     if x in self.pidx])
+        out = _Part.__new__(_Part)
+        out.dv, out.pv, out.cv, out.pidx, out.cidx, out._keys = self.dv, self.pv, self.cv, self.pidx, self.cidx, None
+        out.vals, out.d, out.p, out.c = self.vals[lo:hi][keep], self.d[lo:hi][keep], self.p[lo:hi][keep], self.c[lo:hi][keep]
+        return out
+
+
+def _dim_days(conn, col):
+    key = ("dim_days", _data_version(conn), col)
+    return _single_flight(_FULL, FULL_HELD, key, lambda: _DimDays(conn.execute(
+        f"SELECT s.date, s.platform, s.city, p.{col}, " + ", ".join(f"TOTAL(s.{c})" for c in SALES_SUMS) + " "
+        "FROM fact_sales s JOIN dim_product p ON p.platform = s.platform AND p.variant = s.product "
+        "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4").fetchall()))
+
+
+@per_version
+def _one_dim_pick(conn, products):
+    """("brand" or "category", name, platforms) when the variants are every variant of one brand (or
+    one category) on the platforms they are on; else None."""
+    marks = ",".join("?" * len(products))
+    found = conn.execute(f"SELECT platform, brand, category FROM dim_product WHERE variant IN ({marks})",
+                         list(products)).fetchall()
+    if len(found) != len(set(products)):
+        return None
+    plats = sorted({r[0] for r in found})
+    pm = ",".join("?" * len(plats))
+    for col, i in (("brand", 1), ("category", 2)):
+        names = {r[i] for r in found}
+        if len(names) == 1:
+            name = next(iter(names))
+            every = {r[0] for r in conn.execute(f"SELECT variant FROM dim_product WHERE {col} = ? AND platform IN ({pm})",
+                                                [name] + plats)}
+            if every == set(products):
+                return col, name, tuple(plats)
+    return None
+
+
 def _listing_rows(conn):
     key = ("listing_rows", _data_version(conn))
-    return _single_flight(_FULL, 6, key, lambda: _ListingRows(conn.execute(
+    return _single_flight(_FULL, FULL_HELD, key, lambda: _ListingRows(conn.execute(
         "SELECT date, platform, city, brand, category, listing_sum, listing_count, COALESCE(category_size_sp, 0) "
         "FROM fact_listing ORDER BY date, platform, city, brand, category").fetchall()))
 
@@ -457,7 +521,7 @@ ROLLUPS_HELD = {"rollup_sales_day": ", ".join(SALES_SUMS), "rollup_listing_day":
                 "rollup_size_day": "category_size_sp"}
 
 
-FULL_HELD = 8      # entries of _FULL: the three rollups and the variant days (api/insights.py), per data version
+FULL_HELD = 14     # entries of _FULL: three rollups, listing rows, brand and category days, variant days (x2 versions)
 WARMERS = []       # more tables to read into memory after a load (registered by api/insights.py)
 
 
@@ -474,6 +538,8 @@ def warm(conn):
     for table in ROLLUPS_HELD:
         _full(conn, table)
     _listing_rows(conn)
+    _dim_days(conn, "brand")
+    _dim_days(conn, "category")
     for fn in WARMERS:
         fn(conn)
 
@@ -489,10 +555,20 @@ def _build_cube(conn, f):
         if f.products:
             prods = list(f.products)
             marks = ",".join("?" * len(prods))
-            rows = {tuple(r[:3]): list(r[3:]) for r in conn.execute(
-                f"SELECT s.date, s.platform, s.city, {sums} FROM fact_sales s "
-                f"WHERE s.date BETWEEN ? AND ? AND s.product IN ({marks}) GROUP BY 1, 2, 3", dates + prods)}
             by_variant = is_estimate(conn, f, None)
+            if by_variant:
+                rows = {tuple(r[:3]): list(r[3:]) for r in conn.execute(
+                    f"SELECT s.date, s.platform, s.city, {sums} FROM fact_sales s "
+                    f"WHERE s.date BETWEEN ? AND ? AND s.product IN ({marks}) GROUP BY 1, 2, 3", dates + prods)}
+            else:
+                one = _one_dim_pick(conn, tuple(sorted(f.products)))
+                if one:     # one whole brand or category: its rows held in memory (_DimDays), the same totals
+                    rows = None
+                    sales = _dim_days(conn, one[0]).picked(one[1], one[2], *dates)
+                else:
+                    rows = {tuple(r[:3]): list(r[3:]) for r in conn.execute(
+                        f"SELECT s.date, s.platform, s.city, {sums} FROM fact_sales s "
+                        f"WHERE s.date BETWEEN ? AND ? AND s.product IN ({marks}) GROUP BY 1, 2, 3", dates + prods)}
             if by_variant:
                 # Single variants picked: their listing in every city where they are listed, sold or
                 # not, and the category size of those cities (the Excel rule for one SKU).
@@ -522,7 +598,8 @@ def _build_cube(conn, f):
                     f"WITH k AS ({keys_sql}) SELECT z.date, z.platform, z.city, TOTAL(z.category_size_sp) FROM k "
                     "JOIN fact_size z ON z.date = k.date AND z.platform = k.platform AND z.city = k.city "
                     "AND z.category = k.category GROUP BY 1, 2, 3 ORDER BY 1, 2, 3", key_params).fetchall()
-            sales = [k + tuple(v) for k, v in sorted(rows.items())]
+            if rows is not None:
+                sales = [k + tuple(v) for k, v in sorted(rows.items())]
     if f.products is not None and (f.brands is not None or f.categories is not None):
         listing = _picked_groups(conn, f)[0]
     else:

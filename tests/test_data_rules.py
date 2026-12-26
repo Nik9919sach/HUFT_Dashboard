@@ -38,7 +38,7 @@ class TestLoading(unittest.TestCase):
         self.assertEqual(extra, set(), f"columns that should have been dropped: {extra}")
 
     def test_every_row_is_a_huft_product_in_the_master(self):
-        master = pd.read_csv(rd.DATA_DIR / rd.PRODUCT_MASTER, dtype=str)
+        master = load.read_master(rd.DATA_DIR)   # the master file, or the client file's products
         own = master[master["Own Brand SKU (has Item ID)"].str.strip().str.lower() == "yes"]
         huft_keys = set(zip(own["Platform"], own["Product ID"]))
         df = rd.huft_offtake()
