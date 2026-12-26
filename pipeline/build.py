@@ -15,7 +15,7 @@ Files written to site/summaries/ (plan: docs/product-filter-plan.md):
 import time
 from pathlib import Path
 
-from pipeline import geo, load, products, summaries, supply
+from pipeline import geo, load, products, summaries, supply, warehouse_check
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -68,6 +68,11 @@ def build(data_dir, out_dir, cache=False):
     cities = set(sales["city"]) | set(listing["city"]) | set(supply_summary["city"])
     path = geo.write_geo_json(geo.load_geo(data_dir), cities, out_dir / "geo.json")
     print(f"Wrote {path.name} ({len(cities)} cities with state and region)")
+    try:   # a check only: it must never stop the rebuild
+        missing = warehouse_check.write_check(data_dir, out_dir)
+        print(f"Warehouses not in the city map: {len(missing)}")
+    except Exception as exc:
+        print(f"Warehouse check skipped: {exc}")
     print(f"Done in {time.perf_counter() - start:.1f} s")
 
 

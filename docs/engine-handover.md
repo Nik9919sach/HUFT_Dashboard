@@ -102,7 +102,7 @@ the master did not list it at all. To pick up older rows for it, upload those da
 | Blinkit PO dump, Zepto and Instamart PO, GRN and inventory dumps, B2B indent | replace the file in `data/` (they are running snapshots) |
 | Blinkit PO fill rate scorecards | kept under their own names in `data/` |
 
-A replaced file is kept in `data/archive/`. A corrected re-upload of a sales or category size file replaces rows with the same platform, date, city, category and product. It never adds them twice. The warehouse to city map (`HUFT_Warehouse_City_Map*.xlsx`) is a set-up file: put it in `data/` once.
+A replaced file is kept in `data/archive/`. A corrected re-upload of a sales or category size file replaces rows with the same platform, date, city, category and product. It never adds them twice. The warehouse to city map (`HUFT_Warehouse_City_Map*.xlsx`) is a set-up file: put it in `data/` once. The client can add a warehouse at any time. Every rebuild lists the warehouses in the supply files that the map lacks (Settings, Files tab, "Warehouses not in the city map", with the city the dashboard guesses for each now); `python -m scripts.check_warehouses --data-dir <data folder>` prints the same list. Add them to the map's Warehouse map sheet and press Run now.
 
 ## Files it does not load
 

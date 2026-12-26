@@ -27,6 +27,7 @@ from flask import Response, current_app, g, request
 from engine import runlog, service
 from engine.ledger import Ledger
 from engine.signatures import CLIENT_SET, LABELS, WEEKLY
+from pipeline import warehouse_check
 from engine.sources import DriveSource, LocalFolderSource, SourceError
 
 from .auth import store
@@ -124,6 +125,7 @@ def _register(app, engine, scheduler, ledger, config):
                         for f in ledger.folders()],
             "files": files,
             "expected": expected_view(),
+            "warehouses": warehouse_check.read_check(config.out_dir),
         }
 
     def expected_view():
