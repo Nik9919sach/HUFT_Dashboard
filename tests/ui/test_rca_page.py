@@ -104,6 +104,23 @@ def test_the_address_opens_the_same_case_again(case):
     assert case.inner_text('[data-el="rca-head"]') == before
 
 
+def test_a_case_on_test_data_is_labelled(browser, rca_site, case):
+    from api import db as dbmod
+    assert case.locator('[data-el="rca-test-data"]').count() == 0
+    conn = dbmod.open_data_rw(rca_site["db"])
+    conn.execute("INSERT INTO meta(key,value) VALUES('test_data','Test data with planted stories')")
+    conn.close()
+    try:
+        pg = signed_in(browser, rca_site)
+        investigate(pg)
+        assert pg.inner_text('[data-el="rca-test-data"]') == "Test data with planted stories"
+        pg.context.close()
+    finally:
+        conn = dbmod.open_data_rw(rca_site["db"])
+        conn.execute("DELETE FROM meta WHERE key='test_data'")
+        conn.close()
+
+
 def test_the_list_has_the_case(case):
     case.click('[data-el="rca-head"] a')
     wait(case, "() => document.querySelector('[data-el=\"rca-list\"] table')")

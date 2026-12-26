@@ -231,3 +231,10 @@ def test_cases_live_in_their_own_file(nina, cfg):
     start(nina)
     assert sqlite3.connect(cfg.rca_db).execute("SELECT COUNT(*) FROM cases").fetchone() == (1,)
     assert dbmod.open_data_ro(cfg.data_db).execute("SELECT 1 FROM sqlite_master WHERE name='cases'").fetchone() is None
+
+
+def test_a_case_on_test_data_says_so(cfg, nina):
+    assert data(start(nina))["result"]["test_data"] is None
+    set_version(cfg, 8, "INSERT INTO meta(key,value) VALUES('test_data','Test data with planted stories')")
+    case = data(start(nina))
+    assert case["result"]["test_data"] == "Test data with planted stories"

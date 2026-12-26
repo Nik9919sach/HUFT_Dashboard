@@ -37,6 +37,17 @@ def find(data_dir):
             for p in sorted((data_dir / "archive").glob("*__" + name)) + sorted(data_dir.glob(name))]
 
 
+def find_days(days_dir, every=7):
+    """[(kind, path)] from a folder with one folder per day (2026-10-01, ...), oldest first inside each
+    kind. Each dump holds two weeks or more, so one a week is enough. Every scorecard is read."""
+    days = [p for p in sorted(Path(days_dir).iterdir()) if p.is_dir() and re.fullmatch(r"\d{4}-\d\d-\d\d", p.name)]
+    out = []
+    for kind, name in FILES.items():
+        have = [p for d in days for p in sorted(d.glob(name))]
+        out += [(kind, p) for p in (have if kind == "blinkit" else have[::-1][::every][::-1])]
+    return out
+
+
 def _text(series):
     return series.fillna("").str.strip()
 
@@ -90,19 +101,20 @@ def instamart(path):
     return _one_per_line(lines), lines["po_date"].max()
 
 
-def _grn(platform, path, po, item, day):
+def _grn(platform, path, po, item, day, qty):
     f = pd.read_csv(path, dtype=str)
-    rows = pd.DataFrame({"platform": platform, "po_number": _text(f[po]), "item_id": _text(f[item]).str.lower(), "grn_date": _day(f[day])})
+    rows = pd.DataFrame({"platform": platform, "po_number": _text(f[po]), "item_id": _text(f[item]).str.lower(), "grn_date": _day(f[day]), "received": _whole(f[qty])})
     rows = rows.dropna(subset=["grn_date"])
-    return rows.groupby(["platform", "po_number", "item_id"], as_index=False)["grn_date"].max(), rows["grn_date"].max()
+    return rows.groupby(["platform", "po_number", "item_id"], as_index=False).agg(
+        grn_date=("grn_date", "max"), received=("received", "sum")), rows["grn_date"].max()
 
 
 def zepto_grn(path):
-    return _grn("Zepto", path, "PO Code", "SKU ID", "GRN Date")
+    return _grn("Zepto", path, "PO Code", "SKU ID", "GRN Date", "GRN Quantity")
 
 
 def instamart_grn(path):
-    return _grn("Instamart", path, "PurchaseOrderNumber", "SkuCode", "CreatedAtDate")
+    return _grn("Instamart", path, "PurchaseOrderNumber", "SkuCode", "CreatedAtDate", "ReceivedQty")
 
 
 def _platform(partner, po):

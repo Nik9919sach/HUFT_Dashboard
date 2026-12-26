@@ -25,7 +25,8 @@ def zepto(path, rows):
 
 
 def zepto_grn(d, rows):
-    pd.DataFrame([{"PO Code": p, "SKU ID": i, "GRN Date": t + "T00:00:00Z"} for p, i, t in rows]).to_csv(d / "Zepto GRN Dump.csv", index=False)
+    """rows: (po, item, grn day, received)"""
+    pd.DataFrame([{"PO Code": p, "SKU ID": i, "GRN Date": t + "T00:00:00Z", "GRN Quantity": q} for p, i, t, q in rows]).to_csv(d / "Zepto GRN Dump.csv", index=False)
 
 
 def instamart(d, rows):
@@ -119,10 +120,10 @@ def test_an_older_file_that_arrives_late_changes_nothing(d, load, ask):
 
 def test_the_received_date_comes_from_the_grn_dump_and_is_kept(d, load, ask):
     zepto(d / "Zepto PO Dump.csv", [("P1", "2026-10-13", "AB-1", 19, 19, "COMPLETED")])
-    zepto_grn(d, [("P1", "ab-1", "2026-10-15")])
+    zepto_grn(d, [("P1", "ab-1", "2026-10-15", 19)])
     load()
     assert ask("SELECT grn_date FROM fact_supply_line") == [("2026-10-15",)]
-    zepto_grn(d, [("P9", "ab-1", "2026-11-15")])
+    zepto_grn(d, [("P9", "ab-1", "2026-11-15", 5)])
     zepto(d / "Zepto PO Dump.csv", [("P1", "2026-10-13", "AB-1", 19, 19, "COMPLETED"), ("P2", "2026-10-14", "AB-1", 1, 0, "PENDING_GRN")])
     load()
     assert ask("SELECT grn_date FROM fact_supply_line WHERE po_number='P1'") == [("2026-10-15",)]
@@ -229,3 +230,50 @@ def test_a_run_fills_supply_after_the_numbers(d, tmp_path, ask):
     build_and_fill(load_config(tmp_path / "config.toml"), rebuild=lambda _d, out: _summaries(out, ["2026-10-01"]))(d, tmp_path / "summaries")
     assert [r[0] for r in ask(LINES)] == ["P1"] and ask("SELECT COUNT(*) FROM fact_sales") == [(1,)]
     assert dbmod.DATA_VERSION == 4
+
+
+# ---------------------------------------------------------------- received late, and history from day folders
+def test_a_quantity_received_after_the_po_left_the_dump_comes_from_the_grn(d, load, ask):
+    """Zepto's PO file holds 14 days. An order that lands later stays at 0 there, and only the GRN has it."""
+    zepto(d / "Zepto PO Dump.csv", [("P1", "2026-10-13", "AB-1", 19, 0, "PENDING_GRN"), ("P2", "2026-10-13", "AB-1", 9, 0, "PENDING_GRN")])
+    zepto_grn(d, [("P1", "AB-1", "2026-11-02", 10), ("P1", "AB-1", "2026-11-03", 7)])
+    load()
+    assert ask(LINES)[0] == ("P1", 19, 17, "Received")
+    assert ask(LINES)[1][2] == 0
+
+
+def test_a_grn_never_lowers_what_the_po_file_says(d, load, ask):
+    zepto(d / "Zepto PO Dump.csv", [("P1", "2026-10-13", "AB-1", 19, 19, "COMPLETED")])
+    zepto_grn(d, [("P1", "AB-1", "2026-10-20", 4)])
+    load()
+    assert ask(LINES) == [("P1", 19, 19, "Received")]
+
+
+def test_history_is_filled_from_day_folders(d, tmp_path, ask):
+    """A folder with one folder per day fills the days the dumps in use no longer hold."""
+    days = tmp_path / "days"
+    for i in range(20):
+        day = f"{pd.Timestamp('2026-10-01') + pd.Timedelta(days=i):%Y-%m-%d}"
+        (days / day).mkdir(parents=True)
+        zepto(days / day / "Zepto PO Dump.csv", [(f"P{i:02}", day, "AB-1", 5, 5, "COMPLETED"), (f"P{max(i - 6, 0):02}", day, "AB-1", 5, 5, "COMPLETED")])
+        indent(days / day / INDENT, [(f"{pd.Timestamp(day) - pd.Timedelta(days=k):%Y-%m-%d}", BLINK, "1", "77", 10, 4) for k in range(14)])
+    (days / "2026-10-05 copy").mkdir()
+    (days / ".answers").mkdir()
+    zepto(d / "Zepto PO Dump.csv", [("P19", "2026-10-20", "AB-1", 5, 5, "COMPLETED")])
+    stats = build_supply.fill(d, tmp_path / "huft.db", history=days)
+    assert stats["files_read"] < 10                          # one a week is enough, the files overlap
+    assert [r[0] for r in ask("SELECT DISTINCT indent_date FROM fact_dispatch ORDER BY 1")][-20:] == [
+        f"2026-10-{i:02}" for i in range(1, 21)]
+    assert {"P05", "P12", "P19"} <= {r[0] for r in ask(LINES)}
+    assert build_supply.fill(d, tmp_path / "huft.db", history=days)["files_read"] == 0
+
+
+def test_test_data_is_labelled(d, load, ask):
+    load()
+    assert ask("SELECT value FROM meta WHERE key='test_data'") == []
+    (d / "TEST_DATA.txt").write_text("Planted stories, 21 to 27 Dec 2026")
+    load()
+    assert ask("SELECT value FROM meta WHERE key='test_data'") == [("Planted stories, 21 to 27 Dec 2026",)]
+    (d / "TEST_DATA.txt").unlink()
+    load()
+    assert ask("SELECT value FROM meta WHERE key='test_data'") == []

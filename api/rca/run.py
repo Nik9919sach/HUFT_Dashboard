@@ -51,6 +51,12 @@ def _read(conn, scope):
     return wins, rows, exp, drill.table(rows, exp, drill.read_names(conn))
 
 
+def _test_data(conn):
+    """What the data says about itself when it is test data (api/build_supply.py), or None."""
+    row = conn.execute("SELECT value FROM meta WHERE key='test_data'").fetchone()
+    return row[0] if row else None
+
+
 def run(conn, scope):
     wins, rows, exp, table = _read(conn, scope)
     path = drill.path(table, exp)
@@ -75,6 +81,7 @@ def run(conn, scope):
                        "rows": rows_of(short.rows, "variant")},
         "movers": {by: rows_of(df, by) for by, df in movers.items()},
         "limits": LIMITS,
+        "test_data": _test_data(conn),
     }
 
 

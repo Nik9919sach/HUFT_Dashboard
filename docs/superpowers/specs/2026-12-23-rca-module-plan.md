@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 5 and 7 are built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 5 and 7 and the planted stories are built, see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -370,6 +370,19 @@ Each step starts with its tests and ends with something that can be checked. The
 - The generator picks out of stock days at random, whatever was dispatched or received. Add a few linked stories with known answers. HUFT runs short of a variant, stock stays at the warehouse, an offer ends, and a platform delists a variant.
 - Join the daily dispatch files, which each hold 14 days, into one history. Check that the joined lines match.
 - Keep all of it apart from the real 1 Oct files, and label it as test data on the page.
+- **Built 26 Dec** (`pipeline/generator/stories.py`, `scripts/plant_stories.py`). Four stories in one week, 21 to 27 Dec, laid over copies of the day folders. They load into `data/stories/huft.db`, never the live database. The answers are in `days/.answers/planted_stories.csv`. The case page and the Excel say "Test data with planted stories".
+
+| Story | Where | What the files show |
+|---|---|---|
+| HUFT runs short | Blinkit, Mumbai, one variant | Dispatched, received, availability and units all at about a quarter |
+| Stock stays at the warehouse | Blinkit, Bengaluru, one variant | Received as usual, availability and units at about 30% |
+| An offer ends | Instamart, one variant | Discount from 35% to 23%, units down 42% |
+| Zepto delists a variant | Zepto, one variant | Listing from 90% to 18%, availability normal |
+
+- **Other test events.** `main` now has data to 31 May 2027 with its own events and answer file (`pipeline/generator/events.py`): sale days, an MRP rise, a delisted SKU, a SKU out of stock and data problems. Step 6 uses them too. They are not linked, so an out of stock SKU there has no supply reason.
+- **Fixed on the way.** Zepto's PO file holds 14 days, so a PO that landed later stayed at 0 received (24% of its lines). The quantity now comes from the GRN file. `python -m api.build_supply <data> <huft.db> <day folders>` fills the holes in dispatch and Zepto POs from the day folders.
+- **Know this.** In the generated files HUFT's dispatch names a random warehouse. The real files are right (98 to 100%). The stories fix it in their copies. The 243 days in Drive still have it, so the dispatch check there cannot be trusted.
+- **For step 6.** On Blinkit and Zepto the total stays normal, so the short list is empty and the stories only show under Moved unusually. The why must be worked out for those rows too.
 
 **Step 6. Warehouse, reasons and actions** (`evidence.py`, `explain.py`)
 - *Works by* sections 4.5 to 4.7 for the short list only, so it stays fast.

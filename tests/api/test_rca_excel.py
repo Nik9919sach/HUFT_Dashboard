@@ -154,3 +154,9 @@ def test_the_columns_to_filter_by_are_filled(wb, sheet, columns):
 def test_own_change_in_act_on_is_gap_over_expected(wb):
     row = table(wb["Act on"])[0]
     assert row["Own change"] == pytest.approx(row["Gap"] / row["Expected"])
+
+
+def test_a_case_on_test_data_says_so_in_the_summary(cfg, nina):  # noqa: F811
+    assert "Data" not in summary(book(excel(nina, data(start(nina))["id"])))
+    set_version(cfg, 8, "INSERT INTO meta(key,value) VALUES('test_data','Test data with planted stories')")
+    assert summary(book(excel(nina, data(start(nina))["id"])))["Data"] == "Test data with planted stories"

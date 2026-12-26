@@ -101,6 +101,8 @@ def _summary(ws, case):
              ("Outside the normal range", "Yes" if e["outside"] else "No", None), None,
              ("Started by", case["started_by"], None), ("Run", case["run_no"], "0"),
              ("Run at", _time(case["ran_at"]), TIME)]
+    if r.get("test_data"):
+        lines.append(("Data", r["test_data"], None))
     for i, line in enumerate(lines, 3):
         if line:
             _put(ws, i, 1, line[0], font=BOLD).alignment = Alignment(vertical="top")
