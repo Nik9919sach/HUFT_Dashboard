@@ -10,6 +10,17 @@ Platforms.csv" in place of the four offtake files, the product master and the ca
 keeps every brand on those days, for speed tests. --layout old writes the seven old files instead.
 With --drive, the day folders are also copied to that folder (Google Drive for desktop
 then uploads them). Same --seed gives the same files every time.
+
+Adding days after the ones you already have (Dec 2026: 30 Dec 2026 to 31 May 2027, straight into
+the folder the dashboard reads):
+
+    python scripts/generate_data.py --until 2027-05-31 --from 2026-12-30 --huft-only --out "G:/My Drive/HUFT_Test_Data_Client"
+
+Every day from 1 Oct is worked out again, so stock and POs carry on with no gap, but only days from
+--from are written. Days already in --out are never touched: the run stops before it starts if a
+day from --from on already has a sales file there (--overwrite to write them again). Odd events
+after 29 Dec (sale days, stock outs, new SKU, bad files and more, pipeline/generator/events.py) are
+listed in --out/.answers/test_data_events.csv. --no-events leaves them out.
 """
 import argparse
 import shutil
@@ -34,13 +45,44 @@ def main():
     ap.add_argument("--layout", choices=["client", "old"], default="client", help="file layout (default client)")
     ap.add_argument("--huft-only", action="store_true", help="only HUFT's rows in the sales file")
     ap.add_argument("--full-days", default="", help="day numbers that keep every brand, e.g. 1,2,3")
+    ap.add_argument("--until", default=None, help="last day, e.g. 2027-05-31 (in place of --days)")
+    ap.add_argument("--from", dest="write_from", default=None,
+                    help="first day to write, e.g. 2026-12-30; earlier days are worked out but not written")
+    ap.add_argument("--overwrite", action="store_true", help="write days from --from again even if they are in --out")
+    ap.add_argument("--no-events", action="store_true", help="leave out the odd events after 29 Dec")
     args = ap.parse_args()
+
+    import pandas as pd
+    if args.until:
+        args.days = (pd.Timestamp(args.until) - pd.Timestamp(args.start)).days + 1
+    first = pd.Timestamp(args.write_from or args.start)
+    last = pd.Timestamp(args.start) + pd.Timedelta(days=args.days - 1)
+    if first > last:
+        sys.exit("--from is after the last day")
+    out_dir = Path(args.out)
+    if out_dir.exists() and not args.overwrite:
+        have = [d.strftime("%Y-%m-%d") for d in pd.date_range(first, last)
+                if any((out_dir / d.strftime("%Y-%m-%d")).glob("*.csv"))]
+        if have:
+            sys.exit(f"{len(have)} of these days are already in {out_dir} (first {have[0]}). "
+                     "Nothing was written. Use --overwrite to write them again.")
 
     began = time.time()
     full = tuple(int(x) for x in args.full_days.split(",") if x.strip())
+    n_write = (last - first).days + 1
+
+    def progress(date, written):
+        if written:
+            done = (date - first).days + 1
+            spent = time.time() - began
+            print(f"{date:%Y-%m-%d} written ({done} of {n_write}, {spent / 60:.0f} min so far)", flush=True)
+        elif date.day == 1 or date == first - pd.Timedelta(days=1):
+            print(f"{date:%Y-%m-%d} worked out, not written (days before --from)", flush=True)
+
     out = generator.generate(start=args.start, days=args.days, seed=args.seed, data_dir=args.data, out_dir=args.out,
-                             layout=args.layout, huft_only=args.huft_only, full_days=full)
-    print(f"Wrote {args.days} days to {out} in {time.time() - began:.0f} s")
+                             layout=args.layout, huft_only=args.huft_only, full_days=full,
+                             write_from=args.write_from, events=not args.no_events, on_day=progress)
+    print(f"Wrote {n_write} days to {out} in {(time.time() - began) / 60:.0f} min")
 
     if args.drive:
         drive = Path(args.drive)

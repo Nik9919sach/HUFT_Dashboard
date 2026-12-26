@@ -19,6 +19,7 @@ from pipeline import geo, load
 from . import config as C
 from . import supply as S
 from .indent import indent_snapshot, write_indent
+from .events import Calendar
 from .sales import OfftakeChain, category_size_day, rng_for
 
 OFFTAKE = {
@@ -65,9 +66,15 @@ def _write_client_day(day_frames, master, sizes, cities, path, huft_only):
 
 
 def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data/generated",
-             layout="client", huft_only=False, full_days=()):
+             layout="client", huft_only=False, full_days=(), write_from=None, events=True, on_day=None):
     """full_days: day numbers (1 is the real day) written with every brand even when huft_only is on,
-    for speed tests on full-size files."""
+    for speed tests on full-size files.
+
+    write_from: first date to write ("2026-12-30"). Every day from start is still worked out, so the
+    stock and PO history carry on, but only days from write_from are written. That is how test data
+    is added after days already in a folder, with no gap and without touching those days.
+    events: the odd events after config.EXTENSION_START (pipeline/generator/events.py).
+    on_day: called with (date, written) after each day, for progress."""
     if layout not in ("client", "old"):
         raise ValueError("layout is 'client' or 'old'")
     data_dir, out_dir = Path(data_dir), Path(out_dir)
@@ -106,14 +113,26 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
     iinv = _read_str(data_dir / IM_INV)
     z_units = pd.to_numeric(zinv["Units"]).to_numpy()
     i_units = pd.to_numeric(iinv["WarehouseQtyAvailable"]).to_numpy()
+    first_write = pd.Timestamp(write_from) if write_from is not None else start_ts
+    end_ts = start_ts + pd.Timedelta(days=days - 1)
+    cal = None
+    if events and end_ts >= pd.Timestamp(C.EXTENSION_START):
+        cal = Calendar(chains, huft_ids, master, cities, category, sims, seed)
+        cal.write_answers(out_dir)
 
     for t in range(1, days + 1):
         o = t - 1
         date = start_ts + pd.Timedelta(days=o)
+        write = date >= first_write
         folder = out_dir / date.strftime("%Y-%m-%d")
-        folder.mkdir(parents=True, exist_ok=True)
-        sizes_today = category if t == 1 else category_size_day(category, t, date, seed, region_of_city, start_ts)
-        if layout == "old":
+        if write:
+            folder.mkdir(parents=True, exist_ok=True)
+        sizes_today = None
+        if write:
+            sizes_today = category if t == 1 else category_size_day(category, t, date, seed, region_of_city, start_ts)
+            if cal is not None:
+                sizes_today = cal.apply_sizes(sizes_today, date)
+        if write and layout == "old":
             shutil.copyfile(data_dir / PRODUCT_MASTER, folder / PRODUCT_MASTER)
             if t == 1:
                 shutil.copyfile(data_dir / CATEGORY_SIZE, folder / CATEGORY_SIZE)
@@ -124,45 +143,60 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
         day_frames = {}
         for name, ch in chains.items():
             if t == 1:
-                if layout == "old":
+                if write and layout == "old":
                     shutil.copyfile(data_dir / name, folder / name)
                 day_frames[name] = ch.df
                 sold[ch.platform] += float(np.nansum(np.where(ch.huft, ch.qty1, np.nan)))
             else:
                 df, huft_units = ch.day(t, date)
-                if layout == "old":
+                if cal is not None and cal.active(date):
+                    df = cal.apply_sales(ch.platform, df, date, t)
+                    ids = huft_ids[ch.platform] | cal.huft_products(ch.platform, date)
+                    q = pd.to_numeric(df["Offtake (Qty)"], errors="coerce").to_numpy(float)
+                    huft_units = float(np.nansum(np.where(df["Product ID"].isin(ids).to_numpy(), q, np.nan)))
+                if write and layout == "old":
                     _write(df, folder / name)
                 day_frames[name] = df
                 sold[ch.platform] += huft_units
-        if layout == "client":
+        if write and layout == "client":
             target = folder / cf.CLIENT_SALES_FILE
             slim = huft_only and t not in set(full_days)
             if t == 1 and client_frame is not None and not slim:
                 shutil.copyfile(cf.base_file(data_dir), target)     # the real file, byte for byte
             else:
-                _write_client_day(day_frames, master, sizes_today, cities, target, slim)
+                day_master = cal.master_for(master, date) if cal is not None else master
+                _write_client_day(day_frames, day_master, sizes_today, cities, target, slim)
+            if cal is not None:
+                cal.after_write(out_dir, date, target)
 
-        _write(S.blinkit_po(sims["Blinkit"], o), folder / "Blinkit PO Dump.csv")
-        _write(S.zepto_po(sims["Zepto"], o), folder / "Zepto PO Dump.csv")
-        _write(S.zepto_grn(sims["Zepto"], o, tpl["Zepto GRN Dump.csv"]), folder / "Zepto GRN Dump.csv")
-        if date.weekday() == C.SCORECARD_WEEKDAY:
-            card = S.blinkit_scorecard(sims["Blinkit"], o, card_templates)
-            _write(card, folder / f"Blinkit PO Fill Rate Scorecard - {date:%d %b %Y}.csv")
-        write_indent(indent_snapshot(sims, o, indent_templates, start_ts), folder / INDENT)
-        im_po = S.instamart_po(sims["Instamart"], o)
-        _write(im_po, folder / "Instamart PO Dump.csv")
-        _write(S.instamart_grn(sims["Instamart"], o, tpl["Instamart GRN Dump.csv"]), folder / "Instamart GRN Dump.csv")
+        if write:
+            _write(S.blinkit_po(sims["Blinkit"], o), folder / "Blinkit PO Dump.csv")
+            _write(S.zepto_po(sims["Zepto"], o), folder / "Zepto PO Dump.csv")
+            _write(S.zepto_grn(sims["Zepto"], o, tpl["Zepto GRN Dump.csv"]), folder / "Zepto GRN Dump.csv")
+            if date.weekday() == C.SCORECARD_WEEKDAY:
+                card = S.blinkit_scorecard(sims["Blinkit"], o, card_templates)
+                _write(card, folder / f"Blinkit PO Fill Rate Scorecard - {date:%d %b %Y}.csv")
+            write_indent(indent_snapshot(sims, o, indent_templates, start_ts), folder / INDENT)
+        im_po = S.instamart_po(sims["Instamart"], o) if write else None
+        if write:
+            _write(im_po, folder / "Instamart PO Dump.csv")
+            _write(S.instamart_grn(sims["Instamart"], o, tpl["Instamart GRN Dump.csv"]), folder / "Instamart GRN Dump.csv")
 
         if t == 1:
-            shutil.copyfile(data_dir / ZEPTO_INV, folder / ZEPTO_INV)
-            shutil.copyfile(data_dir / IM_INV, folder / IM_INV)
+            if write:
+                shutil.copyfile(data_dir / ZEPTO_INV, folder / ZEPTO_INV)
+                shutil.copyfile(data_dir / IM_INV, folder / IM_INV)
             continue
         z_units = S.step_stock(z_units, sims["Zepto"].received_on(o), sold["Zepto"], rng_for(seed, "zinv", t))
+        i_units = S.step_stock(i_units, sims["Instamart"].received_on(o), sold["Instamart"], rng_for(seed, "iinv", t))
+        if not write:
+            if on_day is not None:
+                on_day(date, False)
+            continue
         out = zinv.copy()
         out["Units"] = z_units
         _write(out, folder / ZEPTO_INV)
 
-        i_units = S.step_stock(i_units, sims["Instamart"].received_on(o), sold["Instamart"], rng_for(seed, "iinv", t))
         out = iinv.copy()
         out["WarehouseQtyAvailable"] = i_units
         open_po = im_po[im_po["Status"] == "CONFIRMED"]
@@ -175,4 +209,6 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
             out["OpenPoQuantity"] = np.where(pd.isna(q), 0, q).astype(int)
             out["OpenPos"] = np.where(pd.isna(ids), "[]", ids)
         _write(out, folder / IM_INV)
+        if on_day is not None:
+            on_day(date, True)
     return out_dir

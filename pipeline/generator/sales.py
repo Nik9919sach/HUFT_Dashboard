@@ -58,11 +58,50 @@ def season_multiplier(regions, categories, date, start):
     return out
 
 
+def growth_factor(platform, t, date):
+    """Trend on day t against the real day. Up to 29 Dec 2026 it compounds TREND_PER_DAY every day,
+    as the 90 days in Drive were made. From config.EXTENSION_START it grows at YEARLY_GROWTH from
+    the level the day before."""
+    date = pd.Timestamp(date)
+    ext = pd.Timestamp(C.EXTENSION_START)
+    if date < ext:
+        return (1.0 + C.TREND_PER_DAY[platform]) ** (t - 1)
+    since = (date - ext).days + 1                     # 1 on EXTENSION_START
+    t_before = t - since                              # day number of the day before EXTENSION_START
+    return ((1.0 + C.TREND_PER_DAY[platform]) ** (t_before - 1)
+            * (1.0 + C.YEARLY_GROWTH[platform]) ** (since / 365.0))
+
+
+def sale_window(platform, date):
+    """The sale in config.SALE_WINDOWS that covers this platform and date, or None.
+    Only dates from config.EXTENSION_START on (earlier days use PROMO_DAYS)."""
+    date = pd.Timestamp(date)
+    if date < pd.Timestamp(C.EXTENSION_START):
+        return None
+    for w in C.SALE_WINDOWS:
+        if pd.Timestamp(w["start"]) <= date <= pd.Timestamp(w["end"]) and (
+                w["platforms"] is None or platform in w["platforms"]):
+            return w
+    return None
+
+
+def promo_lift(platform, t, date):
+    w = sale_window(platform, date)
+    if w is not None:
+        return 1.0 + w["units_lift"]
+    return (1.0 + C.PROMO_UNITS_LIFT) if t in C.PROMO_DAYS else 1.0
+
+
+def promo_discount(platform, t, date):
+    w = sale_window(platform, date)
+    if w is not None:
+        return w["extra_discount"]
+    return C.PROMO_EXTRA_DISCOUNT if t in C.PROMO_DAYS else 0.0
+
+
 def market_factor(platform, t, date):
     """Planned demand on day t against the real day: weekday x trend x promo."""
-    return (C.WEEKDAY_FACTOR[date.weekday()]
-            * (1.0 + C.TREND_PER_DAY[platform]) ** (t - 1)
-            * ((1.0 + C.PROMO_UNITS_LIFT) if t in C.PROMO_DAYS else 1.0))
+    return C.WEEKDAY_FACTOR[date.weekday()] * growth_factor(platform, t, date) * promo_lift(platform, t, date)
 
 
 def category_size_day(df, t, date, seed, region_of_city=None, start=None):
@@ -162,9 +201,8 @@ class OfftakeChain:
         self.listing = lst
         ls = np.where(self.ls_present, np.where(new > 0, np.round(np.clip(new * 1.03, 0, 100), 2), 0.0), np.nan)
         # price
-        promo = t in C.PROMO_DAYS
         city_noise = rng.normal(0, C.CITY_DISCOUNT_SIGMA, self.n_cities)[self.city_codes]
-        d = self.d1 + city_noise + rng.normal(0, C.ROW_DISCOUNT_SIGMA, n) + (C.PROMO_EXTRA_DISCOUNT if promo else 0.0)
+        d = self.d1 + city_noise + rng.normal(0, C.ROW_DISCOUNT_SIGMA, n) + promo_discount(self.platform, t, date)
         d = np.clip(d, 0.0, 0.7)
         sp = np.where(self.has_price, np.round(self.mrp * (1.0 - d), 2), np.nan)
         disc_pct = np.where(self.disc_present & self.has_price, np.round(d * 100.0, 2), np.nan)

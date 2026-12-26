@@ -39,6 +39,9 @@ class Sim:
         self.cfg = C.PLATFORMS_SUPPLY[name]
         self.tq = np.maximum(_ints(templates[qty_col]), 1)
         self._cache = {}
+        # The warehouse that runs short in config.WAREHOUSE_SHORT: the one with the most PO units.
+        by_fac = pd.Series(self.tq).groupby(templates[facility_col].to_numpy()).sum()
+        self.short_facility = by_fac.sort_values(ascending=False, kind="stable").index[0] if len(by_fac) else None
         pf, pfull = self.cfg["p_fail"], self.cfg["p_full"]
         # expected share of ordered units that arrive
         self.eff = (1 - pf) * (pfull + (1 - pfull) * float(np.mean(C.PARTIAL_FILL_RANGE)))
@@ -48,7 +51,7 @@ class Sim:
         if o in self._cache:
             return self._cache[o]
         rng = rng_for(self.seed, "po-" + self.name, o + 1000)
-        target = self.d1 * (1.0 + self.growth) ** max(o, 0) / self.eff
+        target = self.d1 * self._growth(o) / self.eff
         n_t = len(self.t)
         m = int(target / max(self.tq.mean(), 1) * 1.6) + 30
         idx = rng.integers(0, n_t, size=m)
@@ -64,8 +67,9 @@ class Sim:
         fail = rng.random(n) < self.cfg["p_fail"]
         full = rng.random(n) < self.cfg["p_full"]
         frac = np.where(full, 1.0, rng.uniform(*C.PARTIAL_FILL_RANGE, n))
-        recv = np.where(fail, 0, np.maximum(np.floor(qty * frac), 1)).astype(int)
         facility = self.t[self.facility_col].to_numpy()[idx]
+        lead, fail = self._events(o, lead, fail, facility)
+        recv = np.where(fail, 0, np.maximum(np.floor(qty * frac), 1)).astype(int)
         # po rank: one PO per facility per day
         facs = pd.Series(facility)
         po_rank = facs.map({f: i for i, f in enumerate(sorted(facs.unique()))}).to_numpy()
@@ -76,6 +80,40 @@ class Sim:
         })
         self._cache[o] = df
         return df
+
+    def _ext_o(self):
+        """Offset of config.EXTENSION_START. Lines raised before it are never changed."""
+        return (pd.Timestamp(C.EXTENSION_START) - self.start).days
+
+    def _growth(self, o):
+        ext = self._ext_o()
+        if o < ext:
+            return (1.0 + self.growth) ** max(o, 0)
+        before = max(ext - 1, 0)
+        return (1.0 + self.growth) ** before * (1.0 + C.YEARLY_GROWTH[self.name]) ** ((o - before) / 365.0)
+
+    def _events(self, o, lead, fail, facility):
+        """Supply events in config: long lead times, a week of expired POs, one warehouse short.
+        Only for lines raised from EXTENSION_START on, drawn from their own random numbers so
+        nothing else about the line changes."""
+        if o < self._ext_o():
+            return lead, fail
+        date = self.date(o)
+        lead, fail = lead.copy(), fail.copy()
+        w = C.LONG_LEAD
+        if pd.Timestamp(w["start"]) <= date <= pd.Timestamp(w["end"]):
+            lead = np.clip(np.round(lead * w["factor"]), 3, C.MAX_LEAD_DAYS).astype(int)
+        w = C.MANY_EXPIRED
+        if self.name in w["platforms"] and pd.Timestamp(w["start"]) <= date <= pd.Timestamp(w["end"]):
+            extra = rng_for(self.seed, "expired-" + self.name, o + 1000).random(len(fail)) < w["p_fail"]
+            fail = fail | extra
+        w = C.WAREHOUSE_SHORT
+        if self.name == "Blinkit" and self.short_facility is not None:
+            arrive = date + pd.to_timedelta(lead, unit="D")
+            hit = ((facility == self.short_facility) & (arrive >= pd.Timestamp(w["start"]))
+                   & (arrive <= pd.Timestamp(w["end"])))
+            fail = fail | np.asarray(hit)
+        return lead, fail
 
     def lines(self, first_o, last_o):
         frames = [self.batch(o) for o in range(first_o, last_o + 1)]

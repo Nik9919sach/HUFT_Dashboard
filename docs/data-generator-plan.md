@@ -157,3 +157,38 @@ docs/data-generator-plan.md   this file
 - 153 tests pass (the 85 dashboard tests plus 68 generator tests).
 - Not loaded into the dashboard. That waits for the uploader and settings engine.
 - Still open: the Blinkit front end and back end stock file (format not seen yet), the bad-files folder for uploader tests, and a second promo window (today only days 5 and 6 carry a promo).
+
+## 10. Five more months, 30 Dec 2026 to 31 May 2027 (26 Dec 2026)
+
+Nikhil's picks: carry on after the 90 days (1a), with the full list of odd events (2a). Files in the client's layout, HUFT rows only.
+
+### Run it
+
+```
+python scripts/generate_data.py --until 2027-05-31 --from 2026-12-30 --huft-only --out "G:/My Drive/HUFT_Test_Data_Client"
+```
+
+- Every day from 1 Oct is worked out again (same seed), so stock and POs carry on from 29 Dec with no gap. Only 30 Dec on is written. The 90 days already in the folder are not touched, and the run stops before it starts if any day from `--from` is already there.
+- About 13 MB a day, about 2 GB for the 153 days. In the cloud it took about 15 minutes.
+- Then press Run now in Settings. The daily run picks the new day folders up by itself.
+
+### What changes after 29 Dec
+
+All of it starts on `EXTENSION_START` (config.py). A test checks the days before come out byte for byte the same.
+
+- **Growth.** The daily compounding stops (over a year it would make Zepto about 9 times bigger). From 30 Dec demand grows at `YEARLY_GROWTH` (Blinkit 25%, Zepto 35%, Instamart 20% a year) from the level of 29 Dec. The PO sizes follow the same rule.
+- **Seasons.** Winter warmers in the north taper off through February and March. Summer grooming and tick and flea products rise in the north and west from mid March to the end of April. Fresh dog food dips a little in the north in May heat. Monsoon grooming starts to rise in the west in late May.
+- **Sale days.** New Year (31 Dec to 1 Jan), Republic Day (23 to 26 Jan), Holi (20 to 22 Mar), Summer sale (14 to 16 May). More units and deeper discount. A Zepto discount war on 8 to 14 Feb.
+- **Stock out.** Blinkit's best HUFT product in its best city, 1 to 7 Feb: no sales, OSA 0.
+- **Price.** MRP and selling price up 8% on the two best HUFT products of each platform from 1 Apr, about 6% fewer units.
+- **Range.** A new Blinkit Dog Treats SKU from 15 Mar (a copy of a real one with a new Product ID and Item ID, ramping up over 21 days). One Instamart SKU delisted from 15 Apr. One new Instamart city from 15 Feb, copied from the best Instamart city in the same state.
+- **Supply.** PO lines raised in March take 1.7 times longer to arrive. Half of the Blinkit and Instamart PO lines raised on 12 to 18 Apr get nothing. Blinkit's biggest warehouse gets nothing on 9 to 11 Feb.
+- **Data problems.** 18 Jan has no sales file. 22 Feb is also in a folder "2027-02-22 copy". 8 Mar has Zepto sales doubled, and the right file is in "2027-03-08 corrected", written after it. 5 Apr has an extra column. 20 Apr has no Instamart rows. 10 May has one category share of 140 in a small Zepto city.
+
+### Answer file
+
+`.answers/test_data_events.csv` in the output folder lists every event with its dates, platform, city, product and what the dashboard should show. The true files for the missing day and the day with Instamart missing are kept under `.answers/` too. The engine skips the folder because its name starts with a dot.
+
+### Tests
+
+`tests/generator/test_extension.py` moves the calendar into the first two weeks of October and checks a 14 day run: the days before are unchanged, `--from` writes the same bytes, each event is in the files, the supply events show in the PO lines, and one engine run over the folder gives a gap on the missing day, the duplicate counted once, the corrected file winning, the extra column loading and no Instamart on the day it is missing.

@@ -58,3 +58,48 @@ SEASONS = [
 ]
 ZEPTO_PO_VALID_DAYS = 27
 BLINKIT_EXPIRY_AFTER_APPT_DAYS = 3
+
+# ------------------------------------------------------------------ after 29 Dec 2026
+# Test data from 30 Dec 2026 on (Nikhil, 26 Dec 2026: 30 Dec to 31 May 2027 with the full event
+# list). Everything below only changes dates from EXTENSION_START on, so the 90 days already in
+# Drive (1 Oct to 29 Dec) come out exactly as before.
+EXTENSION_START = "2026-12-30"
+# From EXTENSION_START the daily compounding of TREND_PER_DAY stops (over a year it would make
+# Zepto about 9 times bigger). Demand then grows at this rate a year, from the level of 29 Dec.
+YEARLY_GROWTH = {"Blinkit": 0.25, "Zepto": 0.35, "Instamart": 0.20}
+
+# Sale days. units_lift and extra_discount are on top of the normal day. platforms None = all.
+SALE_WINDOWS = [
+    dict(name="New Year sale", start="2026-12-31", end="2027-01-01", platforms=None,
+         units_lift=0.20, extra_discount=0.05),
+    dict(name="Republic Day sale", start="2027-01-23", end="2027-01-26", platforms=None,
+         units_lift=0.30, extra_discount=0.07),
+    dict(name="Zepto discount war", start="2027-02-08", end="2027-02-14", platforms={"Zepto"},
+         units_lift=0.18, extra_discount=0.08),
+    dict(name="Holi sale", start="2027-03-20", end="2027-03-22", platforms=None,
+         units_lift=0.25, extra_discount=0.06),
+    dict(name="Summer sale", start="2027-05-14", end="2027-05-16", platforms=None,
+         units_lift=0.25, extra_discount=0.06),
+]
+
+# Seasons after 29 Dec. Each point list starts flat at 1.0 up to a date after 29 Dec, so the
+# days before do not move. The winter season above also gets two closing points (added there).
+SEASONS += [
+    dict(name="Summer grooming and tick season, north and west", regions={"North", "West"},
+         categories={"Dog Shampoos", "Cat Shampoos", "Pet Grooming", "Pet Tick & Flea Spray",
+                     "Pet Health & Hygiene"},
+         points={"2026-10-01": 1.00, "2027-03-15": 1.00, "2027-04-30": 1.50, "2027-06-15": 1.50}),
+    dict(name="Summer heat, fresh food dips in the north", regions={"North"},
+         categories={"Fresh Dog Food"},
+         points={"2026-10-01": 1.00, "2027-04-10": 1.00, "2027-05-15": 0.88, "2027-06-30": 0.88}),
+    dict(name="Monsoon starts, west", regions={"West"},
+         categories={"Dog Shampoos", "Cat Shampoos", "Pet Tick & Flea Spray", "Pet Grooming", "Dog Raincoat"},
+         points={"2026-10-01": 1.00, "2027-05-15": 1.00, "2027-06-15": 1.25}),
+]
+SEASONS[1]["points"].update({"2027-02-28": 1.10, "2027-03-31": 1.00})   # winter warmers taper off
+
+# Supply events (PO lines raised or landing in these windows).
+LONG_LEAD = dict(name="Long lead times", start="2027-03-01", end="2027-03-31", factor=1.7)
+MANY_EXPIRED = dict(name="Many expired POs", start="2027-04-12", end="2027-04-18",
+                    platforms={"Blinkit", "Instamart"}, p_fail=0.50)
+WAREHOUSE_SHORT = dict(name="One Blinkit warehouse short", start="2027-02-09", end="2027-02-11")
