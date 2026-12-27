@@ -12,7 +12,14 @@ CREATE TABLE IF NOT EXISTS case_runs(
   case_id INTEGER NOT NULL REFERENCES cases(id), run_no INTEGER NOT NULL, ran_at REAL NOT NULL,
   data_version INTEGER, error TEXT, summary TEXT, result TEXT,
   PRIMARY KEY(case_id, run_no));
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY, date_from TEXT NOT NULL, date_to TEXT NOT NULL, name TEXT NOT NULL,
+  added_by TEXT NOT NULL, added_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS checks(week TEXT PRIMARY KEY, checked_at REAL NOT NULL, case_id INTEGER REFERENCES cases(id));
 """
+ADDED = {"muted": "INTEGER NOT NULL DEFAULT 0", "alert": "TEXT"}     # columns of cases that came with the alerts
+
 LIST_MAX = 200
 SUMMARY = ("expected", "actual", "gap", "change_pct", "outside")
 _ready = set()
@@ -27,6 +34,10 @@ def open_rca(path):
         if path not in _ready:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
+            have = {r["name"] for r in conn.execute("PRAGMA table_info(cases)")}
+            for name, kind in ADDED.items():
+                if name not in have:
+                    conn.execute(f"ALTER TABLE cases ADD COLUMN {name} {kind}")
             _ready.add(path)
     return conn
 
@@ -34,9 +45,13 @@ def open_rca(path):
 def add_case(conn, scope, title, who, now, outcome, origin="manual"):
     """Saves the case and its first run together. outcome: (data_version, result, error)."""
     with conn:
-        cid = conn.execute("INSERT INTO cases(created_at, started_by, origin, title, scope) VALUES(?,?,?,?,?)",
-                           (now, who, origin, title, json.dumps(scope))).lastrowid
-        _add_run(conn, cid, now, *outcome)
+        return _add_case(conn, scope, title, who, now, outcome, origin)
+
+
+def _add_case(conn, scope, title, who, now, outcome, origin, alert=None, muted=False):
+    cid = conn.execute("INSERT INTO cases(created_at, started_by, origin, title, scope, alert, muted) VALUES(?,?,?,?,?,?,?)",
+                       (now, who, origin, title, json.dumps(scope), json.dumps(alert) if alert else None, int(muted))).lastrowid
+    _add_run(conn, cid, now, *outcome)
     return cid
 
 
@@ -54,13 +69,13 @@ def _add_run(conn, cid, now, version, result, error):
 
 LATEST = ("FROM cases c JOIN case_runs r ON r.case_id = c.id "
           "AND r.run_no = (SELECT MAX(run_no) FROM case_runs WHERE case_id = c.id)")
-HEAD = "c.id, c.title, c.scope, c.status, c.origin, c.started_by, c.created_at, r.run_no, r.ran_at, r.data_version, r.error"
+HEAD = "c.id, c.title, c.scope, c.status, c.origin, c.muted, c.started_by, c.created_at, r.run_no, r.ran_at, r.data_version, r.error"
 
 
 def _head(row):
     out = {k: row[k] for k in ("id", "title", "status", "origin", "started_by", "created_at", "run_no", "ran_at", "error")}
     scope = json.loads(row["scope"])
-    return out | {"state": "failed" if row["error"] else "done", "from": scope["from"], "to": scope["to"]}
+    return out | {"muted": bool(row["muted"]), "state": "failed" if row["error"] else "done", "from": scope["from"], "to": scope["to"]}
 
 
 def list_cases(conn):
@@ -70,8 +85,70 @@ def list_cases(conn):
 
 def get_case(conn, cid):
     """The case with its latest run, or None."""
-    r = conn.execute(f"SELECT {HEAD}, r.result {LATEST} WHERE c.id=?", (cid,)).fetchone()
+    r = conn.execute(f"SELECT {HEAD}, c.alert, r.result {LATEST} WHERE c.id=?", (cid,)).fetchone()
     if r is None:
         return None
     return _head(r) | {"scope": json.loads(r["scope"]), "data_version": r["data_version"],
+                       "alert": json.loads(r["alert"]) if r["alert"] else None,
                        "result": json.loads(r["result"]) if r["result"] else None}
+
+
+# ---- automatic alerts ----------------------------------------------------------------------
+def get_setting(conn, key):
+    row = conn.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_setting(conn, key, value):
+    """None removes it."""
+    with conn:
+        if value is None:
+            conn.execute("DELETE FROM settings WHERE key=?", (key,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)", (key, value))
+
+
+def alerts_on(conn):
+    return get_setting(conn, "alerts") == "on"
+
+
+def set_alerts(conn, on):
+    set_setting(conn, "alerts", "on" if on else "off")
+
+
+def week_checked(conn, week):
+    return conn.execute("SELECT 1 FROM checks WHERE week=?", (week,)).fetchone() is not None
+
+
+def save_check(conn, week, now, case=None):
+    """The week and its case are saved together, so a week never gets two cases."""
+    with conn:
+        conn.execute("INSERT INTO checks(week, checked_at) VALUES(?,?)", (week, now))
+        if case:
+            cid = _add_case(conn, case["scope"], case["title"], case["who"], now, case["outcome"], "auto", case["alert"], case["muted"])
+            conn.execute("UPDATE checks SET case_id=? WHERE week=?", (cid, week))
+
+
+def last_check(conn):
+    row = conn.execute("SELECT week, checked_at, case_id FROM checks ORDER BY week DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
+
+
+def add_event(conn, date_from, date_to, name, who, now):
+    with conn:
+        conn.execute("INSERT INTO events(date_from, date_to, name, added_by, added_at) VALUES(?,?,?,?,?)", (date_from, date_to, name, who, now))
+
+
+def delete_event(conn, eid):
+    with conn:
+        return conn.execute("DELETE FROM events WHERE id=?", (eid,)).rowcount == 1
+
+
+def list_events(conn):
+    return [{"id": r["id"], "from": r["date_from"], "to": r["date_to"], "name": r["name"], "added_by": r["added_by"]}
+            for r in conn.execute("SELECT * FROM events ORDER BY date_from DESC, id DESC")]
+
+
+def event_ranges(conn):
+    """What scope.windows takes."""
+    return [(e["from"], e["to"], e["name"]) for e in list_events(conn)]

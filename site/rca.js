@@ -53,24 +53,76 @@
   const variantName = (r) => [r.label, node("small", {}, [r.size, r.platform].filter(Boolean).join(" · "))];
 
   // ---------- the list ----------
-  function drawList(cases) {
+  function drawList(cases, alerts) {
+    return drawCases(cases).concat(drawAlerts(alerts));
+  }
+
+  /* Automatic alerts: on or off, the last week checked and the marked events. Only admins can change them. */
+  function drawAlerts(a) {
+    const admin = (api.me() || {}).role === "admin";
+    const msg = node("p", { class: "rca-warn", role: "alert", "data-el": "rca-alerts-msg", hidden: "" });
+    let box = null;
+    const change = (send) => async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true; msg.hidden = true;
+      try { const fresh = drawAlerts(await send()); box.replaceWith(fresh); fresh.querySelector("h2").focus(); }
+      catch (err) { msg.textContent = plain(err); msg.hidden = false; button.disabled = false; }
+    };
+    const week = (iso) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 6); return range(iso, d.toISOString().slice(0, 10)); };
+    const input = (id, label, type) => node("label", { class: "rca-field" }, label, node("input", { id: id, type: type, maxlength: type === "text" ? "80" : null }));
+    const value = (id) => $(id).value;
+    const events = a.events.length ? table(a.events, [
+      ["Event", false, (e) => e.name], ["Dates", false, (e) => range(e.from, e.to)], ["Added by", false, (e) => e.added_by],
+      ...(admin ? [["", false, (e) => node("button", { type: "button", class: "rca-link", "aria-label": "Remove " + e.name, onclick: change(() => api.del("/rca/events/" + e.id)) }, "Remove")]] : []),
+    ], "Marked events") : node("p", { class: "rca-note" }, "No events marked yet.");
+    box = card("rca-alerts", "Automatic alerts",
+      node("p", { class: "rca-note" }, node("b", {}, "Automatic alerts are " + (a.on ? "on. " : "off. ")),
+        "When on, each data run checks the newest full week, in total and for each platform. A case starts by itself when sales or orders are more than "
+        + a.floor_pct + "% away from the trend, or when price or discount moves more than usual. A platform whose sales swing a lot gets a wider range."),
+      a.last ? node("p", { class: "rca-note" }, "Last week checked: " + week(a.last.week) + ". ",
+        a.last.case_id ? node("a", { class: "rca-link", href: "#rca/" + a.last.case_id }, "It started a case.") : "Everything was normal.") : null,
+      a.problem_at ? node("p", { class: "rca-warn" }, "The check could not run on " + when(a.problem_at) + ". The next data run tries again.") : null,
+      msg,
+      admin ? node("button", { type: "button", class: "rca-btn rca-gap", "data-el": "rca-alerts-switch", onclick: change(() => api.post("/rca/alerts", { on: !a.on })) }, a.on ? "Turn alerts off" : "Turn alerts on") : null,
+      node("h3", {}, "Marked events"),
+      node("p", { class: "rca-note" }, "Sales and festivals such as Diwali. No case compares with a period that has one, and a week with one only gets a quiet case."),
+      events,
+      admin ? node("div", { class: "rca-form" }, input("rca-ev-name", "Event name", "text"), input("rca-ev-from", "First day", "date"), input("rca-ev-to", "Last day", "date"),
+        node("button", { type: "button", class: "rca-btn", onclick: change(() => api.post("/rca/events", { name: value("rca-ev-name"), from: value("rca-ev-from"), to: value("rca-ev-to") })) }, "Add event")) : null);
+    box.querySelector("h2").tabIndex = -1;
+    return box;
+  }
+
+  function drawCases(cases) {
     if (!cases.length) {
       return [card("rca-list", "Cases", node("p", { class: "rca-note" },
         "No cases yet. On Home, pick the dates and filters you want to look into (14 days at most), then press Investigate net sales."))];
     }
     const result = (c) => (c.state === "failed" ? node("span", { class: "rca-mark quiet" }, "Could not run")
-      : c.outside ? node("span", { class: "rca-mark" }, "Outside normal range") : node("span", { class: "rca-mark quiet" }, "Normal"));
+      : c.outside ? node("span", { class: "rca-mark" }, "Outside normal range")
+      : c.origin === "auto" ? node("span", { class: "rca-mark" }, "Total normal, a part is not") : node("span", { class: "rca-mark quiet" }, "Normal"));
     return [card("rca-list", "Cases", table(cases, [
       ["Case", false, (c) => node("a", { class: "rca-link", href: "#rca/" + c.id }, c.title)],
       ["Dates", false, (c) => range(c.from, c.to)],
       ["Gap", true, gapCell("gap", money)],
       ["Change", true, gapCell("change_pct", pct)],
-      ["Result", false, result],
+      ["Result", false, (c) => [result(c), c.muted ? node("span", { class: "rca-mark quiet" }, "Marked event") : null]],
       ["Started by", false, (c) => [c.started_by, node("small", {}, when(c.created_at))]],
     ], "RCA cases"))];
   }
 
   // ---------- one case ----------
+  /* What the weekly check found, one line for each box outside its range. */
+  function drawAlert(c) {
+    if (!c.alert) return null;
+    const show = (a, v) => (a.unit === "%" ? pct(v) : a.box === "orders" ? inr.format(Math.round(v)) : money(v));
+    const name = (a) => a.scope + " " + (a.unit === "INR per unit" ? a.label : a.label.toLowerCase());
+    const events = c.muted && c.result ? c.result.events.filter((e) => e.from <= c.to && e.to >= c.from).map((e) => e.name) : [];
+    return node("div", { class: "rca-alert", "data-el": "rca-alert" }, node("h3", {}, "What started this case"),
+      node("ul", { class: "rca-how" }, c.alert.map((a) => node("li", {}, name(a) + " " + show(a, a.actual) + ", normal range " + show(a, a.low) + " to " + show(a, a.high)))),
+      c.muted ? node("p", { class: "rca-note" }, "This week has a marked event" + (events.length ? " (" + events.join(", ") + ")" : "") + ", so a change is expected.") : null);
+  }
+
   function drawHead(c) {
     const again = node("button", { type: "button", class: "rca-btn", "data-el": "rca-rerun" }, "Run again");
     const msg = node("p", { class: "rca-warn", role: "alert", hidden: "" });
@@ -95,6 +147,7 @@
       msg,
       c.error ? node("p", { class: "rca-warn", "data-el": "rca-error" }, "This case could not run. " + c.error) : null,
       c.data_changed && c.result ? node("p", { class: "rca-warn", "data-el": "rca-changed" }, "New data has loaded since this case ran. These are the saved numbers. Press Run again to use the new data.") : null,
+      drawAlert(c),
       c.result ? node("p", { class: "rca-headline", "data-el": "rca-headline" }, c.result.headline) : null,
       e ? node("dl", { class: "rca-facts" }, [
         ["Expected", money(e.expected)], ["Actual", money(e.actual)],
@@ -234,10 +287,11 @@
     const l = r.limits;
     return card("rca-how", "How this was worked out", node("ul", { class: "rca-how" }, [
       "Expected sales follow the trend of these earlier periods: " + r.windows.map((w) => range(w.from, w.to)).join(", ") + ".",
-      "The normal range is " + l.spreads + " times the usual swing, and at least " + 100 * l.sales_floor + "% each side.",
+      "The normal range is " + l.spreads + " times the usual swing, and at least " + Math.round(100 * l.sales_floor) + "% each side.",
+      (r.events || []).length ? "Marked events near these dates: " + r.events.map((e) => e.name + " (" + range(e.from, e.to) + ")").join(", ") + ". Earlier periods with one were not compared with." : null,
       "A place or product stands out when it has at least " + l.min_share + "% of the gap, " + l.min_weight + " times its fair share, an own change of " + l.min_change + "% or more, and at least " + l.min_units + " units.",
       "The reasons are likely ones. They come from comparing the numbers and do not prove why.",
-    ].map((t) => node("li", {}, t))));
+    ].filter(Boolean).map((t) => node("li", {}, t))));
   }
 
   function drawCase(c) {
@@ -258,7 +312,7 @@
     if (!mayOpen()) { put([card("rca-list", "RCA", node("p", { class: "rca-note" }, "Your account does not have the RCA page. Ask an admin to switch it on."))]); return; }
     put([node("p", { class: "rca-card rca-note" }, "Loading…")]);
     try {
-      const got = id ? drawCase(await api.get("/rca/cases/" + encodeURIComponent(id))) : drawList((await api.get("/rca/cases")).cases);
+      const got = id ? drawCase(await api.get("/rca/cases/" + encodeURIComponent(id))) : drawList(...(await Promise.all([api.get("/rca/cases").then((d) => d.cases), api.get("/rca/alerts")])));
       if (t === token) put(got);
     } catch (err) {
       if (t === token) put([card("rca-list", "RCA", node("p", { class: "rca-warn", role: "alert" }, plain(err)),

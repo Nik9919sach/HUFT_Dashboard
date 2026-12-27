@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 7, step 10 and the planted stories are built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 7, 10, 11 and the planted stories are built (alerts are switched off), see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -443,6 +443,14 @@ Each step starts with its tests and ends with something that can be checked. The
 - If the RCA fails, the daily run still finishes and the numbers still load.
 - *Tests first.* A partial week does nothing. Running twice makes one case. A late file for an old week does not raise a new alert by itself.
 - *Done when* a planted week makes one correct case through a full run.
+- **Built 27 Dec, and switched off.** An admin turns it on from the RCA page, under Automatic alerts. Keep it off until real weeks confirm the limit (step 10).
+- It uses the 6% range. Cases started by hand still use 5%.
+- It runs at the end of every data run, Run now too. It waits if the new numbers did not load. A week is checked once.
+- Marked events are kept in `rca.db` and added by an admin on the same card. Every case, by hand or automatic, skips earlier periods with a marked event. A case keeps the events it ran with.
+- A platform with too little history is skipped, the others are still checked.
+- If two or more platforms are out, the case is on the total, which can itself be normal. The case lists every part that was outside its range.
+- On all 29 weeks of step 10 it finds exactly the same alerts as the step 10 script. A week takes 0.2 seconds to check, and 5 to 11 seconds when a case is made on the 90 days of test data.
+- There is no badge yet. That is in step 8. Until then an automatic case is seen only in the list on the RCA page.
 
 ## 8. Rules for every step
 

@@ -32,11 +32,12 @@ def rca_site(tmp_path_factory):
                  secure_cookie=False, rate_per_min=100000, site_dir=str(ROOT / "site"))
     conn = dbmod.open_auth(cfg.auth_db)
     store.create_user(conn, "nina", PASS, pages=["home", "trends", "rca"], now=cfg.clock())
+    store.create_user(conn, "asha", PASS, role="admin", now=cfg.clock())
     store.create_user(conn, "omar", PASS, pages=["home", "trends"], now=cfg.clock())
     conn.close()
     server = make_server("127.0.0.1", 0, create_app(cfg), threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    yield {"url": f"http://127.0.0.1:{server.server_port}/", "db": cfg.data_db}
+    yield {"url": f"http://127.0.0.1:{server.server_port}/", "db": cfg.data_db, "rca": cfg.rca_db}
     server.shutdown()
 
 
@@ -153,6 +154,54 @@ def test_no_access_hides_the_link_and_the_button(browser, rca_site):
     assert "Ask an admin" in pg.inner_text("#rca-root")
     assert not pg.is_visible('#side-nav a[data-page="rca"]')
     assert pg.evaluate("() => document.getElementById('rca-start').hidden")
+    pg.context.close()
+
+
+def test_an_admin_marks_an_event_and_switches_alerts_on(browser, rca_site):
+    pg = signed_in(browser, rca_site, "asha", address="#rca")
+    wait(pg, "() => document.querySelector('[data-el=\"rca-alerts\"]')")
+    card = pg.locator('[data-el="rca-alerts"]')
+    assert "Automatic alerts are off" in card.inner_text()
+    pg.fill("#rca-ev-name", "Diwali")
+    pg.fill("#rca-ev-from", "2026-11-08")
+    pg.fill("#rca-ev-to", "2026-11-06")
+    card.locator("button", has_text="Add event").click()
+    wait(pg, "() => !document.querySelector('[data-el=\"rca-alerts-msg\"]').hidden")
+    assert "on or after the first" in card.inner_text()
+    pg.fill("#rca-ev-to", "2026-11-10")
+    card.locator("button", has_text="Add event").click()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-alerts\"] table')")
+    assert "Diwali" in card.inner_text() and "8 Nov to 10 Nov 2026" in card.inner_text()
+    card.locator('[data-el="rca-alerts-switch"]').click()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-alerts\"]').innerText.includes('Automatic alerts are on')")
+    pg.set_viewport_size({"width": 320, "height": 900})
+    pg.wait_for_timeout(300)
+    assert pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 1
+    pg.set_viewport_size({"width": 1280, "height": 900})
+    card.locator("button", has_text="Remove").click()
+    wait(pg, "() => !document.querySelector('[data-el=\"rca-alerts\"] table')")
+    assert pg.errors == []
+    pg.context.close()
+
+
+def test_an_automatic_case_says_what_started_it(browser, rca_site):
+    from api.rca import detect, store
+    conn = store.open_rca(rca_site["rca"])
+    store.set_alerts(conn, True)
+    store.add_event(conn, rca_db.day(30), rca_db.day(30), "Flash sale", "asha", 1.0)
+    conn.close()
+    assert detect.check(rca_site["db"], rca_site["rca"], 1_800_000_000.0) == "alert"
+    pg = signed_in(browser, rca_site, address="#rca")
+    wait(pg, "() => document.querySelector('[data-el=\"rca-list\"] table')")
+    row = pg.locator('[data-el="rca-list"] tbody tr').first
+    assert "Weekly check" in row.inner_text() and "Marked event" in row.inner_text()
+    alerts = pg.locator('[data-el="rca-alerts"]')
+    assert "Last week checked" in alerts.inner_text() and alerts.locator("button").count() == 0
+    row.locator("a").click()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-alert\"]')")
+    text = pg.inner_text('[data-el="rca-alert"]')
+    assert "Blinkit net sales" in text and "Flash sale" in text and "normal range" in text
+    assert pg.errors == []
     pg.context.close()
 
 

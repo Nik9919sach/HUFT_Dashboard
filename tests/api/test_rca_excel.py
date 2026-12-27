@@ -7,6 +7,7 @@ import pytest
 from openpyxl import load_workbook
 
 from api.rca import store
+from tests.api.rca_db import day
 from tests.api.test_rca_cases import data, nina, rca_app, set_version, signed, start  # noqa: F401
 
 LEVELS = ["Day", "Platform", "Region", "City", "Brand", "Category", "Variant"]
@@ -208,3 +209,19 @@ def test_a_case_saved_before_reasons_existed_still_opens(case):
     del c["result"]["why"]
     names = load_workbook(BytesIO(xl.workbook_bytes(c))).sheetnames
     assert names == [s for s in SHEETS if s not in ("Why", "Warehouse")]
+
+
+def test_an_automatic_case_says_what_started_it(nina, cfg):  # noqa: F811
+    from api.rca import detect, store
+    conn = store.open_rca(cfg.rca_db)
+    store.set_alerts(conn, True)
+    store.add_event(conn, day(22), day(23), "Diwali", "asha", 1.0)
+    conn.close()
+    assert detect.check(cfg.data_db, cfg.rca_db, 1.0) == "alert"
+    cid = data(nina.get("/api/v1/rca/cases"))["cases"][0]["id"]
+    wb = book(excel(nina, cid))
+    s = summary(wb)
+    assert s["Started by"] == "Weekly check"
+    assert s["What started it"].startswith("Total net sales ") and "normal range" in s["What started it"]
+    how = [r[0].value for r in wb["How it was worked out"].iter_rows(max_col=1)]
+    assert "Marked events near these dates: Diwali (27 Oct 2026 to 28 Oct 2026). Earlier periods with one were not compared with." in how

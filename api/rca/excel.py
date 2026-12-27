@@ -8,6 +8,8 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from .. import fmt as text_fmt
+
 IST = timezone(timedelta(hours=5, minutes=30))
 BOLD, TITLE, NOTE = Font(bold=True), Font(bold=True, size=14), Font(color="595959")
 HEAD = PatternFill("solid", fgColor="EDEBE6")
@@ -90,6 +92,18 @@ SALES = [("Expected", "inr", _field("expected")), ("Actual", "inr", _field("actu
 SUMMED = ("Expected", "Actual", "Gap", "Units expected", "Units actual")
 
 
+def _alert(case):
+    """What the weekly check found, one line for each box outside its range."""
+    lines = []
+    for a in case["alert"]:
+        f = text_fmt.pct if a["unit"] == "%" else text_fmt.whole if a["box"] == "orders" else text_fmt.money
+        label = a["label"] if a["unit"] == "INR per unit" else a["label"].lower()
+        lines.append(f"{a['scope']} {label} {f(a['actual'])}, normal range {f(a['low'])} to {f(a['high'])}")
+    if case["muted"]:
+        lines.append("This week has a marked event, so a change is expected.")
+    return "\n".join(lines)
+
+
 def _summary(ws, case):
     r, e = case["result"], case["result"]["expected"]
     _put(ws, 1, 1, "RCA case " + str(case["id"]), font=TITLE)
@@ -101,6 +115,8 @@ def _summary(ws, case):
              ("Outside the normal range", "Yes" if e["outside"] else "No", None), None,
              ("Started by", case["started_by"], None), ("Run", case["run_no"], "0"),
              ("Run at", _time(case["ran_at"]), TIME)]
+    if case.get("alert"):
+        lines.append(("What started it", _alert(case), None))
     if r.get("test_data"):
         lines.append(("Data", r["test_data"], None))
     for i, line in enumerate(lines, 3):
@@ -259,6 +275,10 @@ def _how(ws, case):
              "Share of the gap is out of everything that moved the same way, so rises and falls each add up to 100%.",
              "The reasons are likely ones. They come from comparing the numbers and do not prove why.",
              "The numbers are the ones saved when the case ran. Later data does not change them."]
+    if r.get("events"):
+        day = lambda iso: f"{_date(iso):%d %b %Y}".lstrip("0")  # noqa: E731
+        lines.insert(1, "Marked events near these dates: " + ", ".join(f"{e['name']} ({day(e['from'])} to {day(e['to'])})" for e in r["events"])
+                     + ". Earlier periods with one were not compared with.")
     for i, text in enumerate(lines, 1):
         _put(ws, i, 1, text)
     at = len(lines) + 2

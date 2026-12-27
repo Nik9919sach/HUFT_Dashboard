@@ -152,10 +152,11 @@ def forget_everything(config, ledger):
 class Engine:
     """Runs one engine pass (or one catch-up fill) at a time on a background thread."""
 
-    def __init__(self, config, ledger, build_fn, make_source, now_fn, code=None):
+    def __init__(self, config, ledger, build_fn, make_source, now_fn, code=None, after_run=None):
         self.config, self.ledger = config, ledger
         self.build_fn, self.make_source, self.now_fn = build_fn, make_source, now_fn
         self.code = code                 # the code version this service started on
+        self.after_run = after_run       # called when a run ends well, such as the weekly RCA check
         self._lock = threading.Lock()
         self._thread = None
         self.last_error = ""
@@ -197,9 +198,19 @@ class Engine:
             self.last_error = ""
             if not self.progress.stop_requested:
                 self.catch_up_dashboard()
+                self._after()
         except Exception as exc:  # run_once records its own problems; this is the fill check
             self.last_error = f"The run stopped: {exc}"
             self.progress.finish()
+
+    def _after(self):
+        """The numbers are loaded by now, so a problem here is only logged."""
+        if self.after_run is None or self.ledger.get_flag("needs_rebuild"):     # a rebuild that failed keeps its flag
+            return
+        try:
+            self.after_run()
+        except Exception:  # noqa: BLE001
+            log.exception("The step after the run failed")
 
     def _catch_up(self):
         try:
