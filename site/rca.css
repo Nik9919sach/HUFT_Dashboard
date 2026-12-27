@@ -1,0 +1,69 @@
+/* RCA page (site/rca.js): the list of cases and one case. Uses the dashboard's own colours. */
+.rca-main { padding-top: 0; margin-top: -24px; position: relative; z-index: 2; display: grid; gap: 14px; }
+.rca-main [hidden] { display: none; }
+.rca-card { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px 20px; min-width: 0; }
+.rca-main .rca-card h2 { font-size: 17px; font-weight: 500; margin: 0; }
+.rca-card h3 { font-size: 14px; font-weight: 500; margin: 14px 0 6px; }
+.rca-note { color: var(--text-2); font-size: 13px; margin-top: 4px; }
+.rca-head { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-start; justify-content: space-between; }
+.rca-headline { font-size: 16px; margin-top: 8px; max-width: 75ch; }
+.rca-btn { font: inherit; font-size: 13px; min-height: 38px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--white); color: var(--ink); cursor: pointer; }
+.rca-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+a.rca-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.rca-btn:hover { border-color: var(--ink); }
+.rca-btn:disabled { opacity: 0.6; cursor: default; }
+.rca-link { font: inherit; color: #a83c04; background: none; border: 0; padding: 4px 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rca-warn { margin-top: 10px; padding: 10px 12px; background: var(--orange-tint); border-left: 4px solid var(--orange); }
+.rca-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin: 16px 0 0; }
+.rca-facts dt { font-size: 12px; color: var(--text-2); }
+.rca-facts dd { margin: 2px 0 0; font-size: 20px; font-weight: 500; }
+.rca-facts dd.small { font-size: 15px; line-height: 1.7; }
+.rca-facts dd small { display: block; font-size: 12px; font-weight: 400; color: var(--text-2); }
+.rca-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+.rca-crumb { margin-top: 8px; }
+.rca-scroll { overflow-x: auto; margin-top: 8px; }
+.rca-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rca-table th { text-align: left; font-weight: 500; font-size: 12px; color: var(--text-2); border-bottom: 1px solid var(--line-strong); padding: 8px 10px; white-space: nowrap; }
+.rca-main .rca-table td, .rca-main .rca-table th { text-align: left; }
+.rca-main .rca-table .n { text-align: right; }
+.rca-table td { border-bottom: 1px solid var(--line); padding: 7px 10px; vertical-align: middle; }
+.rca-table .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rca-table small { display: block; color: var(--text-2); }
+.rca-in1 { padding-left: 26px !important; }
+.rca-in2 { padding-left: 44px !important; }
+.rca-in3 { padding-left: 62px !important; }
+.rca-down { color: #b3261e; }
+.rca-up { color: #0b6b4a; }
+.rca-mark { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid #a83c04; color: #a83c04; background: var(--orange-tint); white-space: nowrap; }
+.rca-mark.quiet { border-color: var(--line-strong); color: var(--text-2); background: var(--page-bg); }
+.rca-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.rca-item { border-top: 1px solid var(--line); }
+.rca-item:first-of-type { margin-top: 10px; }
+.rca-item summary { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; min-height: 44px; padding: 8px 2px; cursor: pointer; font-size: 14px; }
+.rca-item summary::-webkit-details-marker { display: none; }
+.rca-item summary::before { content: "+"; position: absolute; margin-left: 2px; color: var(--text-2); }
+.rca-item[open] summary::before { content: "−"; }
+.rca-item summary small { display: block; font-size: 12px; color: var(--text-2); }
+.rca-item-name { font-weight: 500; padding-left: 20px; }
+.rca-item-gap { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rca-item[open] { padding-bottom: 14px; }
+.rca-reason { margin-top: 4px; max-width: 75ch; }
+.rca-do { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 10px 0 0; padding: 10px 12px; background: var(--page-bg); border-radius: 8px; font-size: 14px; }
+.rca-do dt { color: var(--text-2); }
+.rca-do dd { margin: 0; }
+.rca-ladder { margin: 0; padding-left: 20px; font-size: 13px; }
+.rca-ladder li { margin: 4px 0; }
+.rca-ladder b { font-weight: 500; }
+.rca-gap { margin-top: 10px; }
+.rca-alert { margin-top: 10px; padding: 2px 12px 10px; background: var(--page-bg); border-radius: 8px; font-size: 14px; }
+.rca-main .rca-card h2:focus { outline: none; }
+.rca-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; }
+.rca-field { display: grid; gap: 4px; font-size: 12px; color: var(--text-2); min-width: 0; }
+.rca-field input { font: inherit; font-size: 14px; color: var(--ink); min-height: 38px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--white); max-width: 100%; }
+.rca-how li { margin: 4px 0; }
+.rca-start-msg { font-size: 13px; color: #a83c04; }
+.band-head .rca-start { margin-left: auto; font: inherit; font-size: 13px; min-height: 32px; padding: 5px 14px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--white); cursor: pointer; }
+.band-head .rca-start:disabled { opacity: 0.7; cursor: default; }
+.band-head .rca-start:not([hidden]) ~ .band-link { margin-left: 0; }
+@media (max-width: 760px) { .rca-two { grid-template-columns: minmax(0, 1fr); } .rca-card { padding: 14px; } .rca-item summary { grid-template-columns: minmax(0, 1fr) auto; } .rca-item-why { grid-column: 1 / -1; grid-row: 2; padding-left: 20px; color: var(--text-2); } .rca-do { grid-template-columns: minmax(0, 1fr); } .rca-main .rca-checks td { white-space: normal; padding: 7px 6px; } .rca-main .rca-checks td:first-child { min-width: 90px; } .rca-btn, .rca-link, .rca-field input, .band-head .rca-start { min-height: 44px; } }
+.side-nav a[data-page="rca"][hidden] { display: none; }

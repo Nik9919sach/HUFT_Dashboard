@@ -188,14 +188,16 @@ def huft_product_keys(data_dir):
 
 
 def load_huft_master(data_dir):
-    """HUFT's own products from the product master: platform, product ID, brand, title, pack size.
+    """HUFT's own products from the product master: platform, product ID, item ID, brand, title, pack size.
     Used by the product filter. The category is not in the master; it comes from the offtake files."""
     master = read_master(data_dir)
     own = master["Own Brand SKU (has Item ID)"].str.strip().str.lower() == "yes"
-    out = master.loc[own, ["Platform", "Product ID", "Brand", "Product Title", "Grammage"]].rename(columns={
-        "Platform": "platform", "Product ID": "product_id", "Brand": "brand", "Product Title": "title", "Grammage": "size"})
+    out = master.loc[own, ["Platform", "Product ID", "Item ID", "Brand", "Product Title", "Grammage"]].rename(columns={
+        "Platform": "platform", "Product ID": "product_id", "Item ID": "item_id", "Brand": "brand", "Product Title": "title", "Grammage": "size"})
     out["brand"] = out["brand"].fillna("").str.strip()
     out["size"] = out["size"].fillna("").str.strip()
+    # The ID the platform's PO and GRN files use. Excel may have added .0 to a number.
+    out["item_id"] = out["item_id"].fillna("").str.strip().str.lower().str.replace(r"\.0$", "", regex=True)
     return out.drop_duplicates(["platform", "product_id"]).reset_index(drop=True)
 
 

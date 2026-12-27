@@ -3,7 +3,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-DATA_VERSION = 4
+DATA_VERSION = 5
 
 # Fact tables are stored in key order (WITHOUT ROWID), so a date range is read in one sweep.
 # rollup_*_day: the same rows added up to date x platform x city (no product), rebuilt with their
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS fact_sales(
 CREATE INDEX IF NOT EXISTS ix_sales_ppd ON fact_sales(platform, product, date);
 CREATE TABLE IF NOT EXISTS fact_listed(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL, product TEXT NOT NULL,
-  listing_sum REAL, listing_count INTEGER,
+  listing_sum REAL, listing_count INTEGER, osa_sum REAL, osa_count INTEGER,
   PRIMARY KEY(date, platform, city, product)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS ix_listed_ppd ON fact_listed(platform, product, date);
 CREATE TABLE IF NOT EXISTS fact_listing(
@@ -50,14 +50,30 @@ CREATE TABLE IF NOT EXISTS rollup_size_day(
   PRIMARY KEY(date, platform, city)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS dim_product(
   platform TEXT NOT NULL, variant TEXT NOT NULL, variant_no TEXT, brand TEXT, category TEXT,
-  variant_name TEXT, size TEXT, grp TEXT, PRIMARY KEY(platform, variant));
+  variant_name TEXT, size TEXT, grp TEXT, product_id TEXT, item_id TEXT, PRIMARY KEY(platform, variant));
+CREATE INDEX IF NOT EXISTS ix_product_item ON dim_product(platform, item_id);
 CREATE INDEX IF NOT EXISTS ix_product_grp ON dim_product(grp);
 CREATE TABLE IF NOT EXISTS dim_city(
   city TEXT PRIMARY KEY, state TEXT, region TEXT, latitude REAL, longitude REAL);
+CREATE TABLE IF NOT EXISTS dim_warehouse(
+  platform TEXT NOT NULL, warehouse TEXT NOT NULL, city TEXT NOT NULL, PRIMARY KEY(platform, warehouse)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_warehouse_city ON dim_warehouse(platform, city);
+CREATE TABLE IF NOT EXISTS fact_supply_line(
+  platform TEXT NOT NULL, po_number TEXT NOT NULL, warehouse TEXT NOT NULL, item_id TEXT NOT NULL,
+  po_date TEXT, grn_date TEXT, ordered INTEGER, received INTEGER, status TEXT, seen TEXT NOT NULL,
+  PRIMARY KEY(platform, po_number, warehouse, item_id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS ix_line_item ON fact_supply_line(platform, item_id, warehouse, po_date);
+CREATE TABLE IF NOT EXISTS fact_dispatch(
+  platform TEXT, warehouse TEXT, item_id TEXT NOT NULL, indent_date TEXT NOT NULL, po_number TEXT,
+  asked INTEGER, delivered INTEGER, status TEXT, stock_status TEXT, remark TEXT, seen TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_dispatch_item ON fact_dispatch(platform, item_id, warehouse, indent_date);
+CREATE INDEX IF NOT EXISTS ix_dispatch_date ON fact_dispatch(indent_date);
+CREATE TABLE IF NOT EXISTS supply_files(name TEXT PRIMARY KEY, size INTEGER, mtime INTEGER);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
 DATA_TABLES = ("fact_sales", "fact_listed", "fact_listing", "fact_size", "fact_supply", "fact_stock", "rollup_sales_day",
-               "rollup_listing_day", "rollup_size_day", "dim_product", "dim_city")
+               "rollup_listing_day", "rollup_size_day", "dim_product", "dim_city",
+               "dim_warehouse", "fact_supply_line", "fact_dispatch", "supply_files")
 
 AUTH_SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(

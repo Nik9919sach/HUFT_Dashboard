@@ -2,6 +2,7 @@
 import time
 import tomllib
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable
 
 
@@ -22,6 +23,11 @@ class Config:
     port: int = 8060
     site_dir: str | None = None       # the page's folder (site/), served from the same address as the API
     clock: Callable[[], float] = field(default=time.time)
+    rca_db: str | None = None         # rca.db: saved RCA cases. Not set = next to auth.db
+
+    def __post_init__(self):
+        if self.rca_db is None:
+            self.rca_db = str(Path(self.auth_db).with_name("rca.db"))
 
 
 def load(path: str) -> Config:

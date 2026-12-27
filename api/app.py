@@ -14,6 +14,7 @@ from .auth.ratelimit import RateLimiter
 from .auth.tokens import Sealer
 from .config import Config
 from .envelope import ApiError, fail, new_request
+from .rca import routes as rca_routes
 
 log = logging.getLogger("huft.api")
 HIDDEN = {"summaries", "mockups"}
@@ -79,6 +80,7 @@ def create_app(cfg: Config, engine_config=None, *, build_fn=None, make_source=No
 
     routes.register(app)
     widgets.register(app)
+    rca_routes.register(app)
     if engine_config is not None:
         from . import settings
         settings.attach(app, engine_config, build_fn=build_fn, make_source=make_source, now_fn=now_fn,

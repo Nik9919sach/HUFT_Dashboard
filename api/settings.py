@@ -33,6 +33,7 @@ from engine.sources import DriveSource, LocalFolderSource, SourceError
 from .auth import store
 from .auth.guard import guard
 from .envelope import ApiError, ok
+from .rca import detect
 
 KINDS = ("drive", "local")
 
@@ -46,11 +47,13 @@ def attach(app, engine_config, *, build_fn=None, make_source=None, now_fn=None, 
             return DriveSource(folder.ref, credentials_file=engine_config.credentials_file)
         return LocalFolderSource(folder.ref)
 
+    cfg = app.config["HUFT"]
     ledger = Ledger(engine_config.db_path)
     engine = service.Engine(engine_config, ledger, build_fn or service.build_and_fill(engine_config),
                             make_source or default_source,
                             now_fn or (lambda: datetime.now().replace(microsecond=0)),
-                            code=service.code_on_disk())
+                            code=service.code_on_disk(),
+                            after_run=lambda: detect.after_run(cfg.data_db, cfg.rca_db, cfg.clock()))
     scheduler = service.Scheduler(engine, ledger, engine_config.run_time, engine.now_fn)
     app.extensions["huft_engine"] = engine
     app.extensions["huft_scheduler"] = scheduler

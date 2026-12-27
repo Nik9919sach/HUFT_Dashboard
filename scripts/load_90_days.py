@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from api import build_db  # noqa: E402
+from api import build_db, build_supply  # noqa: E402
 from pipeline import build as pipeline_build  # noqa: E402
 
 TABLES = ("fact_sales", "fact_listing", "fact_size", "fact_supply", "rollup_sales_day", "dim_product", "dim_city")
@@ -65,6 +65,10 @@ def main():
     t = time.perf_counter()
     build_db.build(summaries, db)
     rows.append(("Fill the database", f"{time.perf_counter() - t:.1f} s, {db.stat().st_size / 1e6:.0f} MB", True))
+    t, mb = time.perf_counter(), db.stat().st_size / 1e6
+    s = build_supply.fill(args.data_dir, db)
+    rows.append(("Fill the supply lines", f"{time.perf_counter() - t:.1f} s, {db.stat().st_size / 1e6 - mb:.0f} MB more, "
+                 f"{s['lines']:,} PO lines, {s['dispatch']:,} dispatch lines", s["lines"] > 0))
     first = fingerprint(db)
     rows.append(("Sales days in the database", f"{first['days']} ({first['first']} to {first['last']})",
                  first["days"] == args.expect_days))

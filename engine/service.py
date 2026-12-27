@@ -115,7 +115,10 @@ def build_and_fill(config, rebuild=None, fill=None):
     database the dashboard reads (config.toml [api] data_db), then check that every sales day of
     the rebuild is in that database. The dashboard picks the new days up on its next click; no
     restart and no command is needed. If the check fails, the run reports it on Settings and the
-    next run tries again (the engine keeps its rebuild flag until a run succeeds)."""
+    next run tries again (the engine keeps its rebuild flag until a run succeeds). The supply lines
+    behind the RCA page are filled last, so a problem there leaves the sales numbers loaded."""
+    from api import build_supply
+
     def run(data_dir, out_dir, progress=None):
         if rebuild is None:
             pipeline_build.build(data_dir, out_dir, cache=True)
@@ -126,6 +129,8 @@ def build_and_fill(config, rebuild=None, fill=None):
                 progress.step("filling")
             stats = {}
             _fill_and_check(out_dir, config.dashboard_db, fill, stats)
+            if fill is None:
+                build_supply.fill(data_dir, config.dashboard_db)
             if progress is not None and "days_written" in stats:
                 progress.days_written = stats["days_written"]
     return run
@@ -147,10 +152,11 @@ def forget_everything(config, ledger):
 class Engine:
     """Runs one engine pass (or one catch-up fill) at a time on a background thread."""
 
-    def __init__(self, config, ledger, build_fn, make_source, now_fn, code=None):
+    def __init__(self, config, ledger, build_fn, make_source, now_fn, code=None, after_run=None):
         self.config, self.ledger = config, ledger
         self.build_fn, self.make_source, self.now_fn = build_fn, make_source, now_fn
         self.code = code                 # the code version this service started on
+        self.after_run = after_run       # called when a run ends well, such as the weekly RCA check
         self._lock = threading.Lock()
         self._thread = None
         self.last_error = ""
@@ -192,9 +198,19 @@ class Engine:
             self.last_error = ""
             if not self.progress.stop_requested:
                 self.catch_up_dashboard()
+                self._after()
         except Exception as exc:  # run_once records its own problems; this is the fill check
             self.last_error = f"The run stopped: {exc}"
             self.progress.finish()
+
+    def _after(self):
+        """The numbers are loaded by now, so a problem here is only logged."""
+        if self.after_run is None or self.ledger.get_flag("needs_rebuild"):     # a rebuild that failed keeps its flag
+            return
+        try:
+            self.after_run()
+        except Exception:  # noqa: BLE001
+            log.exception("The step after the run failed")
 
     def _catch_up(self):
         try:

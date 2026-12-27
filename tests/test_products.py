@@ -110,6 +110,9 @@ class TestProductSummaries(unittest.TestCase):
         by_city = listed.set_index("city")
         self.assertEqual((by_city.loc["Mumbai", "listing_sum"], by_city.loc["Mumbai", "listing_count"]), (20.0, 1))
         self.assertEqual((by_city.loc["Kochi", "listing_sum"], by_city.loc["Kochi", "listing_count"]), (0.0, 0))
+        # Availability is kept too: listed, on the shelf 70% of the time, and still nothing sold.
+        self.assertEqual((by_city.loc["Mumbai", "osa_sum"], by_city.loc["Mumbai", "osa_count"]), (70.0, 1))
+        self.assertEqual((by_city.loc["Kochi", "osa_sum"], by_city.loc["Kochi", "osa_count"]), (0.0, 0))
 
     def test_sales_columns_are_additive(self):
         self.assertAlmostEqual(self.sales["gmv"].sum(), 190.0)

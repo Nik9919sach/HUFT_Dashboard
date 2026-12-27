@@ -7,7 +7,7 @@ offtake files, because the master has none.
 """
 import pandas as pd
 
-PRODUCT_COLUMNS = ["product", "platform", "product_id", "brand", "category", "variant", "size", "group"]
+PRODUCT_COLUMNS = ["product", "platform", "product_id", "item_id", "brand", "category", "variant", "size", "group"]
 
 
 def variant_name(title, brand, product_id=None):
@@ -27,12 +27,15 @@ def build_products(huft, master):
 
     huft: load.load_huft_offtake output. master: load.load_huft_master output.
     Columns: product (0, 1, 2 ... used as the key in the page files), platform, product_id,
+    item_id (the ID in the platform's PO files),
     brand, category, variant, size, group (one number per brand + category).
     """
     sold = huft.loc[huft["units"] > 0, ["platform", "product_id", "category"]].drop_duplicates(["platform", "product_id"])
-    out = sold.merge(master[["platform", "product_id", "brand", "title", "size"]], on=["platform", "product_id"], how="left")
+    master = master if "item_id" in master else master.assign(item_id="")
+    out = sold.merge(master[["platform", "product_id", "item_id", "brand", "title", "size"]], on=["platform", "product_id"], how="left")
     out["brand"] = out["brand"].fillna("Other")
     out["size"] = out["size"].fillna("")
+    out["item_id"] = out["item_id"].fillna("")
     out["variant"] = [variant_name(t, b, i) for t, b, i in zip(out["title"], out["brand"], out["product_id"])]
     out = out.sort_values(["brand", "category", "platform", "variant", "product_id"]).reset_index(drop=True)
     out["product"] = range(len(out))
