@@ -24,9 +24,9 @@ def write_summaries(d):
                          columns=summaries.SIZE_GRAIN + ["category_size_sp"])
     supply = pd.DataFrame([["2026-09-20", "Zepto", "Pune", 1, 2, 10, 8, 7, 10, 7, 3, 4.0, 2]],
                           columns=summaries.SUPPLY_COLUMNS)
-    products = pd.DataFrame([[0, "Blinkit", "id0", "B1", "Dog Food", "Chicken", "1 kg", 0],
-                             [1, "Zepto", "id1", "B2", "Cat Food", "Fish", "400 g", 1]],
-                            columns=["product", "platform", "product_id", "brand", "category", "variant", "size", "group"])
+    products = pd.DataFrame([[0, "Blinkit", "id0", "it0", "B1", "Dog Food", "Chicken", "1 kg", 0],
+                             [1, "Zepto", "id1", "it1", "B2", "Cat Food", "Fish", "400 g", 1]],
+                            columns=["product", "platform", "product_id", "item_id", "brand", "category", "variant", "size", "group"])
     summaries.write_summary_json(sales, d / "sales.json", coded=summaries.SALES_CODED)
     summaries.write_summary_json(listing, d / "listing.json", coded=summaries.LISTING_CODED)
     summaries.write_summary_json(sizes, d / "sizes.json", coded=summaries.SIZES_CODED)
@@ -70,6 +70,23 @@ def test_coded_columns_are_turned_back_into_text(built):
         ("Blinkit", "0", "B1", "Dog Food", "Chicken", "1 kg", "0"), ("Zepto", "1", "B2", "Cat Food", "Fish", "400 g", "1")]
     assert c.execute("SELECT city, state, region FROM dim_city ORDER BY city").fetchall() == [
         ("Delhi", "Delhi", "North"), ("Pune", "Maharashtra", "West")]
+
+
+def test_products_carry_the_ids_that_join_them_to_supply(built):
+    _, db = built
+    c = sqlite3.connect(db)
+    assert c.execute("SELECT variant, product_id, item_id FROM dim_product ORDER BY variant").fetchall() == [
+        ("0", "id0", "it0"), ("1", "id1", "it1")]
+
+
+def test_products_built_before_the_ids_still_load(built, tmp_path):
+    src, db = built
+    old = json.loads((src / "products.json").read_text())
+    keep = [i for i, c in enumerate(old["columns"]) if c not in ("product_id", "item_id")]
+    (src / "products.json").write_text(json.dumps({"columns": [old["columns"][i] for i in keep],
+                                                   "rows": [[r[i] for i in keep] for r in old["rows"]]}))
+    build_db.build(src, db)
+    assert sqlite3.connect(db).execute("SELECT COUNT(*) FROM dim_product WHERE item_id IS NULL").fetchone() == (2,)
 
 
 def test_meta_has_dates_and_a_version(built):

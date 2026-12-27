@@ -61,8 +61,12 @@ def parse_filter(body, known):
     return Filter(d_from, d_to, **out)
 
 
-def build_where(f):
-    """SQL for fact_sales-shaped tables. Values are always bound, never pasted into the text."""
+def build_where(f, by_date=False):
+    """SQL for fact_sales-shaped tables. Values are always bound, never pasted into the text.
+
+    by_date: read the few days asked for, and never go through a whole platform with ix_sales_ppd
+    (one Blinkit week took 46 s that way on 90 days). The + keeps a column out of index choice."""
+    plus = "+" if by_date else ""
     parts, params = ["date BETWEEN ? AND ?"], [f.date_from, f.date_to]
 
     def in_list(col, vals):
@@ -74,16 +78,16 @@ def build_where(f):
         parts.append(f"{col} IN ({','.join('?' * len(vals))})")
         params.extend(vals)
 
-    in_list("platform", f.platforms)
-    in_list("city", f.cities)
-    in_list("product", f.products)
+    in_list(plus + "platform", f.platforms)
+    in_list(plus + "city", f.cities)
+    in_list(plus + "product", f.products)
     for col, vals in (("brand", f.brands), ("category", f.categories)):
         if vals is None:
             continue
         if not vals:
             parts.append("0=1")
             continue
-        parts.append(f"(platform, product) IN (SELECT platform, variant FROM dim_product "
+        parts.append(f"({plus}platform, {plus}product) IN (SELECT platform, variant FROM dim_product "
                      f"WHERE {col} IN ({','.join('?' * len(vals))}))")
         params.extend(vals)
     return " AND ".join(parts), params
