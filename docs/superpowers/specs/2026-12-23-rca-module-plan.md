@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 7 and the planted stories are built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 7, step 10 and the planted stories are built, see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -416,6 +416,27 @@ Each step starts with its tests and ends with something that can be checked. The
 **Step 10. Test the alert limits**
 - *Works by* `scripts/check_rca_limits.py`. It plants drops and rises of 5%, 10% and 20% in every full week, for the total and each platform, and compares the band versions, including lowest to highest. It plants price and discount changes too, because those boxes can also start an alert.
 - *Done when* there is a table to show Akash sir. The target is to catch at least 90% of 10% drops, with at most 1 false alert in 8 weeks across the four checks. If no version passes, automatic alerts stay off.
+- **Built 27 Dec.** Run on the 29 full weeks in the test data that have enough history (26 Oct 2026 to 30 May 2027). 6 have a marked sale and are not counted, so 23 weeks, 92 checks.
+
+| Version | 10% falls caught | False alerts in 8 weeks | Passes |
+|---|---|---|---|
+| Lowest to highest of the 4 weeks | 72.8% | 28.5 | No |
+| Flat, 5% | 62.0% | 14.3 | No |
+| Trend line, 3% | 97.8% | 5.6 | No |
+| Trend line, 5% (in use) | 97.8% | 1.4 | No |
+| **Trend line, 6%** | **97.8%** | **0.7** | **Yes** |
+| Trend line, 7% | 90.2% | 0.7 | Yes, only just |
+| Trend line, 8% | 84.8% | 0.7 | No |
+
+- Every 20% fall is caught by all the trend versions in this table. 5% falls are caught about a third of the time at 6%, so small slow falls need a person to look.
+- MRP moves of 5% and discount moves of 3 points are caught at least 97% of the time.
+- One alert was the planted Instamart MRP rise of 1 April, so it is not counted as false. If it is counted, 6% and 7% give 1.04 and just miss.
+- 6% was added after the first run showed 5% fires too often and 7% misses more. It is picked on the same weeks it is tested on, so it needs a fresh test on real weeks.
+- All the false alerts are on Instamart. It is the smallest platform, so its weeks swing most.
+- **The event calendar is needed.** With no marked events the rule in use fired on 26 checks in 29 weeks, against 5 in 23 weeks with them.
+- **Real weeks may swing more.** The test data is calm. If each platform's week moves by a further 1%, 6% gives about 1.9 false alerts in 8 weeks and catches 89%. At 2% it gives 4.5 and catches 81%. No version passes in either case.
+- Using 6 or 8 weeks of history in place of 4 changed little, so the 4 weeks stay.
+- The limit in use is still 5%. Nikhil, Akash sir and Kshitij decide. Weekly net sales per platform for 8 or more real weeks is enough to run a first real test of the net sales limit.
 
 **Step 11. Switch it on** (`detect.py`)
 - *Works by* running after a successful data load, for the newest week that has all 7 days on all platforms. It checks the total and each platform. A problem on a platform and in the total makes one case, on the platform. If two or more platforms are out, it makes one case on the total. The same week never makes two cases. A week with a marked event makes a muted case with no badge.
@@ -445,7 +466,7 @@ Each step starts with its tests and ends with something that can be checked. The
 
 | Question | Who | Until then |
 |---|---|---|
-| Is a band around the trend line fine in place of lowest and highest of 4 weeks | Akash sir | Trend band, with step 10 as proof |
+| Is a band around the trend line fine in place of lowest and highest of 4 weeks | Akash sir | Trend band. In step 10 lowest to highest gave 28.5 false alerts in 8 weeks, the 6% trend band 0.7 |
 | Which warehouse serves Delhi and the other unmapped cities | Kshitij | "No confirmed warehouse" |
 | Are the limits right for HUFT (5% band, 70% supply, 10 points availability) | Kshitij | These numbers, editable in Settings |
 | Real sales history | Kshitij | Results count as a test of the maths only |

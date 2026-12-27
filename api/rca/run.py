@@ -5,7 +5,7 @@ import math
 from . import drill, evidence, expected, explain, scope as scope_mod, tree
 
 LIMITS = {"windows": scope_mod.WINDOWS, "spreads": expected.SPREADS, "sales_floor": expected.SALES_FLOOR,
-          "price_floor": tree.PRICE_FLOOR, "discount_floor": tree.DISCOUNT_FLOOR, "min_share": drill.MIN_SHARE,
+          "price_floor": expected.PRICE_FLOOR, "discount_floor": expected.DISCOUNT_FLOOR, "min_share": drill.MIN_SHARE,
           "min_weight": drill.MIN_WEIGHT, "min_change": drill.MIN_CHANGE, "min_units": drill.MIN_UNITS,
           "mover_spreads": drill.MOVER_SPREADS}
 RENAME = {"n0": "expected", "n1": "actual", "u0": "units_expected", "u1": "units_actual"}

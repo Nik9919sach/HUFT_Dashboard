@@ -12,9 +12,20 @@ from ..metrics import with_
 
 SPREADS = 2          # the normal range is this many spreads each side ...
 SALES_FLOOR = 0.05   # ... and never narrower than this share of expected sales
+PRICE_FLOOR = 0.03   # ASP and MRP: the normal range is never narrower than 3%
+DISCOUNT_FLOOR = 2.0 # discount: never narrower than 2 points
 MIN_POINTS = 3       # a spread needs at least this many windows
 PIECE = ["platform", "city", "product"]
 SUMS = ["gmv", "net_sales", "units"]
+
+
+@dataclass(frozen=True)
+class Limits:
+    """How wide the normal range is. scripts/check_rca_limits.py compares other values with these."""
+    spreads: float = SPREADS
+    sales_floor: float = SALES_FLOOR
+    price_floor: float = PRICE_FLOOR
+    discount_floor: float = DISCOUNT_FLOOR
 
 
 @dataclass(frozen=True)
@@ -55,8 +66,8 @@ def trend(points):
     return max(level, 0.0), _spread([y - level - slope * x for x, y in points])
 
 
-def band(value, spread, floor):
-    half = max(SPREADS * spread, floor * value)
+def band(value, spread, floor, spreads=SPREADS):
+    half = max(spreads * spread, floor * value)
     return max(value - half, 0.0), value + half
 
 
@@ -75,7 +86,7 @@ def read_sales(conn, scope, wins):
     return pd.concat(parts, ignore_index=True)
 
 
-def expected_sales(rows, wins):
+def expected_sales(rows, wins, limits=Limits()):
     """rows: read_sales. Each platform has its own line. The scope is their sum."""
     backs = [w.back for w in wins]
     sums = rows.groupby(["platform", "back"])[SUMS].sum()
@@ -92,7 +103,7 @@ def expected_sales(rows, wins):
                 misses = [m + y - (level - slope * b) for m, y, b in zip(misses, past, backs)]
         platforms[p] = PlatformExpected(value["net_sales"], float(mine["net_sales"].iloc[0]), factors)
     total = sum(p.expected for p in platforms.values())
-    low, high = band(total, _spread(misses), SALES_FLOOR)
+    low, high = band(total, _spread(misses), limits.sales_floor, limits.spreads)
     return Expected(total, sum(p.actual for p in platforms.values()), low, high, platforms, tuple(backs))
 
 

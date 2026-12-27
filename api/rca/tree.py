@@ -6,10 +6,7 @@ of the ends of the tree (orders, atq, mrp, discount, mix) add up to the gap in n
 from dataclasses import dataclass
 
 from ..metrics import metrics_from_totals, ratio
-from .expected import MIN_POINTS, SALES_FLOOR, SPREADS, SUMS, trend
-
-PRICE_FLOOR = 0.03       # ASP and MRP: the normal range is never narrower than 3%
-DISCOUNT_FLOOR = 2.0     # discount: never narrower than 2 points
+from .expected import MIN_POINTS, SUMS, Limits, trend
 
 BOXES = {   # key: (parent, label, unit, can start an alert)
     "net": (None, "Net sales", "INR", True),
@@ -60,22 +57,30 @@ def _price_effects(p):
     return float((p.u1 * (m1 - m0) * r0).sum()), float((p.u1 * m1 * (r1 - r0)).sum())
 
 
-def _range(key, expected, history):
+def _range(key, expected, history, limits):
     """The normal range around the expected value, from how much the box moved in the earlier windows."""
     if expected is None:
         return None, None
     points = [(-back, v) for back, v in history if v is not None]
     spread = trend(points)[1] if len(points) >= MIN_POINTS else 0.0
-    floor = DISCOUNT_FLOOR if key == "discount" else (PRICE_FLOOR if key in ("asp", "mrp") else SALES_FLOOR) * expected
-    half = max(SPREADS * spread, floor)
+    share = limits.price_floor if key in ("asp", "mrp") else limits.sales_floor
+    half = max(limits.spreads * spread, limits.discount_floor if key == "discount" else share * expected)
     return max(expected - half, 0.0), expected + half
 
 
-def net_sales_tree(rows, exp, pieces):
+def _sums(rows, backs):
+    return rows.groupby("back")[SUMS].sum().reindex([0, *backs], fill_value=0.0)
+
+
+def seen_values(rows, backs):
+    """{back: {box: value}} for the scope (back 0) and each earlier window."""
+    sold, sums = rows[rows["units"] > 0].groupby("back")["city"].nunique(), _sums(rows, backs)
+    return {b: _values(*(float(x) for x in sums.loc[b]), int(sold.get(b, 0))) for b in sums.index}
+
+
+def net_sales_tree(rows, exp, pieces, limits=Limits()):
     """{key: Box} in the order of BOXES. rows: expected.read_sales, pieces: expected.pieces."""
-    sold = rows[rows["units"] > 0].groupby("back")["city"].nunique()
-    sums = rows.groupby("back")[SUMS].sum().reindex([0, *exp.backs], fill_value=0.0)
-    seen = {b: _values(*(float(x) for x in sums.loc[b]), int(sold.get(b, 0))) for b in sums.index}
+    sums, seen = _sums(rows, exp.backs), seen_values(rows, exp.backs)
     c1, u1 = seen[0]["orders"], float(sums.loc[0, "units"])
     c0 = trend([(-b, seen[b]["orders"]) for b in exp.backs])[0]
     n0, u0 = exp.expected, float(pieces.u0.sum())
@@ -102,7 +107,7 @@ def net_sales_tree(rows, exp, pieces):
         elif key == "mix":
             out[key] = Box(key, effect[key], pct)
         else:
-            low, high = _range(key, expected[key], [(b, seen[b][key]) for b in exp.backs])
+            low, high = _range(key, expected[key], [(b, seen[b][key]) for b in exp.backs], limits)
             out[key] = Box(key, effect[key], pct, expected[key], seen[0][key], low, high)
     return out
 
