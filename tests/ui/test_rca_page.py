@@ -91,6 +91,24 @@ def test_discount_effect_is_never_shown_in_inr(case):
     assert "₹" not in row and "%" in row
 
 
+def test_each_problem_shows_its_likely_reason_and_what_to_do(case):
+    card = case.locator('[data-el="rca-why"]')
+    first = card.locator("details").first
+    assert "Pune" in first.locator("summary").inner_text()
+    assert "Do now" in first.inner_text() and "Needs your input" in first.inner_text()
+
+
+def test_the_checks_open_with_their_numbers(case):
+    first = case.locator('[data-el="rca-why"] details').first
+    assert first.evaluate("d => d.open")
+    text = first.inner_text()
+    assert "Ruled out" in text and "Cannot check" in text and "No confirmed warehouse for this city." in text
+    second = case.locator('[data-el="rca-why"] details').nth(1)
+    assert not second.evaluate("d => d.open")
+    second.locator("summary").first.click()
+    assert second.evaluate("d => d.open")
+
+
 def test_the_excel_button_downloads_the_case(case):
     with case.expect_download() as got:
         case.click('[data-el="rca-excel"]')

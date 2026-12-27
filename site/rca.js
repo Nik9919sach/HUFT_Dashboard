@@ -131,6 +131,39 @@
       ], "City and variant pairs to act on"));
   }
 
+  /* The likely reason for each city and variant: what to do, then every cause that was checked. */
+  const STATE = { supported: "Supported", "ruled out": "Ruled out", "cannot check": "Cannot check" };
+  function drawItem(i, first) {
+    const kids = [
+      node("p", { class: "rca-reason" }, i.sentence),
+      node("dl", { class: "rca-do" }, node("dt", {}, "Do now"), node("dd", {}, i.action.now),
+        i.action.next ? [node("dt", {}, "Stop it next time"), node("dd", {}, i.action.next)] : null),
+      i.ladder.length ? [node("h3", {}, "Why, and why again"), node("ol", { class: "rca-ladder" }, i.ladder.map((s) => node("li", {}, node("b", {}, s.question), " " + s.answer)))] : null,
+      node("h3", {}, "What was checked"),
+      node("div", { class: "rca-checks" }, table(i.causes, [
+        ["Cause", false, (c) => [c.label, node("small", {}, c.side + " side")]],
+        ["Result", false, (c) => node("span", { class: "rca-mark" + (c.state === "supported" ? "" : " quiet") }, STATE[c.state])],
+        ["Evidence", false, (c) => c.text],
+      ], "Causes checked for " + i.label + " in " + i.city)),
+      node("h3", {}, "Warehouses of " + i.city),
+      i.warehouses.length ? [table(i.warehouses, [
+        ["Warehouse", false, (w) => w.warehouse], ["Received", true, (w) => inr.format(w.received)], ["Usual", true, (w) => inr.format(Math.round(w.usual))],
+        ["Ordered", true, (w) => inr.format(w.ordered)], ["Latest short POs", false, (w) => w.pos.join(", ") || "–"],
+      ], "Warehouses of " + i.city), node("p", { class: "rca-note" }, "Units in the 14 days up to " + date(i.supply_until, true) + ". Usual is the 4 weeks before."
+        + (i.warehouses.length > 1 ? " We cannot say which warehouse served the city." : ""))] : null,
+      i.warehouse_note ? node("p", { class: "rca-note" }, i.warehouse_note) : null,
+    ];
+    return node("details", { class: "rca-item", open: first ? "" : null },
+      node("summary", {}, node("span", { class: "rca-item-name" }, i.city + ", " + i.label, node("small", {}, [i.size, i.platform].filter(Boolean).join(" · "))),
+        node("span", { class: "rca-item-why" }, i.likely ? i.likely.label : "Needs your input"),
+        node("span", { class: "rca-item-gap " + side(i.gap) }, signed(i.gap, money))), ...kids.flat(2).filter(Boolean));
+  }
+  function drawWhy(why) {
+    if (!why || !why.length) return null;
+    return card("rca-why", "Why it happened, and what to do",
+      node("p", { class: "rca-note" }, "The likely reason from the numbers we have. It is not proof, so please confirm it."), why.map((i, n) => drawItem(i, n === 0)));
+  }
+
   function drawMovers(movers) {
     const list = (by) => node("div", {}, node("h3", {}, by === "city" ? "Cities" : "Variants"),
       movers[by].length ? table(movers[by], [
@@ -203,14 +236,14 @@
       "Expected sales follow the trend of these earlier periods: " + r.windows.map((w) => range(w.from, w.to)).join(", ") + ".",
       "The normal range is " + l.spreads + " times the usual swing, and at least " + 100 * l.sales_floor + "% each side.",
       "A place or product stands out when it has at least " + l.min_share + "% of the gap, " + l.min_weight + " times its fair share, an own change of " + l.min_change + "% or more, and at least " + l.min_units + " units.",
-      "This shows where sales moved. It does not prove why.",
+      "The reasons are likely ones. They come from comparing the numbers and do not prove why.",
     ].map((t) => node("li", {}, t))));
   }
 
   function drawCase(c) {
     if (!c.result) return [drawHead(c)];
-    const r = c.result, moved = drawTree(r.tree), movers = drawMovers(r.movers);
-    return [drawHead(c)].concat(r.verdict === "normal" ? [movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
+    const r = c.result, moved = drawTree(r.tree), movers = drawMovers(r.movers), why = drawWhy(r.why);
+    return [drawHead(c)].concat(r.verdict === "normal" ? [why, movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), why, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
   }
 
   // ---------- what the address asks for ----------

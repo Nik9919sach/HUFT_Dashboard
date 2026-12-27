@@ -117,13 +117,78 @@ def _act_on(ws, r):
          else "Nothing stands out, so these are only the biggest gaps. They are not the reason.", font=NOTE)
     cols = [("City", None, _field("city")), ("Region", None, _field("region")), ("Variant", None, _field("label"))] + [
         (h, None, _field(k)) for h, k in PRODUCT] + SALES
+    why = {(i["platform"], i["city"], i["product"]): i for i in r.get("why") or []}
+    if why:
+        def of(row):
+            return why.get((row["platform"], row["city"], row["product"]))
+        cols += [("Likely reason", None, lambda x: _likely(of(x)) if of(x) else None),
+                 ("Do now", None, lambda x: of(x)["action"]["now"] if of(x) else None)]
     if short["rows"]:
         end = _table(ws, cols, short["rows"], 3, SUMMED)
         _put(ws, end, 1, "Whole gap", font=BOLD)
         _put(ws, end, [c[0] for c in cols].index("Gap") + 1, r["expected"]["gap"], "inr", BOLD)
     else:
         _put(ws, 3, 1, "No rows.")
-    _widths(ws, [20, 12, 44, 14, 12, 20, 24, 14, 14, 14, 12])
+    _widths(ws, [20, 12, 44, 14, 12, 20, 24, 14, 14, 14, 12, 44, 70])
+
+
+ITEM = [("City", None, _field("city")), ("Variant", None, _field("label"))]
+
+
+def _likely(item):
+    return item["likely"]["label"] if item["likely"] else "Needs your input"
+
+
+def _wrap(ws, at, end, *cols):
+    for row in ws.iter_rows(min_row=at, max_row=end):
+        for cell in row:
+            cell.alignment = Alignment(horizontal=cell.alignment.horizontal, vertical="top",
+                                       wrap_text=cell.column in cols or cell.alignment.wrap_text)
+
+
+def _why(ws, r):
+    items = r["why"]
+    _put(ws, 1, 1, "The likely reason, from the numbers we have. It is not proof. The team confirms it.", font=NOTE)
+    if not items:
+        _put(ws, 3, 1, "Nothing fell enough to need a reason.")
+        return
+    end = _table(ws, ITEM + [("Size", None, _field("size")), ("Platform", None, _field("platform")), ("Gap", "inr", _field("gap")),
+                             ("Likely reason", None, _likely), ("Do now", None, lambda i: i["action"]["now"]),
+                             ("Stop it next time", None, lambda i: i["action"]["next"])], items, 3)
+    _put(ws, end + 1, 1, "Every cause that was checked", font=BOLD)
+    causes = [c | {"city": i["city"], "variant": i["label"]} for i in items for c in i["causes"]]
+    end = _table(ws, [("City", None, _field("city")), ("Variant", None, _field("variant")), ("Side", None, _field("side")),
+                      ("Result", None, lambda c: c["state"].capitalize()), ("", None, lambda c: None),
+                      ("Cause", None, _field("label")), ("Evidence", None, _field("text"))], causes, end + 2)
+    steps = [s | {"city": i["city"], "variant": i["label"]} for i in items for s in i["ladder"]]
+    if steps:
+        _put(ws, end + 1, 1, "Why, and why again", font=BOLD)
+        end = _table(ws, [("City", None, _field("city")), ("Variant", None, _field("variant")), ("", None, lambda s: None),
+                          ("", None, lambda s: None), ("", None, lambda s: None), ("Question", None, _field("question")),
+                          ("Answer", None, _field("answer"))], steps, end + 2)
+    _widths(ws, [20, 44, 14, 14, 14, 44, 70, 44])
+    _wrap(ws, 3, end, 6, 7, 8)
+
+
+def _warehouse(ws, r):
+    _put(ws, 1, 1, "Units received in 14 days at the warehouses tagged to the city, against the 4 weeks before. When a city has "
+                   "more than one warehouse, we cannot say which one served it.", font=NOTE)
+    rows = [{"city": i["city"], "variant": i["label"], "platform": i["platform"], "note": i["warehouse_note"],
+             "until": i["supply_until"]} | w for i in r["why"] for w in i["warehouses"] or [{}]]
+    if not rows:
+        _put(ws, 3, 1, "No rows.")
+        return
+
+    def of(part, whole):
+        return lambda w: w[part] / w[whole] if w.get(whole) else None
+    end = _table(ws, [("City", None, _field("city")), ("Variant", None, _field("variant")), ("Platform", None, _field("platform")),
+                      ("Warehouse", None, _field("warehouse")), ("Received", COUNT, _field("received")), ("Usual", COUNT, _field("usual")),
+                      ("Received, % of usual", PCT, of("received", "usual")), ("Ordered", COUNT, _field("ordered")),
+                      ("Received, % of ordered", PCT, of("received", "ordered")),
+                      ("14 days up to", DAY, lambda w: _date(w["until"]) if w["until"] else None),
+                      ("Latest short POs", None, lambda w: ", ".join(w.get("pos") or []) or None), ("Note", None, _field("note"))], rows, 3)
+    _widths(ws, [20, 44, 12, 34, 12, 12, 14, 12, 14, 14, 44, 60])
+    _wrap(ws, 3, end, 11, 12)
 
 
 def _moved(ws, r):
@@ -192,7 +257,7 @@ def _how(ws, case):
              f"A place or product stands out when it has at least {limit['min_share']:g}% of the gap, {limit['min_weight']:g} times "
              f"its fair share, an own change of {limit['min_change']:g}% or more, and at least {limit['min_units']:g} units.",
              "Share of the gap is out of everything that moved the same way, so rises and falls each add up to 100%.",
-             "This shows where sales moved. It does not prove why.",
+             "The reasons are likely ones. They come from comparing the numbers and do not prove why.",
              "The numbers are the ones saved when the case ran. Later data does not change them."]
     for i, text in enumerate(lines, 1):
         _put(ws, i, 1, text)
@@ -218,6 +283,9 @@ def workbook_bytes(case):
     wb.active.title = "Summary"
     _summary(wb.active, case)
     _act_on(wb.create_sheet("Act on"), r)
+    if "why" in r:                  # a case saved before 26 Dec 2026 has no reasons
+        _why(wb.create_sheet("Why"), r)
+        _warehouse(wb.create_sheet("Warehouse"), r)
     _moved(wb.create_sheet("What moved"), r)
     _movers(wb.create_sheet("Moved unusually"), r)
     rows = {lv["by"]: lv["rows"] for lv in r["levels"]} | {"day": r["days"]}

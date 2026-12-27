@@ -10,7 +10,7 @@ from api.rca import store
 from tests.api.test_rca_cases import data, nina, rca_app, set_version, signed, start  # noqa: F401
 
 LEVELS = ["Day", "Platform", "Region", "City", "Brand", "Category", "Variant"]
-SHEETS = ["Summary", "Act on", "What moved", "Moved unusually"] + LEVELS + ["How it was worked out"]
+SHEETS = ["Summary", "Act on", "Why", "Warehouse", "What moved", "Moved unusually"] + LEVELS + ["How it was worked out"]
 
 
 def excel(c, cid, status=200):
@@ -102,13 +102,13 @@ def test_discount_effect_is_only_a_percent(wb, case):
 def test_the_last_sheet_has_the_dates_limits_and_data_version(wb, case):
     text = "\n".join(str(v) for r in wb[SHEETS[-1]].iter_rows(values_only=True) for v in r if v is not None)
     assert "Data version" in text and "7" in text
-    assert "at least 20% of the gap" in text and "It does not prove why" in text
+    assert "at least 20% of the gap" in text and "do not prove why" in text
     assert text.count("Earlier period") == len(case["result"]["windows"])
 
 
 def test_a_name_that_looks_like_a_formula_stays_text(case):
     from api.rca import excel as mod
-    c = copy.deepcopy(case)
+    c = copy.deepcopy(case) | {"data_version": 1}
     c["data_version"] = 7
     c["title"] = "=1+1"
     for rows in [lv["rows"] for lv in c["result"]["levels"]] + [c["result"]["short_list"]["rows"]]:
@@ -160,3 +160,51 @@ def test_a_case_on_test_data_says_so_in_the_summary(cfg, nina):  # noqa: F811
     assert "Data" not in summary(book(excel(nina, data(start(nina))["id"])))
     set_version(cfg, 8, "INSERT INTO meta(key,value) VALUES('test_data','Test data with planted stories')")
     assert summary(book(excel(nina, data(start(nina))["id"])))["Data"] == "Test data with planted stories"
+
+
+def test_every_item_has_its_reason_and_action(wb, case):
+    why = case["result"]["why"]
+    rows = table(wb["Why"], "Likely reason")
+    assert why and [(r["City"], r["Variant"]) for r in rows] == [(i["city"], i["label"]) for i in why]
+    for r, i in zip(rows, why):
+        assert r["Likely reason"] == (i["likely"]["label"] if i["likely"] else "Needs your input")
+        assert r["Do now"] == i["action"]["now"] and r["Stop it next time"] == i["action"]["next"]
+        assert r["Gap"] == i["gap"]
+
+
+def test_every_cause_is_listed_with_its_proof(wb, case):
+    want = [(i["city"], i["label"], c["label"], c["state"].capitalize(), c["text"]) for i in case["result"]["why"] for c in i["causes"]]
+    got = table(wb["Why"], "Evidence")
+    assert [(r["City"], r["Variant"], r["Cause"], r["Result"], r["Evidence"]) for r in got] == want
+
+
+def test_act_on_names_the_reason_next_to_the_gap(wb, case):
+    rows = table(wb["Act on"])
+    pairs = {(i["city"], i["label"]): i for i in case["result"]["why"]}
+    named = [r for r in rows if (r["City"], r["Variant"]) in pairs]
+    assert named and all(r["Do now"] == pairs[r["City"], r["Variant"]]["action"]["now"] for r in named)
+
+
+def test_the_warehouse_sheet_says_when_there_is_none(wb, case):
+    rows = table(wb["Warehouse"], "Warehouse")
+    assert len(rows) == sum(max(1, len(i["warehouses"])) for i in case["result"]["why"])
+    assert "No confirmed warehouse for this city." in [r["Note"] for r in rows]
+
+
+def test_the_warehouse_sheet_has_the_units_and_the_short_pos(case):
+    from api.rca import excel as xl
+    c = copy.deepcopy(case) | {"data_version": 1}
+    item = c["result"]["why"][0]
+    item["warehouse_note"], item["supply_until"] = None, "2026-11-08"
+    item["warehouses"] = [{"warehouse": "Pune P2", "received": 56, "ordered": 140, "usual": 140.0, "pos": ["2896610309920", "PO2"]}]
+    row = table(load_workbook(BytesIO(xl.workbook_bytes(c)))["Warehouse"], "Warehouse")[0]
+    assert (row["Warehouse"], row["Received"], row["Usual"], row["Ordered"]) == ("Pune P2", 56, 140, 140)
+    assert row["Received, % of usual"] == pytest.approx(0.4) and row["Latest short POs"] == "2896610309920, PO2"
+
+
+def test_a_case_saved_before_reasons_existed_still_opens(case):
+    from api.rca import excel as xl
+    c = copy.deepcopy(case) | {"data_version": 1}
+    del c["result"]["why"]
+    names = load_workbook(BytesIO(xl.workbook_bytes(c))).sheetnames
+    assert names == [s for s in SHEETS if s not in ("Why", "Warehouse")]

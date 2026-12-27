@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 5 and 7 and the planted stories are built, see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 7 and the planted stories are built, see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -388,6 +388,10 @@ Each step starts with its tests and ends with something that can be checked. The
 - *Works by* sections 4.5 to 4.7 for the short list only, so it stays fast.
 - *Tests first.* One small example per cause, for supported, ruled out and cannot check. Two causes can both be supported. The ladder stops at the first missing data and says which. A sentence never says "caused by". Every item on the short list has either an action or "Needs your input".
 - *Done when* each planted problem gets the right cause.
+- **Built 26 Dec.** All four planted stories get the right reason. So do the out of stock, MRP rise and delisted SKUs in the `main` test data (sales side only, that database has no supply lines). The page has a "Why it happened, and what to do" card, and the Excel has Why and Warehouse sheets.
+- **Wider than planned.** Pairs behind Moved unusually get a reason too, at most 15 items a case.
+- **Extra rules.** Short supply is ruled out when the dark stores still had stock. A short dispatch is ruled out when the warehouses got their usual units. Availability and listing come first only when they moved enough to explain half of the fall. Supply files that end up to 6 days early are compared over full 14 day blocks. Dispatch is added up over 21 days, and orders not sent yet are left out.
+- **Not proof of the limits.** They are checked on made-up data only. Step 10 sets them with real weeks.
 
 **Step 7. Excel** (`excel.py`)
 - *Works by* writing the saved run, so the file always equals the page.
@@ -395,7 +399,6 @@ Each step starts with its tests and ends with something that can be checked. The
 - *Tests first.* Each sheet's gap total equals the Summary. A product name that starts with `=` is written as text, not as a formula.
 - *Done when* the file opens in Excel and the totals match the page.
 - **Built 25 Dec.** Download Excel button on the case page. Checked in Excel itself on two 90 day cases, every level's total equals the Summary. Adds Platform and Moved unusually sheets.
-- **Left for later.** The Warehouse sheet comes with step 5 and the Why sheet with step 6, because a case has no such numbers yet.
 
 **This is the version to show the client.** If there is less time, steps 0 to 4 and 7 already make a full demo, without the warehouse and reasons parts.
 

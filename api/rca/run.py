@@ -2,7 +2,7 @@
 (plan section 5). The page and the Excel are drawn from this result, never from the live data."""
 import math
 
-from . import drill, expected, scope as scope_mod, tree
+from . import drill, evidence, expected, explain, scope as scope_mod, tree
 
 LIMITS = {"windows": scope_mod.WINDOWS, "spreads": expected.SPREADS, "sales_floor": expected.SALES_FLOOR,
           "price_floor": tree.PRICE_FLOOR, "discount_floor": tree.DISCOUNT_FLOOR, "min_share": drill.MIN_SHARE,
@@ -51,6 +51,21 @@ def _read(conn, scope):
     return wins, rows, exp, drill.table(rows, exp, drill.read_names(conn))
 
 
+def _clean(v):
+    if isinstance(v, dict):
+        return {k: _clean(x) for k, x in v.items()}
+    return [_clean(x) for x in v] if isinstance(v, list) else _plain(v)
+
+
+def _why(conn, scope, wins, table, short, movers):
+    """One reason per city and variant in the short list or behind an unusual fall."""
+    picked = evidence.targets(table, short, movers)
+    picked["change_pct"] = (100 * picked["gap"] / picked["n0"]).where(picked["n0"] > 0)
+    named = rows_of(picked, "variant")
+    return [row | _clean(explain.explain(evidence.facts(conn, scope, wins, r)))
+            for row, r in zip(named, picked.to_dict("records"))]
+
+
 def _test_data(conn):
     """What the data says about itself when it is test data (api/build_supply.py), or None."""
     row = conn.execute("SELECT value FROM meta WHERE key='test_data'").fetchone()
@@ -80,6 +95,7 @@ def run(conn, scope):
         "short_list": {"why": short.why, "gap": _plain(float(short.rows["gap"].sum())),
                        "rows": rows_of(short.rows, "variant")},
         "movers": {by: rows_of(df, by) for by, df in movers.items()},
+        "why": _why(conn, scope, wins, table, short, movers),
         "limits": LIMITS,
         "test_data": _test_data(conn),
     }
