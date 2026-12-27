@@ -1,4 +1,4 @@
-"""Supply flow, PO to GRN, for Zepto and Instamart.
+"""Supply flow, PO to GRN, for Blinkit, Zepto and Instamart.
 
 Rules follow HUFT_SKUJurney_Dashboard_Final.xlsx (the SKU flow sheets):
 - One line per platform PO and SKU. All PO lines are HUFT's (vendor TISEF in the masked files).
@@ -13,7 +13,18 @@ Rules follow HUFT_SKUJurney_Dashboard_Final.xlsx (the SKU flow sheets):
 - Days dispatch to GRN = GRN date minus invoice date. The average is over every line that
   has both dates, 0 days too, as the Excel's AVERAGEIFS does.
 
-Blinkit supply needs the fill rate scorecards and a different join. It comes later.
+Blinkit (27 Dec 2026, Nikhil's picks 1b 2a 3a 4a):
+- Units ordered, units received (total_grn_quantity) and the PO state come from the Blinkit PO dump.
+- Units dispatched and HUFT's invoice date come from the B2B indent file, on PO number and item ID.
+- The GRN date comes from the weekly fill rate scorecards. The PO dump has none, and a line that is on
+  no scorecard has no GRN date, so it stays out of the days to GRN average (pick 2a).
+- A Blinkit line is closed when it is Fulfilled or Expired (the forecast plan's rule).
+- The city comes from the warehouse map, else the scorecard's city with our name fixes, else the
+  first word of the warehouse name.
+- A PO number that sits at two warehouses is left out, as the warehouse map's Logic tab does, so its
+  units are not counted twice.
+- The generated PO dumps write the PO number the way Excel shows a long number (1.00600E+13). The
+  scorecards and the indent have it in full, so the number is turned back into full digits.
 """
 from pathlib import Path
 
@@ -31,7 +42,17 @@ INSTAMART_STAGE = {
     "CONFIRMED": "Open",
     "EXPIRED": "Expired",
 }
+BLINKIT_STAGE = {
+    "FULFILLED": "Received",
+    "EXPIRED": "Expired",
+    "CANCELLED": "Cancelled by platform",
+    "SCHEDULED": "Delivery booked",
+    "PARTIALLY SCHEDULED": "Delivery partly booked",
+    "UNSCHEDULED": "New PO, no delivery booked",
+}
 CLOSED_STAGES = {"Received", "Cancelled by platform", "Expired"}
+BLINKIT_PO_FILE = "Blinkit PO Dump.csv"
+BLINKIT_SCORECARDS = "Blinkit PO Fill Rate Scorecard*.csv"
 HUFT_VENDOR_PREFIX = "TISEF"
 
 LINE_COLUMNS = [
@@ -73,6 +94,15 @@ def _city_for(platform, warehouse, raw_city, mapping, fixes):
     if key in mapping:
         return mapping[key]
     pf = fixes[fixes["platform"] == platform]
+    if platform == "Blinkit":
+        if isinstance(raw_city, str) and raw_city.strip():
+            hit = fixes[fixes["raw"].str.upper() == raw_city.strip().upper()]
+            return hit["standard"].iloc[0] if len(hit) else raw_city.strip().title()
+        if isinstance(warehouse, str) and warehouse.strip():
+            first = warehouse.strip().split(" ")[0]
+            if first.isalpha() and len(first) > 2:
+                return first.title()
+        return "Not mapped"
     if platform == "Instamart" and isinstance(raw_city, str):
         hit = pf[pf["raw"].str.upper() == raw_city.strip().upper()]
         return hit["standard"].iloc[0] if len(hit) else raw_city.strip().title()
@@ -198,11 +228,73 @@ def instamart_lines(data_dir, mapping, fixes):
     return lines.drop(columns=["raw_city"])
 
 
+def full_po_number(series):
+    """1.00600E+13 (how Excel shows a long number) back to 10060000000000. Full numbers stay as they are."""
+    text = series.astype(str).str.strip()
+    sci = text.str.contains(r"^[0-9.]+[eE][+]?[0-9]+$", regex=True)
+    if sci.any():
+        text = text.where(~sci, text[sci].map(lambda v: str(int(round(float(v))))))
+    return text
+
+
+def _scorecards(data_dir):
+    """GRN date and city by PO line, from every weekly scorecard in data_dir."""
+    paths = sorted(Path(data_dir).glob(BLINKIT_SCORECARDS))
+    if not paths:
+        return (pd.DataFrame(columns=["po_number", "sku", "grn_date"]), {})
+    cards = pd.concat([pd.read_csv(p, dtype=str, usecols=["po_number", "item_id", "facility_name", "city", "grn_date"])
+                       for p in paths], ignore_index=True)
+    cards["po_number"] = full_po_number(cards["po_number"])
+    cards["sku"] = cards["item_id"].str.strip().str.lower()
+    cards["grn_date"] = _day(cards["grn_date"].where(cards["grn_date"].fillna("").str.strip() != ""))
+    grn = cards.groupby(["po_number", "sku"], as_index=False)["grn_date"].max()
+    cities = (cards.dropna(subset=["facility_name", "city"])
+              .assign(f=lambda d: d["facility_name"].str.strip().str.upper())
+              .groupby("f")["city"].agg(lambda c: c.mode().iloc[0]).to_dict())
+    return grn, cities
+
+
+def blinkit_lines(data_dir, mapping, fixes):
+    d = Path(data_dir)
+    po = pd.read_csv(d / BLINKIT_PO_FILE, dtype=str)
+    po = po[po["vendor_name"].str.upper().str.startswith(HUFT_VENDOR_PREFIX)
+            | po["manufacturer_name"].str.upper().str.startswith(HUFT_VENDOR_PREFIX)]
+    lines = pd.DataFrame({
+        "platform": "Blinkit",
+        "po_number": full_po_number(po["po_number"]),
+        "po_date": _day(po["order_date"].str.replace(" UTC", "", regex=False)),
+        "warehouse": po["facility_name"].str.strip(),
+        "sku": po["item_id"].str.strip().str.lower(),
+        "status": po["po_state"].str.strip().str.upper(),
+        "ordered": _num(po["units_ordered"]).fillna(0.0),
+        "received": _num(po["total_grn_quantity"]).fillna(0.0),
+    })
+    # A PO number at two warehouses is left out (warehouse map, Logic tab), so nothing counts twice.
+    two = lines.groupby("po_number")["warehouse"].transform("nunique") > 1
+    lines = lines[~two]
+    lines = (
+        lines.groupby(["platform", "po_number", "sku"], as_index=False)
+        .agg(po_date=("po_date", "first"), warehouse=("warehouse", "first"), status=("status", "first"),
+             ordered=("ordered", "sum"), received=("received", "sum"))
+    )
+    lines["stage"] = lines["status"].map(BLINKIT_STAGE).fillna(lines["status"].str.title())
+    grn, card_city = _scorecards(d)
+    lines = lines.merge(_indent(d), on=["po_number", "sku"], how="left")
+    lines = lines.merge(grn, on=["po_number", "sku"], how="left")
+    lines["city"] = [_city_for("Blinkit", w, card_city.get(str(w).strip().upper()), mapping, fixes)
+                     for w in lines["warehouse"]]
+    return lines
+
+
 def supply_lines(data_dir):
-    """All Zepto and Instamart PO lines with stage, units, dates and days to GRN."""
+    """All Blinkit, Zepto and Instamart PO lines with stage, units, dates and days to GRN.
+    Blinkit is left out when its PO dump is not in data_dir (older test folders)."""
     mapping, fixes = load_city_map(data_dir)
-    lines = pd.concat([zepto_lines(data_dir, mapping, fixes), instamart_lines(data_dir, mapping, fixes)],
-                      ignore_index=True)
+    parts = []
+    if (Path(data_dir) / BLINKIT_PO_FILE).exists():
+        parts.append(blinkit_lines(data_dir, mapping, fixes))
+    parts += [zepto_lines(data_dir, mapping, fixes), instamart_lines(data_dir, mapping, fixes)]
+    lines = pd.concat(parts, ignore_index=True)
     lines["closed"] = lines["stage"].isin(CLOSED_STAGES)
     inv = pd.to_datetime(lines["invoice_date"], errors="coerce")
     grn = pd.to_datetime(lines["grn_date"], errors="coerce")

@@ -30,6 +30,7 @@ OFFTAKE = {
 }
 PRODUCT_MASTER = "QC_Product_Master.csv"
 ZEPTO_INV, IM_INV = "Zepto Inventory Dump.csv", "Instamart Inventory Dump.csv"
+BLINKIT_INV = "Blinkit Inventory Dump.csv"   # made up: Blinkit sends no stock file yet (27 Dec 2026)
 CATEGORY_SIZE = "QC_Category_Size.csv"
 INDENT = "B2B Indent Fill Rate - All Platforms.xlsx"
 SCORECARDS = ["Blinkit PO Fill Rate Scorecard - 19 Oct 2026.csv", "Blinkit PO Fill Rate Scorecard - 26 Oct 2026.csv"]
@@ -66,7 +67,8 @@ def _write_client_day(day_frames, master, sizes, cities, path, huft_only):
 
 
 def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data/generated",
-             layout="client", huft_only=False, full_days=(), write_from=None, events=True, on_day=None):
+             layout="client", huft_only=False, full_days=(), write_from=None, events=True, on_day=None,
+             blinkit_stock_only=False):
     """full_days: day numbers (1 is the real day) written with every brand even when huft_only is on,
     for speed tests on full-size files.
 
@@ -74,7 +76,9 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
     stock and PO history carry on, but only days from write_from are written. That is how test data
     is added after days already in a folder, with no gap and without touching those days.
     events: the odd events after config.EXTENSION_START (pipeline/generator/events.py).
-    on_day: called with (date, written) after each day, for progress."""
+    on_day: called with (date, written) after each day, for progress.
+    blinkit_stock_only: write only the Blinkit stock file into each day folder, for folders made before
+    it existed. Every number is worked out the same way, so the file matches a full run's."""
     if layout not in ("client", "old"):
         raise ValueError("layout is 'client' or 'old'")
     data_dir, out_dir = Path(data_dir), Path(out_dir)
@@ -118,14 +122,20 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
     cal = None
     if events and end_ts >= pd.Timestamp(C.EXTENSION_START):
         cal = Calendar(chains, huft_ids, master, cities, category, sims, seed)
-        cal.write_answers(out_dir)
+        if not blinkit_stock_only:
+            cal.write_answers(out_dir)
+    b_tpl = S.blinkit_stock_template(tpl["Blinkit PO Dump.csv"], card_templates)
+    b_weight = b_tpl["weight"].to_numpy(float)
+    b_units = S.blinkit_start_stock(b_tpl, round(C.BLINKIT_START_COVER_DAYS * d1["Blinkit"]), rng_for(seed, "binv", 0))
+    b_sold = d1["Blinkit"]        # recent units sold a day, for the warehouse's own outflow
 
     for t in range(1, days + 1):
         o = t - 1
         date = start_ts + pd.Timedelta(days=o)
-        write = date >= first_write
+        stock_write = date >= first_write
+        write = stock_write and not blinkit_stock_only     # every file but the Blinkit stock file
         folder = out_dir / date.strftime("%Y-%m-%d")
-        if write:
+        if stock_write:
             folder.mkdir(parents=True, exist_ok=True)
         sizes_today = None
         if write:
@@ -182,6 +192,14 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
             _write(im_po, folder / "Instamart PO Dump.csv")
             _write(S.instamart_grn(sims["Instamart"], o, tpl["Instamart GRN Dump.csv"]), folder / "Instamart GRN Dump.csv")
 
+        if t > 1:
+            b_sold = 0.8 * b_sold + 0.2 * sold["Blinkit"]
+            b_units = S.step_stock_weighted(b_units, sims["Blinkit"].received_on(o),
+                                            S.blinkit_outflow(sold["Blinkit"], int(b_units.sum()), b_sold), b_weight,
+                                            rng_for(seed, "binv", t))
+        if stock_write:
+            _write(S.blinkit_stock_file(b_tpl, b_units, S.blinkit_open_po(sims["Blinkit"], o, b_tpl)), folder / BLINKIT_INV)
+
         if t == 1:
             if write:
                 shutil.copyfile(data_dir / ZEPTO_INV, folder / ZEPTO_INV)
@@ -191,7 +209,7 @@ def generate(start="2026-10-01", days=7, seed=42, data_dir="data", out_dir="data
         i_units = S.step_stock(i_units, sims["Instamart"].received_on(o), sold["Instamart"], rng_for(seed, "iinv", t))
         if not write:
             if on_day is not None:
-                on_day(date, False)
+                on_day(date, stock_write)
             continue
         out = zinv.copy()
         out["Units"] = z_units

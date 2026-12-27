@@ -8,7 +8,7 @@
   <link rel="icon" href="img/huft.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=2026-12-23b">
+  <link rel="stylesheet" href="styles.css?v=2026-12-27a">
 </head>
 <body>
   <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
@@ -239,14 +239,19 @@
         <a class="band-link" href="#detail" data-go="supply">Supply detail ↓</a>
       </div>
       <p class="supply-note" id="supply-product-note" hidden>Supply shows all products. The PO and GRN files don't say which brand or category a product belongs to, so the Brand, Category and Variant filters don't apply here.</p>
-      <div class="coming" id="supply-coming" hidden>
-        <img class="coming-logo" src="img/blinkit.png" alt="">
-        <div>
-          <p class="coming-title">Blinkit supply flow is coming in the next update</p>
-          <p class="coming-text">Blinkit sales and availability are ready above. The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file, which is being built now. Zepto and Instamart supply are shown here.</p>
-        </div>
-      </div>
       <div class="cards cards-3" id="supply-cards"></div>
+    </section>
+
+    <section class="band" aria-labelledby="stock-title">
+      <div class="band-head">
+        <h2 id="stock-title">Stock in hand</h2>
+        <span class="count" id="stock-range"></span>
+        <a class="band-link" href="#detail" data-go="supply">Stock detail ↓</a>
+      </div>
+      <p class="supply-note" id="stock-product-note" hidden>Stock shows all products. The stock files don't say which brand or category every product belongs to, so the Brand, Category and Variant filters don't apply here.</p>
+      <p class="supply-note" id="stock-empty" hidden>No stock file for the picked platforms on or before the picked end date.</p>
+      <div class="cards cards-4" id="stock-cards"></div>
+      <p class="footnote">Stock is each platform's stock file for the last day it has on or before the picked end date. Days of cover is that stock over the average units sold a day in the 7 days up to that day, on the same platform and in the cities that hold the stock. Blinkit sends no stock file yet, so Blinkit stock here is test data shaped like Instamart's file.</p>
     </section>
 
     <!-- ================= Detail: one tab bar ================= -->
@@ -263,7 +268,7 @@
         </button>
         <button type="button" role="tab" id="tab-supply" aria-controls="panel-supply" aria-selected="false" data-tab="supply" tabindex="-1">
           <span class="tab-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M2 7h12v9H2zM14 10h4l3 3v3h-7"/><circle cx="6" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg></span>
-          <span class="tab-text"><span class="tab-title">Supply detail</span><span class="tab-sub">POs, GRN, warehouses</span></span>
+          <span class="tab-text"><span class="tab-title">Supply detail</span><span class="tab-sub">POs, GRN, stock, warehouses</span></span>
         </button>
       </div>
 
@@ -405,7 +410,29 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="footnote">Supply follows the PO date (9 Sep to 25 Oct 2026) and the platform warehouse city. A PO is closed when it's received, cancelled by the platform or expired. Units dispatched come from HUFT's indent file, which covers POs dated 13 to 26 Oct 2026 only, so earlier POs show "–" for dispatch.</p>
+        <div class="section-head">
+          <h3 class="sub-head">Stock by warehouse city</h3>
+          <span class="count" id="stock-count"></span>
+        </div>
+        <div class="panel table-wrap">
+          <table id="stock-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Warehouse city</th>
+                <th>Platforms</th>
+                <th>Stock in hand</th>
+                <th>Days of cover</th>
+                <th>Out-of-stock lines</th>
+                <th>Units on open POs</th>
+                <th>Warehouses</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <button type="button" class="more" id="stock-more" hidden>Show all cities</button>
+        <p class="footnote">Supply follows the PO date and the platform warehouse city. Blinkit's GRN date comes from its weekly fill rate scorecards, so a Blinkit line that is on no scorecard yet stays out of days to GRN. A PO is closed when it's received, cancelled by the platform or expired. Units dispatched come from HUFT's indent file, which covers POs dated 13 to 26 Oct 2026 only, so earlier POs show "–" for dispatch.</p>
       </section>
     </div>
   </main>
@@ -620,27 +647,16 @@
     </div>
   </div>
 
-  <!-- ---------- Blinkit supply pop-up ---------- -->
-  <div class="modal-backdrop" id="blinkit-modal" hidden>
-    <div class="modal modal-simple" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-      <div class="modal-head"><img class="modal-logo" src="img/blinkit.png" alt=""><span class="modal-badge">Coming next</span></div>
-      <h3 id="modal-title">Blinkit supply flow isn't built yet</h3>
-      <p>Everything else for Blinkit is live on this page: sales, discount, cities and availability.</p>
-      <p>The PO to GRN view for Blinkit needs Blinkit's fill rate scorecards joined to HUFT's indent file. It's being built now and will be added in the next update. Until then the supply section shows Zepto and Instamart only.</p>
-      <button type="button" class="modal-ok" id="modal-ok">Got it</button>
-    </div>
-  </div>
-
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="api.js?v=2026-12-14a"></script>
-  <script src="calendar.js?v=2026-12-14a"></script>
-  <script src="category-icons.js?v=2026-12-14a"></script>
-  <script src="app.js?v=2026-12-14a"></script>
-  <script src="trends-core.js?v=2026-12-14a"></script>
-  <script src="trends.js?v=2026-12-23b"></script>
-  <script src="nav.js?v=2026-12-14a"></script>
+  <script src="api.js?v=2026-12-27a"></script>
+  <script src="calendar.js?v=2026-12-27a"></script>
+  <script src="category-icons.js?v=2026-12-27a"></script>
+  <script src="app.js?v=2026-12-27a"></script>
+  <script src="trends-core.js?v=2026-12-27a"></script>
+  <script src="trends.js?v=2026-12-27a"></script>
+  <script src="nav.js?v=2026-12-27a"></script>
   <script src="settings.js?v=2026-12-23a"></script>
 </body>
 </html>

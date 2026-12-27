@@ -9,13 +9,14 @@ Files written to site/summaries/ (plan: docs/product-filter-plan.md):
   listing.json   dark store listing sums and counts per date x platform x city x brand x category
   sizes.json     category size (SP) per date x platform x city x category, where HUFT sold
   supply.json    one row per PO date x platform x warehouse city
+  stock.json     one row per stock day x platform x warehouse city
   geo.json       state and region of every city
   latest/        sales, listing and sizes cut to the latest sales day (Home's first screen)
 """
 import time
 from pathlib import Path
 
-from pipeline import geo, load, products, summaries, supply, warehouse_check
+from pipeline import geo, load, products, stock, summaries, supply, warehouse_check
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
@@ -62,10 +63,15 @@ def build(data_dir, out_dir, cache=False):
     lines = supply.supply_lines(data_dir)
     supply_summary = summaries.build_supply_summary(lines)
     path = summaries.write_summary_json(supply_summary, out_dir / "supply.json", date_column="po_date")
-    print(f"PO lines (Zepto, Instamart): {len(lines):,}")
+    print(f"PO lines (Blinkit, Zepto, Instamart): {len(lines):,}")
     _report(path, len(supply_summary), "rows")
 
-    cities = set(sales["city"]) | set(listing["city"]) | set(supply_summary["city"])
+    latest_day = str(sales["date"].max())[:10] if len(sales) else None
+    stock_summary = stock.build_stock_summary(data_dir, latest_day)
+    path = summaries.write_summary_json(stock_summary, out_dir / "stock.json")
+    _report(path, len(stock_summary), "rows (stock by day, platform and city)")
+
+    cities = set(sales["city"]) | set(listing["city"]) | set(supply_summary["city"]) | set(stock_summary["city"])
     path = geo.write_geo_json(geo.load_geo(data_dir), cities, out_dir / "geo.json")
     print(f"Wrote {path.name} ({len(cities)} cities with state and region)")
     try:   # a check only: it must never stop the rebuild

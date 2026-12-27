@@ -288,14 +288,12 @@
       if (!b) return;
       const p = state.picked.platforms;
       const v = b.dataset.v;
-      const hadBlinkit = p.has("Blinkit");
       if (v === "__all") state.platforms.forEach((x) => p.add(x));
       else if (p.has(v)) p.delete(v);
       else p.add(v);
       renderPlatformChips();
       render();
       filterToast();
-      if (!hadBlinkit && p.has("Blinkit")) openBlinkitModal();
     });
     document.getElementById("region-chips").addEventListener("click", (e) => {
       const b = e.target.closest(".chip");
@@ -458,15 +456,26 @@
     { key: "avg_days_dispatch_to_grn", label: "Days, dispatch to GRN", fmt: "one", unit: "days", icon: "clock", hint: "HUFT invoice date to GRN date", supply: true, split: "own",
       about: "GRN date minus HUFT invoice date, averaged over every line that has both dates, 0 days too (as in the Excel)." },
   ];
-  const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS);
+  // Stock in hand (27 Dec 2026): each platform's stock file for the last day on or before the end date.
+  const STOCK_CARDS = [
+    { key: "stock_units", label: "Stock in hand", fmt: "whole", unit: "units", icon: "box", hint: "At the platform warehouses", sum: true, supply: true, stock: true, split: "share",
+      about: "Units in stock at the platform warehouses, from each platform's stock file for the last day on or before the picked end date. Blinkit sends no stock file yet, so Blinkit stock is test data." },
+    { key: "days_of_cover", label: "Days of cover", fmt: "one", unit: "days", icon: "clock", hint: "Stock over units sold a day, last 7 days", supply: true, stock: true, split: "own",
+      about: "Stock in hand over the average units sold a day in the 7 days up to the stock day, on the same platform and in the cities that hold the stock." },
+    { key: "oos_lines_pct", label: "Out-of-stock lines", fmt: "pct", icon: "empty", hint: "Warehouse and product lines with no stock", supply: true, stock: true, split: "own", lowerBetter: true,
+      about: "Share of warehouse and product lines in the stock files that have no stock. Zepto's file is by city, so a Zepto line is a city and product." },
+    { key: "open_po_units", label: "Units on open POs", fmt: "whole", unit: "units", icon: "cart", hint: "Ordered, not yet received", sum: true, supply: true, stock: true, split: "share",
+      about: "Units on POs that are still open, from the stock files. Zepto's stock file has no open PO column, so Zepto shows 0 here." },
+  ];
+  const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS, STOCK_CARDS);
   // Trends (site/trends.js) reuses Home's labels, formats and colours.
-  window.HUFT_UI = { FMT, PLATFORM_COLOR, SALES_CARDS, AVAIL_CARDS, SUPPLY_CARDS, niceDate };
+  window.HUFT_UI = { FMT, PLATFORM_COLOR, SALES_CARDS, AVAIL_CARDS, SUPPLY_CARDS, STOCK_CARDS, niceDate };
   // Kept as a hook for per-value card changes. The client confirmed every number, so no card carries an extra tag.
   function cardDef(def) {
     return def;
   }
   const UNIT_OF = { units_sold: "units sold", units_ordered: "units ordered", units_received: "units received", units_lost: "units lost",
-    units_dispatched: "units dispatched", pos_raised: "POs", cities_where_sold: "cities", atq: "units per city", avg_days_dispatch_to_grn: "days" };
+    units_dispatched: "units dispatched", pos_raised: "POs", stock_units: "units", open_po_units: "units", days_of_cover: "days", cities_where_sold: "cities", atq: "units per city", avg_days_dispatch_to_grn: "days" };
   const withUnit = (key, text) => (UNIT_OF[key] && text !== dash ? text + " " + UNIT_OF[key] : text);
 
   // Compare rows under a card: shares of the total, or each platform's own value.
@@ -693,7 +702,6 @@
     state.view.supplyTop = supplyTop;
     const supplyPer = {};
     d.per_platform.forEach((x) => { supplyPer[x.platform] = x.m; });
-    document.getElementById("supply-coming").hidden = !d.blinkit_picked;
     // HUFT's indent file covers POs dated 13 to 26 Oct only. Where nothing was
     // dispatched but units were received, there is no dispatch record: show "–", not 0.
     const noIndent = (m) => (m.units_dispatched === 0 && m.units_received > 0 ? Object.assign({}, m, { units_dispatched: null }) : m);
@@ -734,6 +742,37 @@
       pct(c.grn_fill_rate_pct) + "</td><td>" + whole(c.units_lost) + "</td><td>" + one(c.avg_days_dispatch_to_grn) + "</td></tr>").join("");
     document.getElementById("wh-table").closest(".table-wrap").hidden = !covered.length;
     document.getElementById("wh-count").textContent = covered.length ? wh.length + " warehouse cities" + (wh.length > 15 ? " · top 15 shown" : "") : "";
+  }
+
+  // ---------- stock ----------
+  function drawStock(d) {
+    const covered = d.covered;
+    const per = d.per_platform.filter((x) => x.m.stock_lines > 0);
+    const compare = per.length > 1 ? per.map((x) => ({ platform: x.platform, m: x.m })) : null;
+    const cards = document.getElementById("stock-cards");
+    const has = d.top.stock_lines > 0;
+    cards.innerHTML = has ? STOCK_CARDS.map((c) => cardHtml(c, d.top[c.key], compare, null)).join("") : "";
+    animateValues(cards, d.top);
+    document.getElementById("stock-empty").hidden = has || !state.view.filters.platforms.length;
+    const days = per.map((x) => x.day).filter(Boolean);
+    const same = days.length && days.every((x) => x === days[0]);
+    document.getElementById("stock-range").textContent = !days.length ? "" : same ? "Stock on " + niceDate(days[0])
+      : "Stock on " + per.map((x) => x.platform + " " + niceDate(x.day)).join(", ");
+  }
+  const STOCK_ROWS_SHOWN = 15;
+  function drawStockTable(d) {
+    state.view.stockRows = d.rows;
+    const rows = state.showAllStock ? d.rows : d.rows.slice(0, STOCK_ROWS_SHOWN);
+    document.querySelector("#stock-table tbody").innerHTML = rows.map((c, i) =>
+      '<tr class="clickable" tabindex="0" data-city="' + esc(c.city) + '"><td>' + (i + 1) + "</td><td>" + esc(c.city) + "</td><td>" +
+      c.platforms.map((p) => '<img class="plogo" src="' + PLATFORM_LOGO[p] + '" alt="' + p + '" title="' + p + '">').join("") +
+      "</td><td>" + whole(c.stock_units) + "</td><td>" + one(c.days_of_cover) + "</td><td>" + pct(c.oos_lines_pct) +
+      "</td><td>" + whole(c.open_po_units) + "</td><td>" + whole(c.warehouses) + "</td></tr>").join("");
+    document.getElementById("stock-table").closest(".table-wrap").hidden = !d.rows.length;
+    document.getElementById("stock-count").textContent = d.rows.length ? d.rows.length + " warehouse cities, by stock in hand" + (d.rows.length > STOCK_ROWS_SHOWN && !state.showAllStock ? " · top " + STOCK_ROWS_SHOWN + " shown" : "") : "";
+    const more = document.getElementById("stock-more");
+    more.hidden = d.rows.length <= STOCK_ROWS_SHOWN;
+    more.textContent = state.showAllStock ? "Show top " + STOCK_ROWS_SHOWN : "Show all " + d.rows.length + " cities";
   }
 
   // ---------- summary line ----------
@@ -785,6 +824,8 @@
     { id: "avail-region", path: "/home/availability/by-region", box: "chart-oos-region", draw: drawOosRegions },
     { id: "avail-cities", path: "/home/availability/low-cities", box: "oos-table", draw: drawOosTable },
     { id: "warehouses", path: "/home/supply/by-warehouse", box: "wh-table", draw: drawWarehouses },
+    { id: "stock", path: "/home/cards/stock", box: "stock-cards", draw: drawStock },
+    { id: "stock-table", path: "/home/stock/by-warehouse", box: "stock-table", draw: drawStockTable },
   ];
   const lastGood = {};
   let clickCtl = null;
@@ -890,6 +931,7 @@
       top: prev.top, avail: prev.avail, cityRows: prev.cityRows || [], insights: prev.insights || [] };
     // Supply can't follow the product filter: say so while it is narrowed.
     document.getElementById("supply-product-note").hidden = !filters.products;
+    document.getElementById("stock-product-note").hidden = !filters.products;
     renderSummary(filters, parts, pieces);
     state.view.calls = runWidgets(body);
     if (window.HUFT_TRENDS) window.HUFT_TRENDS.refresh();
@@ -910,7 +952,6 @@
     if (document.querySelectorAll(".modal-backdrop:not([hidden])").length === 0) document.body.classList.remove("no-scroll");
     if (lastFocus) lastFocus.focus();
   }
-  const openBlinkitModal = () => openModal("blinkit-modal");
 
   // Breakdown rows in fixed columns: name | bar | % | number (share), or name | bar | value (own).
   function breakdownRows(rows, fmt, share, key) {
@@ -962,12 +1003,13 @@
     const blocks = [];
     if (byPlatform.length > 1) blocks.push('<div class="detail-block">' + subHead("By platform", share, mk) + breakdownRows(byPlatform, fmt, share, mk) + "</div>");
     if (byRegion.length > 1) blocks.push('<div class="detail-block">' + subHead("By region", share, mk) + breakdownRows(byRegion, fmt, share, mk) + "</div>");
-    blocks.push('<div class="detail-block detail-wide">' + subHead(isSupply ? "Top warehouse cities by units ordered" : "Top cities by net sales", share, mk) +
+    const topTitle = def.stock ? "Top warehouse cities by stock in hand" : isSupply ? "Top warehouse cities by units ordered" : "Top cities by net sales";
+    blocks.push('<div class="detail-block detail-wide">' + subHead(topTitle, share, mk) +
       (cityVals.length ? breakdownRows(cityVals, fmt, share, mk) : '<p class="chart-empty">No cities in the picked filters.</p>') + "</div>");
     bodyEl.innerHTML = head(d.value) +
       '<div class="detail-scroll"><div class="detail-grid">' + blocks.join("") + "</div>" +
         (share ? '<p class="detail-note">Shares are of the rows in each list. "Top cities" shares are of those cities only.</p>' : "") +
-        (isSupply && f.platforms.includes("Blinkit") ? '<p class="detail-note">' + logo("Blinkit") + "Blinkit supply is coming in the next update, so it's not in these numbers.</p>" : "") +
+        (def.stock && f.platforms.includes("Blinkit") ? '<p class="detail-note">' + logo("Blinkit") + "Blinkit sends no stock file yet, so Blinkit stock is test data.</p>" : "") +
       "</div>";
   }
 
@@ -981,6 +1023,7 @@
     const all = d.all, row = d.row;
     const per = d.per_platform.map((x) => ({ p: x.platform, m: x.m }));
     const sup = d.supply.map((x) => ({ p: x.platform, m: x.m }));
+    const stk = (d.stock || []).map((x) => ({ p: x.platform, m: x.m, day: x.day }));
     const head = (cols) => "<tr><th>Platform</th>" + cols.map((c) => "<th>" + c + "</th>").join("") + "</tr>";
     document.getElementById("detail-body").innerHTML =
       '<div class="detail-top">' +
@@ -1003,6 +1046,10 @@
           head(["POs raised", "Units ordered", "Units received", "Fill rate", "Days to GRN"]) +
           sup.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + whole(x.m.pos_raised) + "</td><td>" + whole(x.m.units_ordered) + "</td><td>" + whole(x.m.units_received) +
             "</td><td>" + pct(x.m.grn_fill_rate_pct) + "</td><td>" + one(x.m.avg_days_dispatch_to_grn) + "</td></tr>").join("") + "</table></div>" : "") +
+        (stk.length ? '<p class="detail-sub"><span>Stock in this city\'s warehouses</span></p><div class="mini-wrap"><table class="mini-table">' +
+          head(["Stock day", "Stock in hand", "Days of cover", "Out-of-stock lines", "Units on open POs"]) +
+          stk.map((x) => "<tr><td>" + logo(x.p) + x.p + "</td><td>" + niceDate(x.day) + "</td><td>" + whole(x.m.stock_units) + "</td><td>" + one(x.m.days_of_cover) +
+            "</td><td>" + pct(x.m.oos_lines_pct) + "</td><td>" + whole(x.m.open_po_units) + "</td></tr>").join("") + "</table></div>" : "") +
       "</div>";
     openModal("detail-modal");
   }
@@ -1015,7 +1062,7 @@
       if (e.type === "keydown") e.preventDefault();
       openMetricDetail(card.dataset.card);
     };
-    ["cards", "availability-cards", "supply-cards"].forEach((id) => {
+    ["cards", "availability-cards", "supply-cards", "stock-cards"].forEach((id) => {
       const el = document.getElementById(id);
       el.addEventListener("click", onCard);
       el.addEventListener("keydown", onCard);
@@ -1026,7 +1073,7 @@
       if (e.type === "keydown" && e.key !== "Enter") return;
       openCityDetail(tr.dataset.city);
     };
-    ["#city-table tbody", "#oos-table tbody", "#wh-table tbody"].forEach((sel) => {
+    ["#city-table tbody", "#oos-table tbody", "#wh-table tbody", "#stock-table tbody"].forEach((sel) => {
       const tbody = document.querySelector(sel);
       tbody.addEventListener("click", onRow);
       tbody.addEventListener("keydown", onRow);
@@ -1048,6 +1095,7 @@
     });
     openTab("sales", false);
     document.getElementById("oos-more").addEventListener("click", () => { state.showAllOos = !state.showAllOos; drawOosTable({ rows: state.oosRows || [], min_units: 20 }); });
+    document.getElementById("stock-more").addEventListener("click", () => { state.showAllStock = !state.showAllStock; drawStockTable({ rows: state.view.stockRows || [] }); });
     const ins = document.getElementById("insights");
     const onIns = (e) => {
       const el = e.target.closest(".insight.clickable");
@@ -1060,12 +1108,11 @@
     ins.addEventListener("keydown", onIns);
 
     document.getElementById("detail-close").addEventListener("click", () => closeModal("detail-modal"));
-    document.getElementById("modal-ok").addEventListener("click", () => closeModal("blinkit-modal"));
-    ["detail-modal", "blinkit-modal"].forEach((id) =>
+    ["detail-modal"].forEach((id) =>
       document.getElementById(id).addEventListener("click", (e) => { if (e.target.id === id) closeModal(id); }));
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape") return;
-      ["detail-modal", "blinkit-modal"].forEach((id) => { if (!document.getElementById(id).hidden) closeModal(id); });
+      ["detail-modal"].forEach((id) => { if (!document.getElementById(id).hidden) closeModal(id); });
     });
   }
 

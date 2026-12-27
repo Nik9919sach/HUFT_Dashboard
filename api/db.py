@@ -3,7 +3,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-DATA_VERSION = 3
+DATA_VERSION = 4
 
 # Fact tables are stored in key order (WITHOUT ROWID), so a date range is read in one sweep.
 # rollup_*_day: the same rows added up to date x platform x city (no product), rebuilt with their
@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS fact_supply(
   units_received INTEGER, closed_ordered INTEGER, closed_received INTEGER,
   units_lost INTEGER, days_sum REAL, days_lines INTEGER,
   PRIMARY KEY(po_date, platform, city)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS fact_stock(
+  date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL,
+  stock_units INTEGER, stock_lines INTEGER, oos_lines INTEGER, open_po_units INTEGER, warehouses INTEGER,
+  PRIMARY KEY(date, platform, city)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS rollup_sales_day(
   date TEXT NOT NULL, platform TEXT NOT NULL, city TEXT NOT NULL,
   gmv REAL, net_sales REAL, units INTEGER, units_without_discount REAL,
@@ -52,7 +56,7 @@ CREATE TABLE IF NOT EXISTS dim_city(
   city TEXT PRIMARY KEY, state TEXT, region TEXT, latitude REAL, longitude REAL);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 """
-DATA_TABLES = ("fact_sales", "fact_listed", "fact_listing", "fact_size", "fact_supply", "rollup_sales_day",
+DATA_TABLES = ("fact_sales", "fact_listed", "fact_listing", "fact_size", "fact_supply", "fact_stock", "rollup_sales_day",
                "rollup_listing_day", "rollup_size_day", "dim_product", "dim_city")
 
 AUTH_SCHEMA = """

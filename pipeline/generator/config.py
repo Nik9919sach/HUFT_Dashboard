@@ -58,6 +58,9 @@ SEASONS = [
 ]
 ZEPTO_PO_VALID_DAYS = 27
 BLINKIT_EXPIRY_AFTER_APPT_DAYS = 3
+# Blinkit stock file (made up, 27 Dec 2026): Blinkit sends none yet. Each warehouse and item starts
+# with about this many days of Blinkit's HUFT sales, shared out by the item's usual PO size.
+BLINKIT_START_COVER_DAYS = 10
 
 # ------------------------------------------------------------------ after 29 Dec 2026
 # Test data from 30 Dec 2026 on (Nikhil, 26 Dec 2026: 30 Dec to 31 May 2027 with the full event

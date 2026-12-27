@@ -802,7 +802,7 @@ def regions_of_cities(conn, cities):
 @per_version
 def all_cities(conn):
     out = set()
-    for table in ("rollup_sales_day", "rollup_listing_day", "fact_supply"):
+    for table in ("rollup_sales_day", "rollup_listing_day", "fact_supply", "fact_stock"):
         out |= {r[0] for r in conn.execute(f"SELECT DISTINCT city FROM {table}")}
     return sorted(out)
 
@@ -979,4 +979,123 @@ def supply_series(conn, f, ps, supply_plats, grain):
         k = p["key"]
         out.append({"period": p, "top": supply_metrics_from_totals(top.get((k,), _zero_supply())),
                     "perPlatform": {pl: supply_metrics_from_totals(per.get((k, pl), _zero_supply())) for pl in plats}})
+    return out
+
+
+# ---------------------------------------------------------------- stock (27 Dec 2026)
+# Stock in hand from the platforms' inventory files (pipeline/stock.py), one file a day. A platform's
+# stock is the file of the last day it has on or before the picked end date. Days of cover is that
+# stock over the average units sold a day in the 7 days up to that day (fewer when the data has
+# fewer), on the same platform and in the cities that hold the stock. Stock follows the platform and
+# city filters, not the product filter (the stock files carry no brand or category for every row).
+STOCK_SUMS = ("stock_units", "stock_lines", "oos_lines", "open_po_units", "warehouses")
+COVER_DAYS = 7
+
+
+@per_version
+def stock_platforms(conn):
+    have = {r[0] for r in conn.execute("SELECT DISTINCT platform FROM fact_stock")}
+    return [p for p in PLATFORM_ORDER if p in have]
+
+
+@per_version
+def stock_dates(conn):
+    return [r[0] for r in conn.execute("SELECT DISTINCT date FROM fact_stock ORDER BY date")]
+
+
+@per_version
+def _stock_rows(conn, f):
+    """{platform: {"day": d, "cities": {city: totals with sold and sold_days}}} for the picked platforms."""
+    out = {}
+    for p in stock_platforms(conn):
+        if f.platforms is not None and p not in f.platforms:
+            continue
+        row = conn.execute("SELECT MAX(date) FROM fact_stock WHERE platform=? AND date<=?", (p, f.date_to)).fetchone()
+        day = row[0] if row else None
+        if day is None:
+            continue
+        parts, params = ["s.platform=?", "s.date=?"], [p, day]
+        _in("s.city", f.cities, parts, params)
+        cities = {}
+        for r in conn.execute(f"SELECT s.city, {', '.join('s.' + c for c in STOCK_SUMS)} FROM fact_stock s "
+                              f"WHERE {' AND '.join(parts)}", params):
+            cities[r[0]] = dict(zip(STOCK_SUMS, (int(x or 0) for x in r[1:])))
+        if not cities:
+            continue
+        start = (_d(day) - datetime.timedelta(days=COVER_DAYS - 1)).isoformat()
+        names = sorted(cities)
+        marks = ",".join("?" * len(names))
+        n_days = conn.execute("SELECT COUNT(DISTINCT date) FROM rollup_sales_day WHERE platform=? AND date BETWEEN ? AND ?",
+                              (p, start, day)).fetchone()[0] or 0
+        sold = dict(conn.execute(f"SELECT city, TOTAL(units) FROM rollup_sales_day WHERE platform=? AND date BETWEEN ? AND ? "
+                                 f"AND city IN ({marks}) GROUP BY city", [p, start, day] + names).fetchall())
+        for c, t in cities.items():
+            t["sold"] = float(sold.get(c, 0.0))
+            t["sold_days"] = int(n_days)
+        out[p] = {"day": day, "cities": cities}
+    return out
+
+
+def _zero_stock():
+    return dict({c: 0 for c in STOCK_SUMS}, daily_sold=0.0)
+
+
+def _add_stock(acc, t):
+    for c in STOCK_SUMS:
+        acc[c] += t[c]
+    acc["daily_sold"] += (t["sold"] / t["sold_days"]) if t["sold_days"] else 0.0
+    return acc
+
+
+def stock_metrics_from_totals(t):
+    return {
+        "stock_units": t["stock_units"],
+        "days_of_cover": ratio(t["stock_units"], t["daily_sold"]) if t["daily_sold"] else None,
+        "oos_lines_pct": ratio(t["oos_lines"], t["stock_lines"], 100),
+        "oos_lines": t["oos_lines"],
+        "stock_lines": t["stock_lines"],
+        "open_po_units": t["open_po_units"],
+        "warehouses": t["warehouses"],
+        "daily_units_sold": t["daily_sold"],
+    }
+
+
+def stock_groups(conn, f, key=None):
+    """Stock totals for the whole pick (key None), or by "platform", "city" or "region"."""
+    rows = _stock_rows(conn, f)
+    region = regions_of_cities(conn, {c for v in rows.values() for c in v["cities"]}) if key == "region" else {}
+    out = {}
+    for p, v in rows.items():
+        for c, t in v["cities"].items():
+            k = None if key is None else p if key == "platform" else c if key == "city" else region[c]
+            _add_stock(out.setdefault(k, _zero_stock()), t)
+    return out
+
+
+def stock_top_line(conn, f):
+    return stock_metrics_from_totals(stock_groups(conn, f).get(None, _zero_stock()))
+
+
+def stock_by(conn, f, key, keys):
+    groups = stock_groups(conn, f, key)
+    return {k: stock_metrics_from_totals(groups.get(k, _zero_stock())) for k in keys}
+
+
+def stock_days(conn, f):
+    return {p: v["day"] for p, v in _stock_rows(conn, f).items()}
+
+
+def stock_city_table(conn, f):
+    rows = _stock_rows(conn, f)
+    plats = {}
+    for p, v in rows.items():
+        for c in v["cities"]:
+            plats.setdefault(c, set()).add(p)
+    out = []
+    for c, t in stock_groups(conn, f, "city").items():
+        m = stock_metrics_from_totals(t)
+        m["city"] = c
+        m["platforms"] = [p for p in PLATFORM_ORDER if p in plats.get(c, ())]
+        out.append(m)
+    out.sort(key=lambda m: (-m["stock_units"], m["city"]))
     return out

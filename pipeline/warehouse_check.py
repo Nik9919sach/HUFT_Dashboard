@@ -21,13 +21,14 @@ from pipeline import supply
 
 # (platform, file name or pattern, warehouse column, the platform's own city column or None, used by)
 SOURCES = [
-    ("Blinkit", "Blinkit PO Dump.csv", "facility_name", None, "Blinkit supply (coming)"),
-    ("Blinkit", "Blinkit PO Fill Rate Scorecard*.csv", "facility_name", "city", "Blinkit supply (coming)"),
+    ("Blinkit", "Blinkit PO Dump.csv", "facility_name", None, "supply numbers"),
+    ("Blinkit", "Blinkit PO Fill Rate Scorecard*.csv", "facility_name", "city", "supply numbers"),
     ("Zepto", "Zepto PO Dump.csv", "Del Location", None, "supply numbers"),
     ("Zepto", "Zepto GRN Dump.csv", "To Store Name", None, "supply numbers"),
     ("Instamart", "Instamart PO Dump.csv", "FacilityName", "City", "supply numbers"),
     ("Instamart", "Instamart GRN Dump.csv", "FacilityName", None, "supply numbers"),
-    ("Instamart", "Instamart Inventory Dump.csv", "FacilityName", "City", "stock (coming)"),
+    ("Instamart", "Instamart Inventory Dump.csv", "FacilityName", "City", "stock numbers"),
+    ("Blinkit", "Blinkit Inventory Dump.csv", "facility_name", "city", "stock numbers"),
 ]
 COLUMNS = ["platform", "warehouse", "city_used", "guessed", "files", "lines", "used_by"]
 OUT_FILE = "warehouse_check.json"

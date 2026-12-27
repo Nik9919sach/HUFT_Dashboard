@@ -416,3 +416,85 @@ def step_stock(units, received, sold, rng):
                 if remaining == 0:
                     break
     return units
+
+
+# ---------------------------------------------------------------- Blinkit stock (made up)
+BLINKIT_STOCK_COLUMNS = ["facility_id", "facility_name", "city", "item_id", "upc", "item_name",
+                         "sellable_quantity", "open_po_quantity"]
+
+
+def blinkit_stock_template(po_templates, card_templates):
+    """One row per warehouse and item in Blinkit's PO file, with the scorecard's facility ID and city.
+    weight: the item's usual PO size there, used to share stock moves out."""
+    po = po_templates.copy()
+    po["_q"] = pd.to_numeric(po["units_ordered"], errors="coerce").fillna(0).clip(lower=1)
+    rows = (po.groupby(["facility_name", "item_id"], sort=False)
+            .agg(upc=("upc", "first"), item_name=("name", "first"), weight=("_q", "sum")).reset_index())
+    fac = card_templates.drop_duplicates("facility_name").set_index("facility_name")
+    ids = {f: str(9000 + i) for i, f in enumerate(sorted(rows["facility_name"].unique()))}
+    rows["facility_id"] = [fac.loc[f, "facility_id"] if f in fac.index else ids[f] for f in rows["facility_name"]]
+    rows["city"] = [fac.loc[f, "city"] if f in fac.index else str(f).split(" ")[0] for f in rows["facility_name"]]
+    return rows
+
+
+def blinkit_start_stock(template, total, rng):
+    w = template["weight"].to_numpy(float)
+    return rng.multinomial(int(max(total, 0)), w / w.sum()).astype(np.int64)
+
+
+def step_stock_weighted(units, received, sold, weight, rng):
+    """Like step_stock, but received and sold units go to rows by weight. Sold never takes stock
+    below zero: anything more than the stock is not taken (the shelf ran out)."""
+    units = units.astype(np.int64).copy()
+    p = weight / weight.sum()
+    if received > 0:
+        units += rng.multinomial(int(received), p)
+    remaining = min(int(sold), int(units.sum()))
+    for _ in range(50):
+        if remaining <= 0:
+            break
+        live = units > 0
+        q = np.where(live, p, 0.0)
+        q = q / q.sum()
+        take = np.minimum(rng.multinomial(remaining, q), units)
+        units -= take
+        remaining -= int(take.sum())
+    if remaining > 0:   # last few units: one row at a time
+        for i in np.flatnonzero(units):
+            step = min(int(units[i]), remaining)
+            units[i] -= step
+            remaining -= step
+            if remaining == 0:
+                break
+    return units
+
+
+def blinkit_outflow(sold, stock, recent_sold):
+    """Units that leave Blinkit's feeder warehouses on a day. Stock there goes to dark stores in batches,
+    not one customer at a time, so the outflow follows sales but is a bit more when the warehouse is
+    full and a bit less when it is low. That keeps stock near BLINKIT_START_COVER_DAYS of sales as sales
+    grow, instead of drifting to zero or piling up."""
+    target = C.BLINKIT_START_COVER_DAYS * max(recent_sold, 1.0)
+    return int(round(sold * float(np.clip(stock / target, 0.7, 1.3))))
+
+
+def blinkit_open_po(sim, o_day, template):
+    """Units on Blinkit POs still open on o_day, per row of the stock template."""
+    ln = blinkit_lines(sim, o_day - sim.cfg["po_window"], o_day, o_day)
+    ln = ln[~np.isin(ln["state"].to_numpy(), ["Fulfilled", "Expired"])]
+    out = np.zeros(len(template), dtype=np.int64)
+    if not len(ln):
+        return out
+    t = sim.t.iloc[ln["tpl"].to_numpy()]
+    q = pd.DataFrame({"f": t["facility_name"].to_numpy(), "i": t["item_id"].to_numpy(),
+                      "q": (ln["qty"] - ln["grn"]).to_numpy()}).groupby(["f", "i"])["q"].sum()
+    key = pd.MultiIndex.from_arrays([template["facility_name"], template["item_id"]])
+    got = q.reindex(key).to_numpy()
+    return np.where(pd.isna(got), 0, got).astype(np.int64)
+
+
+def blinkit_stock_file(template, units, open_po):
+    out = template[["facility_id", "facility_name", "city", "item_id", "upc", "item_name"]].copy()
+    out["sellable_quantity"] = units
+    out["open_po_quantity"] = open_po
+    return out[BLINKIT_STOCK_COLUMNS]

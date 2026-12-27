@@ -21,6 +21,14 @@ Every day from 1 Oct is worked out again, so stock and POs carry on with no gap,
 day from --from on already has a sales file there (--overwrite to write them again). Odd events
 after 29 Dec (sale days, stock outs, new SKU, bad files and more, pipeline/generator/events.py) are
 listed in --out/.answers/test_data_events.csv. --no-events leaves them out.
+
+Adding the made-up Blinkit stock file (Dec 2026) to day folders you already have, and nothing else:
+
+    python scripts/generate_data.py --until 2027-05-31 --huft-only --blinkit-stock-only --out "G:/My Drive/HUFT_Test_Data_Client"
+
+It works every day out again from 1 Oct and writes only "Blinkit Inventory Dump.csv" into each day
+folder. Every other file stays as it is. Use the same --seed (and --no-events, if you used it) as the
+run that made the folders.
 """
 import argparse
 import shutil
@@ -50,6 +58,8 @@ def main():
                     help="first day to write, e.g. 2026-12-30; earlier days are worked out but not written")
     ap.add_argument("--overwrite", action="store_true", help="write days from --from again even if they are in --out")
     ap.add_argument("--no-events", action="store_true", help="leave out the odd events after 29 Dec")
+    ap.add_argument("--blinkit-stock-only", action="store_true",
+                    help="write only the Blinkit stock file into day folders you already have")
     args = ap.parse_args()
 
     import pandas as pd
@@ -60,7 +70,7 @@ def main():
     if first > last:
         sys.exit("--from is after the last day")
     out_dir = Path(args.out)
-    if out_dir.exists() and not args.overwrite:
+    if out_dir.exists() and not args.overwrite and not args.blinkit_stock_only:
         have = [d.strftime("%Y-%m-%d") for d in pd.date_range(first, last)
                 if any((out_dir / d.strftime("%Y-%m-%d")).glob("*.csv"))]
         if have:
@@ -81,7 +91,8 @@ def main():
 
     out = generator.generate(start=args.start, days=args.days, seed=args.seed, data_dir=args.data, out_dir=args.out,
                              layout=args.layout, huft_only=args.huft_only, full_days=full,
-                             write_from=args.write_from, events=not args.no_events, on_day=progress)
+                             write_from=args.write_from, events=not args.no_events, on_day=progress,
+                             blinkit_stock_only=args.blinkit_stock_only)
     print(f"Wrote {n_write} days to {out} in {(time.time() - began) / 60:.0f} min")
 
     if args.drive:

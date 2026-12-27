@@ -9,6 +9,10 @@
 - Snapshot reports (product master, PO, GRN and inventory dumps, B2B indent) replace the file the
   pipeline reads. The old one is kept in data/archive/.
 - Blinkit scorecards are weekly files and keep their own (cleaned) names.
+- Stock files (Zepto, Instamart and Blinkit inventory) are snapshots too, and each also keeps a copy for
+  its day in data/inbox/stock/<type>/<YYYY-MM-DD>.csv.gz. The day is read from the file's folder or name
+  (2026-10-05/Zepto Inventory Dump.csv), else it is the day the file was loaded. A second file for the
+  same day replaces the first.
 - The client's one daily sales file (QC Category Offtake & Share - All Platforms, see
   pipeline/client_format.py) is split on arrival into the pieces the pipeline reads: HUFT's rows with
   the sales columns go to data/inbox/sales/, the category sizes to data/inbox/category_size/, and its
@@ -30,7 +34,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from engine.signatures import CANONICAL, DATED, REPORT_TYPES
+from engine.signatures import CANONICAL, DATED, REPORT_TYPES, STOCK
 from pipeline import client_format as cf
 from pipeline import geo as pipeline_geo
 from pipeline import load as pipeline_load
@@ -157,6 +161,20 @@ def _install_client_sales(frame, data_dir, stamp, stem):
     return _write_compressed(huft, sales_dir / f"{stamp}_{n_sales:06d}__{stem}.csv.gz")
 
 
+_DAY_IN_NAME = re.compile(r"(20\d\d)-(\d\d)-(\d\d)")
+
+
+def stock_day(original_name, now):
+    """The day a stock file is for: the first YYYY-MM-DD in its name or folder, else the load day."""
+    m = _DAY_IN_NAME.search(str(original_name))
+    if m:
+        try:
+            return pd.Timestamp(f"{m.group(1)}-{m.group(2)}-{m.group(3)}").strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return f"{now:%Y-%m-%d}"
+
+
 def install(src, report_type, original_name, data_dir, now):
     """Put src into data_dir for this report type and return where it went."""
     src, data_dir = Path(src), Path(data_dir)
@@ -182,6 +200,9 @@ def install(src, report_type, original_name, data_dir, now):
         if report_type == "sales":
             frame = _slim_sales(frame, data_dir)
         return _write_compressed(frame, folder / f"{stamp}_{count:06d}__{stem}.csv.gz")
+    if report_type in STOCK:
+        day = stock_day(original_name, now)
+        _write_compressed(frame, data_dir / "inbox" / "stock" / report_type / f"{day}.csv.gz")
     if report_type in CANONICAL:
         target = data_dir / CANONICAL[report_type]
         if target.exists():

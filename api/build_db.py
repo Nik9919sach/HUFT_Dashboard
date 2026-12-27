@@ -24,7 +24,8 @@ from . import loader
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SRC = ROOT / "site" / "summaries"
-FILES = {"fact_sales": "sales.json", "fact_listed": "listed.json", "fact_listing": "listing.json", "fact_size": "sizes.json", "fact_supply": "supply.json"}
+FILES = {"fact_sales": "sales.json", "fact_listed": "listed.json", "fact_listing": "listing.json", "fact_size": "sizes.json", "fact_supply": "supply.json",
+         "fact_stock": "stock.json"}
 
 
 def _records(path):
@@ -80,8 +81,8 @@ def build(src, db_path, stats=None):
         dbmod.init_data_schema(conn)
         _prepare_fill_days(conn)
         for table, name in FILES.items():
-            if table == "fact_listed" and not (src / name).exists():
-                continue  # summaries built before 22 Dec 2026 have no listed.json; a rebuild adds it
+            if table in ("fact_listed", "fact_stock") and not (src / name).exists():
+                continue  # older summaries have no listed.json (22 Dec) or stock.json (27 Dec); a rebuild adds them
             day_col, cols = loader.TABLES[table]
             by_day = defaultdict(list)
             for rec in _records(src / name):

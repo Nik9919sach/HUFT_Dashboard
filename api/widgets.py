@@ -26,6 +26,7 @@ SALES_KEYS = ("gmv_mrp", "net_sales", "units_sold", "discount_pct", "aov", "atq"
 AVAIL_KEYS = ("weighted_osa_pct", "out_of_stock_pct", "ds_listing_pct")
 SUPPLY_KEYS = ("pos_raised", "units_ordered", "units_received", "grn_fill_rate_pct", "units_lost",
                "avg_days_dispatch_to_grn", "units_dispatched", "po_lines")
+STOCK_KEYS = ("stock_units", "days_of_cover", "oos_lines_pct", "open_po_units")
 GRAINS = ("day", "week", "month")
 log = logging.getLogger("huft.api")
 
@@ -153,6 +154,24 @@ def cards_supply(conn, f, body):
     return supply_view(conn, f)
 
 
+@M.per_version
+def stock_view(conn, f):
+    covered = M.stock_platforms(conn) if f.platforms is None else [p for p in M.stock_platforms(conn) if p in f.platforms]
+    days = M.stock_days(conn, f)
+    per = M.stock_by(conn, f, "platform", covered)
+    return {"covered": covered, "top": M.stock_top_line(conn, f),
+            "per_platform": [{"platform": p, "m": per[p], "day": days.get(p)} for p in covered],
+            "days": days, "cover_days": M.COVER_DAYS}
+
+
+def cards_stock(conn, f, body):
+    return stock_view(conn, f)
+
+
+def stock_by_warehouse(conn, f, body):
+    return {"rows": M.stock_city_table(conn, f), "days": M.stock_days(conn, f)}
+
+
 def platform_table(conn, f, body):
     return {"rows": M.platform_table(conn, f)}
 
@@ -228,6 +247,15 @@ def detail_metric(conn, f, body, key):
                 "by_platform": [{"name": p, "v": per[p][key]} for p in covered],
                 "by_region": [{"name": r, "v": reg[r][key]} for r in REGIONS if reg[r][key]],
                 "top_cities": [{"name": c, "v": by_city[c][key]} for c in cities]}
+    if key in STOCK_KEYS:
+        v = stock_view(conn, f)
+        reg = M.stock_by(conn, f, "region", REGIONS)
+        cities = [r["city"] for r in M.stock_city_table(conn, f)[:6]]
+        by_city = M.stock_by(conn, f, "city", cities)
+        return {"key": key, "supply": True, "stock": True, "value": v["top"][key],
+                "by_platform": [{"name": p["platform"], "v": p["m"][key]} for p in v["per_platform"]],
+                "by_region": [{"name": r, "v": reg[r][key]} for r in REGIONS if reg[r][key]],
+                "top_cities": [{"name": c, "v": by_city[c][key]} for c in cities]}
     if key not in SALES_KEYS and key not in AVAIL_KEYS:
         raise ApiError(404, "NOT_FOUND", "No such card.")
     mk = "units_sold" if key == "platform_mix" else key
@@ -251,9 +279,11 @@ def detail_city(conn, f, body, city):
     covered = [p for p in plats if p in sp]
     sup = M.supply_by(conn, M.with_(cf, platforms=covered), "platform", covered)
     row = next((r for r in M.city_table(conn, f) if r["city"] == city), None)
+    st = stock_view(conn, cf)
     return {"city": city, "all": M.top_line(conn, cf), "row": row,
             "per_platform": [{"platform": p, "m": per[p]} for p in plats if per[p]["units_sold"] > 0],
-            "supply": [{"platform": p, "m": sup[p]} for p in covered if sup[p]["po_lines"] > 0]}
+            "supply": [{"platform": p, "m": sup[p]} for p in covered if sup[p]["po_lines"] > 0],
+            "stock": [x for x in st["per_platform"] if x["m"]["stock_lines"] > 0]}
 
 
 # ---------------------------------------------------------------- Trends
@@ -339,11 +369,13 @@ def _cached(name, fn):
 
 
 def meta_platforms(conn):
-    return {"platforms": M.all_platforms(conn), "supply_platforms": M.supply_platforms(conn)}
+    return {"platforms": M.all_platforms(conn), "supply_platforms": M.supply_platforms(conn),
+            "stock_platforms": M.stock_platforms(conn)}
 
 
 def meta_dates(conn):
-    return {"sales": _dates(conn, "rollup_sales_day", "date"), "supply": _dates(conn, "fact_supply", "po_date")}
+    return {"sales": _dates(conn, "rollup_sales_day", "date"), "supply": _dates(conn, "fact_supply", "po_date"),
+            "stock": M.stock_dates(conn)}
 
 
 def meta_locations(conn):
@@ -369,6 +401,7 @@ HOME = {
     "availability/by-platform": availability_by_platform, "availability/by-region": availability_by_region,
     "availability/low-cities": availability_low_cities, "supply/by-platform": supply_by_platform,
     "supply/by-warehouse": supply_by_warehouse, "insights": insights,
+    "cards/stock": cards_stock, "stock/by-warehouse": stock_by_warehouse,
 }
 
 

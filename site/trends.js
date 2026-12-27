@@ -17,7 +17,7 @@
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-23b";
+  const VERSION = "2026-12-27a";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
     "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
@@ -411,11 +411,11 @@
   function supplyProps() {
     const keys = SUPPLY.map((m) => "supply:" + m);
     const sp = ctx.supplyPicked;
-    const choices = sp.length > 1 ? [{ id: "both", label: "Both" }].concat(sp.map((p) => ({ id: p, label: p }))) : sp.map((p) => ({ id: p, label: p }));
-    const pick = sp.length === 1 ? sp[0] : state.supplyPick;
+    const choices = sp.length > 1 ? [{ id: "both", label: sp.length > 2 ? "All" : "Both" }].concat(sp.map((p) => ({ id: p, label: p }))) : sp.map((p) => ({ id: p, label: p }));
+    const pick = sp.length === 1 ? sp[0] : (sp.indexOf(state.supplyPick) >= 0 ? state.supplyPick : "both");
     const series = (m) => { const r = val("supply:" + m); if (!r) return []; return clean(pick === "both" ? r.all : r.by_platform[pick]); };
     const r0 = val("supply:units_ordered");
-    let st = !sp.length ? { status: "empty", emptyText: "Pick Zepto or Instamart to see supply." }
+    let st = !sp.length ? { status: "empty", emptyText: "Pick a platform to see supply." }
       : stOf(keys, "No POs in the picked dates. Try 30D or Custom.", () => !r0.periods.length);
     if (sp.length && ctx.supplyGate) st = { status: "empty", emptyText: gateText(window.HUFT_STATE.supplyDates) };
     const who = pick === "both" ? sp.join(" and ") : pick;
@@ -426,7 +426,7 @@
       ordered: series("units_ordered"), received: series("units_received"), lost: series("units_lost"), fill: series("grn_fill_rate_pct"),
       lowFill: RULES.lowFillRatePct, st: st, grain: ctx.grain,
       sub: "Units, by PO date" + (who ? ", " + who : "") + poText,
-      foot: ctx.picked.indexOf("Blinkit") >= 0 ? "Blinkit supply flow is coming in the next update." : null };
+      foot: null };
   }
   const AVAIL_DEF = {
     weighted_osa_pct: { label: "OSA", name: "Weighted OSA", sub: "Weighted OSA, % of shelf time in stock, weighted by units sold",

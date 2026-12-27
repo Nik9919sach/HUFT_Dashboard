@@ -411,6 +411,7 @@ body.no-scroll { overflow: hidden; }
 .band-link:hover { background: var(--orange-tint); }
 .cards-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .cards-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.cards-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .cards-5 .card { padding: 14px 14px 12px; }
 .cards-5 .card-value { font-size: 24px; }
 .cards-5 .cmp-row { grid-template-columns: 78px minmax(0, 1fr) auto; gap: 6px; }
@@ -471,7 +472,7 @@ body.shot * { transition: none !important; animation: none !important; }
   .chart-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
-  .cards-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cards-3, .cards-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   .hero-inner, main, .foot, .mini-inner { padding-left: 14px; padding-right: 14px; }
@@ -480,7 +481,7 @@ body.shot * { transition: none !important; animation: none !important; }
   .hero-sub, .eyebrow { display: none; }
   .brand-logo { height: 40px; }
   .field-date, .field-multi { flex: 1 1 100%; max-width: none; }
-  .insights, .detail-grid, .detail-stats, .cards-5, .cards-3 { grid-template-columns: minmax(0, 1fr); }
+  .insights, .detail-grid, .detail-stats, .cards-5, .cards-3, .cards-4 { grid-template-columns: minmax(0, 1fr); }
   .band-link { margin-left: 0; }
   .tabbar { top: 0; gap: 4px; padding: 6px; }
   .tabbar button { padding: 8px 6px; flex-direction: column; gap: 4px; text-align: center; }

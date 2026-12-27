@@ -33,6 +33,9 @@ REPORT_TYPES = {
     "zepto_po": frozenset({"PO No.", "PO Date", "Del Location", "Line No", "SKU Code", "Qty", "Landing Cost"}),
     "zepto_grn": frozenset({"PO Code", "Batch ID", "SKU ID", "GRN Quantity", "GRN Date", "To Store Name"}),
     "zepto_inventory": frozenset({"City", "SKU Name", "SKU Code", "EAN", "Units"}),
+    # Blinkit sends no stock file yet. We assume one at warehouse level, like Instamart's (27 Dec 2026).
+    "blinkit_inventory": frozenset({"facility_id", "facility_name", "item_id", "sellable_quantity",
+                                    "open_po_quantity"}),
     "b2b_indent": frozenset({"Indent Number", "Invoice/Dispatch Date", "Partner", "SKU Code", "Delivered Qty.",
                              "Indent Status"}),
 }
@@ -52,6 +55,7 @@ LABELS = {
     "zepto_po": "Zepto PO dump",
     "zepto_grn": "Zepto GRN dump",
     "zepto_inventory": "Zepto inventory",
+    "blinkit_inventory": "Blinkit inventory",
     "b2b_indent": "B2B indent fill rate",
 }
 
@@ -67,6 +71,11 @@ WEEKLY = {"blinkit_scorecard"}
 # file (category_offtake_share) is split into sales and category_size there (engine/loader.py).
 DATED = {"sales", "category_size", "category_offtake_share"}
 
+# Stock files have no date inside. Each one also keeps a copy per day in data/inbox/stock/<type>/,
+# dated from the day folder in its name (2026-10-05/Zepto Inventory Dump.csv), so the dashboard can
+# show stock on any day. The newest still replaces the snapshot file as before.
+STOCK = {"zepto_inventory", "instamart_inventory", "blinkit_inventory"}
+
 # Snapshot reports: the newest file replaces the one the pipeline reads.
 CANONICAL = {
     "product_master": "QC_Product_Master.csv",
@@ -78,6 +87,7 @@ CANONICAL = {
     "zepto_po": "Zepto PO Dump.csv",
     "zepto_grn": "Zepto GRN Dump.csv",
     "zepto_inventory": "Zepto Inventory Dump.csv",
+    "blinkit_inventory": "Blinkit Inventory Dump.csv",
     "b2b_indent": "B2B Indent Fill Rate - All Platforms.xlsx",
 }
 

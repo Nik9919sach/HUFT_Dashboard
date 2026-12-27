@@ -191,6 +191,15 @@ Checked on the real 1 Oct files against HUFT_SKUJurney_Dashboard.xlsx, 5 SKUs, Z
 - Days dispatch to GRN: averaged over every PO line that has both dates, 0 days too.
 - Units without discount keeps the dashboard rule (a blank weighted discount uses the row's own discount), because the approved check numbers in section 7 use it.
 
+## 9c. Blinkit supply and stock (27 Dec 2026)
+
+Nikhil's picks on the Blinkit supply plan: 1b 2a 3a 4a.
+
+- Blinkit joins the PO to GRN flow (pipeline/supply.py). Ordered, received and PO state from the Blinkit PO dump, dispatch and invoice date from the B2B indent file, GRN date and city from the weekly fill rate scorecards. A Blinkit line on no scorecard has no GRN date and stays out of days to GRN (pick 2a). Closed means Fulfilled or Expired. A PO number at two warehouses is left out, as in the warehouse map's Logic tab.
+- Stock in hand for all three platforms (pick 1b, pipeline/stock.py, table fact_stock). The engine keeps one copy of every stock file per day in data/inbox/stock/<type>/, dated from the day folder. Home shows each platform's stock on its last stock day on or before the end date, days of cover (stock over units sold a day in the 7 days to that day, same platform, stock cities), out-of-stock lines and units on open POs.
+- Blinkit sends no stock file yet. We assume one at warehouse level like Instamart's (pick 3a): facility_id, facility_name, city, item_id, upc, item_name, sellable_quantity, open_po_quantity. The test data maker writes it every day; --blinkit-stock-only adds it to day folders made before (pick 4a).
+- Data version 4: the database is rebuilt once. Use Rebuild everything once, so the old Zepto and Instamart stock files get their daily copies.
+
 ## 10. Conventions
 
 - Excel is the reference. If the code and the Excel disagree, the Excel is right until the client agrees otherwise.

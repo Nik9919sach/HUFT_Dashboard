@@ -92,7 +92,7 @@ def test_one_widget_failing_does_not_stop_another(client, monkeypatch):
 
 def test_meta_calls(client):
     d = client.get("/api/v1/meta/platforms").get_json()["data"]
-    assert d == {"platforms": ["Blinkit", "Zepto"], "supply_platforms": ["Instamart", "Zepto"]}
+    assert d == {"platforms": ["Blinkit", "Zepto"], "supply_platforms": ["Instamart", "Zepto"], "stock_platforms": []}
     d = client.get("/api/v1/meta/dates").get_json()["data"]
     assert d["sales"] == ["2026-10-01", "2026-10-02"] and d["supply"] == ["2026-09-20", "2026-09-21"]
     d = client.get("/api/v1/meta/locations").get_json()["data"]

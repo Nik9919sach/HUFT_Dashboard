@@ -13,6 +13,8 @@ TABLES = {
                                 "units_ordered", "units_dispatched", "units_received",
                                 "closed_ordered", "closed_received", "units_lost",
                                 "days_sum", "days_lines")),
+    "fact_stock": ("date", ("date", "platform", "city", "stock_units", "stock_lines", "oos_lines",
+                            "open_po_units", "warehouses")),
 }
 
 

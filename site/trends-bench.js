@@ -59,7 +59,7 @@
       V.supply(el, { periods: periods(s.n), choices: [{ id: "both", label: "Both" }, { id: "Zepto", label: "Zepto" }, { id: "Instamart", label: "Instamart" }],
         pick: pick.supply, onPick: (id) => { pick.supply = id; draw(); }, ordered: ordered, received: received, lost: ordered.map((v, i) => v - received[i]),
         fill: ordered.map((v, i) => (100 * received[i]) / v), lowFill: 85, st: st(), grain: "day",
-        sub: "Units, by PO date, " + (pick.supply === "both" ? "Zepto and Instamart" : pick.supply), foot: "Blinkit supply flow is coming in the next update." });
+        sub: "Units, by PO date, " + (pick.supply === "both" ? "Zepto and Instamart" : pick.supply), foot: null });
     } },
     { id: "heat", title: "Availability heatmap", mount: (el, s) => V.heat(el, { periods: periods(s.n), metric: pick.heat, metricName: "Weighted OSA",
       sub: "Weighted OSA, % of shelf time in stock, weighted by units sold", st: st(), grain: "day", grainCol: "Day", darker: "Darker is better stocked",

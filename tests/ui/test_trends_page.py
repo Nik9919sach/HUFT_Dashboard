@@ -375,13 +375,15 @@ def test_error_then_retry(site, browser):
 
 
 @el("tr-supply-empty")
-def test_blinkit_only_shows_the_supply_note(page):
+def test_blinkit_only_shows_blinkit_supply(page):
     for name in ("Zepto", "Instamart"):            # untick them on the shared filter card
         d = draws(page)
         page.click(f'#platform-chips .chip[data-v="{name}"]')
         settle(page, d)
     assert page.evaluate("() => window.HUFT_FILTERS().platforms") == ["Blinkit"]
-    assert "Blinkit supply flow" in text(page, "tr-supply")
+    # Blinkit supply is built (27 Dec 2026): no "coming" note, and the chart is Blinkit's own.
+    assert "coming in the next update" not in text(page, "tr-supply")
+    assert "Blinkit" in text(page, "tr-supply")
     d = draws(page)
     page.click('#platform-chips .chip[data-v="__all"]')
     settle(page, d)
