@@ -213,6 +213,7 @@
     const s = state.schedule;
     el.facts.append(s.active
       ? fact("Next daily run", s.next_run ? when(s.next_run) : s.run_time, "Every day at " + s.run_time)
+      : state.view_only ? fact("New daily files", "Loaded on the main computer", "Then published here")
       : fact("Daily run", s.run_time, "The schedule is not switched on yet, so use Run now"));
     if (state.dashboard) {
       const d = state.dashboard;

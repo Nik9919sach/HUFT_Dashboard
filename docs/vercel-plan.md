@@ -41,6 +41,14 @@ Nothing about sales goes to GitHub: the repository is public.
 
 New daily files later: Run now on the main computer, then one publish command.
 
+## Vercel's real limits, found on 28 Dec
+
+- Our code and data together must stay under about 225 MB. Ours is 164 MB for eight months.
+- Python packages are installed at each start, into the same small temporary disk (about 500 MB).
+- So the sales copy is packed tightly (zstd) in two parts. The biggest table is held in memory, not on disk.
+- The service sends the page itself. Vercel does not serve files made during the build.
+- The build stops with a clear message above 200 MB.
+
 ## Keeping it safe
 
 - Row level security is on for every Supabase table with no public access; only the server connects.
