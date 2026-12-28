@@ -17,7 +17,7 @@
 (function () {
   "use strict";
   const T = window.HUFTTrends, UI = window.HUFT_UI, API = window.HUFTApi;
-  const VERSION = "2026-12-28a";
+  const VERSION = "2026-12-28c";
   const VENDOR = ["vendor/react-18.3.1.min.js", "vendor/react-dom-18.3.1.min.js", "vendor/prop-types-15.8.1.min.js",
     "vendor/recharts-2.15.4.min.js", "vendor/htm-3.1.1.min.js", "trends-calc.js?v=" + VERSION, "trends-view.js?v=" + VERSION];
   const { money, whole, one, pct } = UI.FMT;
@@ -215,6 +215,7 @@
     Object.keys(res).forEach((k) => { delete res[k]; });
     Object.assign(res, next);
     ctx = nextCtx;
+    state.loads = (state.loads || 0) + 1;     // the tree's boxes grow in once per finished load
     if (state.supplyPick !== "both" && ctx.supplyPicked.indexOf(state.supplyPick) < 0) state.supplyPick = "both";
     paint();
   }
@@ -333,7 +334,7 @@
     const path = n && p ? c.treePath(n.top, p.top) : [];
     const st = stOf(["cards"].concat(ctx.compare ? ["cards:prev"] : []), "No sales in the picked dates. Try a longer range, or all cities and products.", () => !n.top.units_sold);
     return {
-      boxes: boxes, path: path, open: state.open, st: st,
+      boxes: boxes, path: path, open: state.open, st: st, anim: state.loads || 0,
       onOpen: (k) => { state.open = k; paint(); },
       sub: "Net sales = Orders × AOV, and AOV = ASP × ATQ. Click any box to see it " + BY[ctx.grain] + ".",
       note: n && p ? c.treeNote(path.length, n.top.net_sales / p.top.net_sales) : null,

@@ -37,7 +37,7 @@ def build(target=None):
         sys.exit("Settings' offline note changed in site/index.html; update OFFLINE_NOTE here.")
     (target / "index.html").write_text(html.replace(OFFLINE_NOTE, DEMO_SETTINGS_NOTE), encoding="utf-8")
 
-    for name in ["styles.css"] + SCRIPTS + list(IMAGES):
+    for name in ["styles.css", "look.css"] + SCRIPTS + list(IMAGES):
         dest = target / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SITE / name, dest)

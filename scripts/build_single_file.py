@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
 DIST = ROOT / "dist"
-SCRIPTS = ["metrics.js", "calendar.js", "category-icons.js", "app.js", "trends-core.js", "trends-calc.js", "trends.js",
+SCRIPTS = ["metrics.js", "look.js", "calendar.js", "category-icons.js", "app.js", "trends-core.js", "trends-calc.js", "trends.js",
            "nav.js", "settings.js"]
 IMAGES = {"img/huft.svg": "image/svg+xml", "img/blinkit.png": "image/png",
           "img/zepto.png": "image/png", "img/instamart.png": "image/png"}
@@ -38,6 +38,8 @@ def build(out_name=None):
 
     css = (SITE / "styles.css").read_text(encoding="utf-8")
     html = re.sub(r'<link rel="stylesheet" href="styles\.css[^"]*">', lambda m: "<style>\n" + css + "\n</style>", html)
+    look = (SITE / "look.css").read_text(encoding="utf-8")
+    html = re.sub(r'<link rel="stylesheet" href="look\.css[^"]*">', lambda m: "<style>\n" + look + "\n</style>", html)
 
     data = {name: json.loads((SITE / "summaries" / (name + ".json")).read_text(encoding="utf-8"))
             for name in ["sales", "products", "listing", "sizes", "supply", "geo"]}

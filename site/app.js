@@ -174,7 +174,14 @@
   }
   const isoMinus = (d, n) => { const x = new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10) - n)); return x.toISOString().slice(0, 10); };
   const dayCount = (a, b) => Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 86400000) + 1;
-  const DEFAULT_PRESET = "day";   // Nikhil, 23 Dec 2026: Home opens on the latest day only
+  // Each page opens on its own dates (Nikhil, 28 Dec 2026): Home on the latest week, Trends on the
+  // latest month (site/look.js). Once you pick dates yourself, both pages keep your pick.
+  const LOOK = window.HUFTLook;
+  function pageDates(page) {
+    const d = page === "trends" ? LOOK.latestMonth(state.salesDates) : LOOK.latestWeek(state.salesDates);
+    return d || { from: state.salesDates[state.salesDates.length - 1], to: state.salesDates[state.salesDates.length - 1] };
+  }
+  const currentPage = () => (window.HUFT_NAV && window.HUFT_NAV.current()) || "home";
   function datePresets() {
     const sd = state.salesDates, first = sd[0], last = sd[sd.length - 1];
     const back = (n) => { const f = isoMinus(last, n - 1); return f < first ? first : f; };
@@ -201,6 +208,7 @@
     document.getElementById("date-shown").textContent = "Showing " + rangeText(p.from, p.to) + ", " + n + (n === 1 ? " day." : " days.");
   }
   function setDates(from, to) {
+    state.datesByHand = true;
     state.picked.from = from; state.picked.to = to;
     if (cal) cal.set(from, to);
     render();
@@ -213,7 +221,7 @@
       min, max, from: state.picked.from, to: state.picked.to,
       salesDates: state.salesDates, poDates: state.supplyDates, presets: datePresets(),
       foot: "Data covers " + rangeText(state.salesDates[0], state.salesDates[state.salesDates.length - 1]) + ". These dates apply on Home and Trends.",
-      onChange: (from, to) => { state.picked.from = from; state.picked.to = to; render(); filterToast(); },
+      onChange: (from, to) => { state.datesByHand = true; state.picked.from = from; state.picked.to = to; render(); filterToast(); },
     });
   }
 
@@ -468,6 +476,16 @@
       about: "Units on POs that are still open, from the stock files. Zepto's stock file has no open PO column, so Zepto shows 0 here." },
   ];
   const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS, STOCK_CARDS);
+  // Cards with a trend line (look A) or a ring or bars (look C) under the number. Stock is one day's
+  // file, so it has no line. Sales and availability lines come from /home/sparks, supply's too.
+  const TREND_GROUP = {};
+  SALES_CARDS.concat(AVAIL_CARDS).forEach((d) => { TREND_GROUP[d.key] = d.key in { out_of_stock_pct: 1, weighted_osa_pct: 1, ds_listing_pct: 1 } ? "avail" : "sales"; });
+  SUPPLY_CARDS.forEach((d) => { TREND_GROUP[d.key] = "supply"; });
+  // Which way is better, for the colour of the change chip. Neutral: up is neither good nor bad.
+  const LOWER_BETTER = { out_of_stock_pct: 1, units_lost: 1, avg_days_dispatch_to_grn: 1, oos_lines_pct: 1 };
+  const NEUTRAL = { discount_pct: 1, platform_mix: 1 };
+  // Look C: a ring for a share out of 100, small bars for everything else.
+  const RING = { discount_pct: 1, platform_mix: 1, contribution_pct: 1, out_of_stock_pct: 1, weighted_osa_pct: 1, ds_listing_pct: 1, grn_fill_rate_pct: 1 };
   // Trends (site/trends.js) reuses Home's labels, formats and colours.
   window.HUFT_UI = { FMT, PLATFORM_COLOR, SALES_CARDS, AVAIL_CARDS, SUPPLY_CARDS, STOCK_CARDS, niceDate };
   // Kept as a hook for per-value card changes. The client confirmed every number, so no card carries an extra tag.
@@ -515,6 +533,7 @@
       '</p><span class="card-more" aria-hidden="true">Details →</span></div>' +
       '<p class="card-value"><span class="num" data-key="' + def.key + '" data-fmt="' + def.fmt + '">' + fmt(value) + "</span>" +
       (unit && value != null ? ' <span class="card-unit">' + unit + "</span>" : "") + "</p>" +
+      (TREND_GROUP[def.key] ? '<div class="card-trend" data-trend="' + def.key + '"></div>' : "") +
       '<p class="card-hint">' + def.hint + (flagged ? ' · <span class="flag">Check</span> marks a value to confirm' : "") + "</p>" + extra + "</article>";
   }
 
@@ -806,6 +825,171 @@
       : filters.platforms.length === 1 ? logo(filters.platforms[0], "pill-logo") + filters.platforms[0] + " only" : "";
   }
 
+  // ---------- skeleton boxes while a widget loads (28 Dec 2026) ----------
+  // The first time a widget loads, and when the sidebar brings you back to Home, it shows grey boxes
+  // with a light moving shine in the exact layout its numbers will fill: the real card, row or table
+  // markup with placeholder values, drawn as grey blocks (styles: site/look.css). So nothing jumps.
+  // A filter change keeps the old numbers, faded, until the new ones land.
+  const FAKE = { money: 2345678, whole: 23456, pct: 23.4, one: 23.4 };
+  function skelCards(defs, plats) {
+    const vals = {};
+    defs.forEach((d) => { vals[d.key] = FAKE[d.fmt]; });
+    const compare = plats.length > 1 ? plats.map((p) => ({ platform: p, m: vals })) : null;
+    const context = plats.length === 1 ? { label: "all platforms", m: vals } : null;
+    return defs.map((d) => cardHtml(d, vals[d.key], compare, context)).join("");
+  }
+  const skelLine = (w) => '<span class="sk sk-line" style="width:' + w + '%"></span>';
+  function skelBars(n) {
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      out += '<div class="hbar"><span class="hbar-label">' + skelLine(70) + '</span><span class="hbar-track"><span class="hbar-fill sk" style="width:' +
+        (88 - i * (60 / Math.max(n, 1))).toFixed(0) + '%"></span></span><span class="hbar-value">' + skelLine(80) + "</span></div>";
+    }
+    return out;
+  }
+  function skelRows(tableId, n) {
+    const cols = document.querySelectorAll("#" + tableId + " thead th").length;
+    let row = "<tr>";
+    for (let c = 0; c < cols; c++) row += "<td>" + skelLine(c === 0 ? 40 : c === 1 ? 75 : 60) + "</td>";
+    row += "</tr>";
+    return new Array(Math.max(1, n) + 1).join(row);
+  }
+  function skelInsights() {
+    return [0, 1, 2].map(() => '<article class="insight"><span class="insight-icon sk"></span><div style="flex:1">' +
+      '<p class="insight-title">' + skelLine(55) + '</p><p class="insight-text">' + skelLine(95) + "<br>" + skelLine(70) + "</p></div></article>").join("");
+  }
+  function skelFunnel() {
+    return '<p class="chart-title">Units through the flow</p>' + ["Ordered by the platform", "Dispatched by HUFT", "Received (GRN)"].map((label, i) =>
+      '<div class="funnel-row"><span class="funnel-label">' + label + '</span><span class="funnel-bar"><span class="sk" style="width:' + (90 - i * 12) +
+      '%"></span></span><span class="funnel-num">' + skelLine(80) + "</span></div>").join("") + '<p class="funnel-note">' + skelLine(60) + "</p>";
+  }
+  // Where each widget draws, and the skeleton for it. Rows follow the filters, so a table or chart
+  // keeps the height it will have.
+  function skeletonTargets(w) {
+    const f = state.view.filters, plats = f.platforms;
+    const supplyPlats = plats.filter((p) => state.supplyPlatforms.includes(p));
+    const regions = state.allRegions.filter((r) => state.picked.regions.has(r)).length || 1;
+    const cities = effectiveCities().length;
+    const $ = (id) => document.getElementById(id), body = (id) => document.querySelector("#" + id + " tbody");
+    switch (w.id) {
+      case "cards": return [[$("cards"), skelCards(SALES_CARDS, plats)]];
+      case "avail": return [[$("availability-cards"), skelCards(AVAIL_CARDS, plats)]];
+      case "supply": return supplyPlats.length ? [[$("supply-cards"), skelCards(SUPPLY_CARDS, supplyPlats)], [$("supply-funnel"), skelFunnel()],
+        [body("supply-table"), skelRows("supply-table", supplyPlats.length)]] : [];
+      case "stock": return [[$("stock-cards"), skelCards(STOCK_CARDS, plats)]];
+      case "insights": return [[$("insights"), skelInsights()]];
+      case "chart-platform": return [[$("chart-platform"), skelBars(plats.length)]];
+      case "chart-region": return [[$("chart-region"), skelBars(regions)]];
+      case "chart-cities": return [[$("chart-cities"), skelBars(Math.min(10, cities))]];
+      case "city-table": return [[body("city-table"), skelRows("city-table", Math.min(CITY_ROWS_SHOWN, cities))]];
+      case "avail-platform": return [[$("chart-oos-platform"), skelBars(plats.length)], [$("chart-listing-platform"), skelBars(plats.length)]];
+      case "avail-region": return [[$("chart-oos-region"), skelBars(regions)]];
+      case "avail-cities": return [[body("oos-table"), skelRows("oos-table", Math.min(OOS_ROWS_SHOWN, cities))]];
+      case "warehouses": return supplyPlats.length ? [[body("wh-table"), skelRows("wh-table", 15)]] : [];
+      case "stock-table": return [[body("stock-table"), skelRows("stock-table", STOCK_ROWS_SHOWN)]];
+      default: return [];
+    }
+  }
+  function showSkeleton(w) {
+    skeletonTargets(w).forEach(([el, html]) => {
+      if (!el) return;
+      el.innerHTML = html;
+      el.classList.add("is-skel");
+      el.inert = true;
+      const wrap = el.closest(".table-wrap, .funnel");
+      if (wrap) wrap.hidden = false;
+      if (el.id === "supply-funnel") el.hidden = false;
+    });
+  }
+  // The answer is in (or failed): the skeleton goes. A failed first load leaves the box empty, with its note.
+  function clearSkeleton(w, failed) {
+    let cleared = false;
+    skeletonTargets(w).forEach(([el]) => {
+      if (!el || !el.classList.contains("is-skel")) return;
+      el.classList.remove("is-skel");
+      el.inert = false;
+      if (failed) { el.innerHTML = ""; cleared = true; }
+    });
+    return cleared;
+  }
+
+  // ---------- Home look A or C: a trend line or a ring under each card number ----------
+  // A: the number lands, a small line of the picked days draws under it, then the change chip pops in.
+  // C: a ring fills for shares out of 100, small bars rise for amounts, with the same chip.
+  // Pick with ?look=a or ?look=c in the address (it is remembered). A is the default.
+  let HOME_LOOK = "a";
+  try {
+    HOME_LOOK = LOOK.homeLook(location.search, localStorage.getItem("huft-home-look"));
+    if (/[?&]look=/i.test(location.search)) localStorage.setItem("huft-home-look", HOME_LOOK);
+  } catch (e) { /* storage off */ }
+  document.body.classList.add("look-" + HOME_LOOK);
+  const TONE_COLOR = { good: "var(--good)", bad: "#b5534a", flat: "var(--mark)" };
+  function trendGraphic(key, series, tone) {
+    if (HOME_LOOK === "c") {
+      if (RING[key]) {
+        const now = state.view.trendNow[key];
+        const off = (1 - LOOK.ringShare(now)).toFixed(4);
+        return '<svg class="trend-ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" class="ring-track"/>' +
+          '<circle cx="16" cy="16" r="12" class="ring-fill" pathLength="1" style="--off:' + off + '" transform="rotate(-90 16 16)"/></svg>';
+      }
+      const hs = LOOK.barHeights(series, 7);
+      if (!hs.length) return '<span class="trend-graphic"></span>';
+      return '<span class="trend-bars" aria-hidden="true">' + hs.map((h, i) => '<i style="height:' + (100 * h).toFixed(0) + "%;--j:" + i + '"></i>').join("") + "</span>";
+    }
+    const sp = LOOK.sparkPath(series, 100, 26, 3);
+    if (!sp) return '<span class="trend-graphic"></span>';
+    const color = TONE_COLOR[tone] || TONE_COLOR.flat;
+    return '<svg class="trend-spark" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path class="spark-area" d="' + sp.area + '" style="fill:' + color + '"/>' +
+      '<path class="spark-line" d="' + sp.line + '" pathLength="1" vector-effect="non-scaling-stroke" style="stroke:' + color + '"/></svg>';
+  }
+  // Fill every card's trend slot whose numbers are in. Each runs its animation once, on this load.
+  function paintTrends() {
+    const v = state.view, t = v && v.trend;
+    if (!t) return;
+    v.trendNow = Object.assign({}, v.top || {}, v.avail || {}, v.supplyTop || {});
+    let i = 0;
+    document.querySelectorAll(".card-trend[data-trend]:not(.done)").forEach((slot) => {
+      const key = slot.dataset.trend, group = TREND_GROUP[key];
+      const card = slot.closest(".cards");
+      if (card && card.classList.contains("is-skel")) return;
+      const prevGroup = group === "supply" ? "supply" : group;
+      if (!t.sparksDone || !(prevGroup in t.prevDone)) return;
+      const def = ALL_CARDS.find((d) => d.key === key);
+      const series = t.sparks ? (group === "supply" ? t.sparks.supply : t.sparks.sales)[key] : null;
+      const prevTop = t.prev[prevGroup];
+      const now = v.trendNow[key];
+      const ch = prevTop ? LOOK.change({ fmt: def.fmt, lowerBetter: !!LOWER_BETTER[key], neutral: !!NEUTRAL[key] }, now, prevTop[key]) : null;
+      const word = t.prevDays === 1 ? "day" : t.prevDays + " days";
+      const tip = ch ? "Against the previous " + word + " (" + rangeText(t.prevFrom, t.prevTo) + "): " + withUnit(key, FMT[def.fmt](prevTop[key])) : "";
+      const chip = ch ? '<span class="chg chg-' + ch.tone + '" title="' + esc(tip) + '"><span class="sr-only">' + esc(tip) + ". Change: </span>" + ch.text + "</span>"
+        : '<span class="chg chg-none"></span>';
+      slot.innerHTML = trendGraphic(key, series, ch ? ch.tone : "flat") + chip;
+      slot.classList.add("done");
+      if (!LOOK.reduced()) { slot.style.setProperty("--i", String(i++)); slot.classList.add("go"); }
+    });
+  }
+  // The trend lines and the previous period's cards, asked for just after the cards (their own batch,
+  // so the cards never wait for them).
+  function loadTrends(body, signal) {
+    const v = state.view;
+    const pr = LOOK.previousRange(body.from, body.to);
+    const t = v.trend = { sparks: null, sparksDone: false, prev: {}, prevDone: {}, prevDays: pr.days, prevFrom: pr.from, prevTo: pr.to };
+    const prevBody = Object.assign({}, body, { from: pr.from, to: pr.to });
+    const has = (dates) => dates.length && pr.to >= dates[0];
+    const ask = (path, group, dates) => {
+      if (!has(dates)) { t.prevDone[group] = true; return; }
+      API.post(path, prevBody, signal).then((d) => { t.prev[group] = d.top; }, () => {}).then(() => { if (!signal.aborted) { t.prevDone[group] = true; paintTrends(); } });
+    };
+    setTimeout(() => {
+      if (signal.aborted) return;
+      API.post("/home/sparks", body, signal).then((d) => { t.sparks = d; }, () => {}).then(() => { if (!signal.aborted) { t.sparksDone = true; paintTrends(); } });
+      ask("/home/cards/sales", "sales", state.salesDates);
+      ask("/home/cards/availability", "avail", state.salesDates);
+      ask("/home/cards/supply", "supply", state.supplyDates);
+    }, 0);
+  }
+
   // ---------- widgets ----------
   // Each widget: its own call, its own loading state, its own error state (design section 6).
   // All calls of a click go out together; each draws the moment its answer arrives. A newer
@@ -846,22 +1030,26 @@
     note.innerHTML = html + ' <button type="button" class="w-retry">Retry</button>';
     note.querySelector(".w-retry").addEventListener("click", () => runWidget(w, state.view.body, clickCtl ? clickCtl.signal : undefined));
   }
-  async function runWidget(w, body, signal) {
+  async function runWidget(w, body, signal, skeleton) {
     const box = document.getElementById(w.box);
-    box.classList.add("w-loading");
+    if (skeleton || !lastGood[w.id]) showSkeleton(w);
+    else box.classList.add("w-loading");
     box.setAttribute("aria-busy", "true");
     try {
       const data = await API.post(w.path, body, signal);
       if (signal && signal.aborted) return null;
+      clearSkeleton(w, false);
       w.draw(data);
+      paintTrends();
       lastGood[w.id] = Date.now();
       widgetNote(w, null);
       box.classList.remove("w-stale");
       return data;
     } catch (err) {
       if ((signal && signal.aborted) || err.name === "AbortError") return null;
+      const blank = clearSkeleton(w, true);
       const why = err.status === 401 ? "Signed out." : err.status === 422 ? esc(err.message) : "Couldn't load.";
-      if (lastGood[w.id]) {
+      if (lastGood[w.id] && !blank) {
         box.classList.add("w-stale");
         widgetNote(w, why + " Showing numbers from " + hhmm(lastGood[w.id]) + ", which may not match the filters.");
       } else {
@@ -876,7 +1064,11 @@
     if (clickCtl) clickCtl.abort();
     const ctl = clickCtl = new AbortController();
     const out = {};
-    WIDGETS.forEach((w) => { out[w.id] = runWidget(w, body, ctl.signal); });
+    // Skeletons on the first load and when the sidebar brings you back (HUFT_INTRO).
+    const skeleton = !!state.skeletonNext;
+    state.skeletonNext = false;
+    WIDGETS.forEach((w) => { out[w.id] = runWidget(w, body, ctl.signal, skeleton); });
+    loadTrends(body, ctl.signal);
     return out;
   }
   // The filter body every widget sends (the API's filter format).
@@ -1169,9 +1361,10 @@
       state.allStates.forEach((x) => p.states.add(x));
       state.allCities.forEach((x) => p.cities.add(x));
       state.products.forEach((x) => { p.brands.add(x.brand); p.categories.add(x.category); p.variants.add(String(x.product)); });
-      // Home and Trends open on the latest sales day (one date picker for both pages).
-      const d = datePresets().find((x) => x.id === DEFAULT_PRESET) || datePresets()[0];
+      // Home opens on the latest week, Trends on the latest month (one date picker for both pages).
+      const d = pageDates(currentPage());
       p.from = d.from; p.to = d.to;
+      state.datesByHand = false;
     }
     selectEverything();
 
@@ -1203,7 +1396,7 @@
       refreshLocation();
       state.showAllCities = false;
       render();
-      toast("Filters reset. Showing the latest day, every platform, location and product.");
+      toast("Filters reset. Showing the latest " + (currentPage() === "trends" ? "month" : "week") + ", every platform, location and product.");
     });
     document.getElementById("city-more").addEventListener("click", () => { state.showAllCities = !state.showAllCities; renderCityTable(state.view.cityRows || []); });
 
@@ -1233,6 +1426,7 @@
     // to Home (site/nav.js). Filter changes still count from the old number to the new one.
     window.HUFT_INTRO = () => {
       Object.keys(state.shown).forEach((k) => { if (state.shown[k] != null) state.shown[k] = 0; });
+      state.skeletonNext = true;
       render();
     };
     if (!document.body.classList.contains("shot")) window.HUFT_INTRO();
@@ -1255,6 +1449,19 @@
     window.HUFT_FULL_MS = performance.now();
     document.dispatchEvent(new CustomEvent("huft:data"));
   }
+
+  // Moving between Home and Trends: each opens on its own dates until you pick dates yourself.
+  // Registered before trends.js's listener, so Trends draws the new dates straight away.
+  document.addEventListener("huft:page", (e) => {
+    const page = e.detail.page;
+    if (state.datesByHand || !cal || !state.salesDates.length || (page !== "home" && page !== "trends")) return;
+    const d = pageDates(page);
+    if (d.from === state.picked.from && d.to === state.picked.to) return;
+    state.picked.from = d.from; state.picked.to = d.to;
+    cal.set(d.from, d.to);
+    // Home redraws itself when it shows (HUFT_INTRO); Trends needs the new dates now.
+    if (page === "trends") render();
+  });
 
   start();
 })();
