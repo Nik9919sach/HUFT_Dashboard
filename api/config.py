@@ -24,6 +24,9 @@ class Config:
     site_dir: str | None = None       # the page's folder (site/), served from the same address as the API
     clock: Callable[[], float] = field(default=time.time)
     rca_db: str | None = None         # rca.db: saved RCA cases. Not set = next to auth.db
+    # Online copy (Vercel): each copy of the service has its own auth.db, so a sign-in made on one
+    # copy is carried in the sealed cookie and written into the next copy's auth.db when needed.
+    cookie_sessions: bool = False
 
     def __post_init__(self):
         if self.rca_db is None:

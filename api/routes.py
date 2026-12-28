@@ -62,7 +62,8 @@ def register(app):
         from .envelope import ok
         resp = ok(cfg, _me(user, sess))
         token = current_app.config["SEALER"].seal(
-            {"sid": sid, "uid": user["id"], "role": user["role"], "exp": now + cfg.absolute_seconds})
+            {"sid": sid, "uid": user["id"], "role": user["role"], "exp": now + cfg.absolute_seconds,
+             **({"csrf": csrf, "at": now} if cfg.cookie_sessions else {})})
         resp.set_cookie(COOKIE, token, httponly=True, samesite="Strict", secure=cfg.secure_cookie, path="/")
         return resp
 

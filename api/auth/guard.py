@@ -38,6 +38,8 @@ def guard(perm, allow_must_change=False):
                 raise _deny(401, "NOT_SIGNED_IN", "Please sign in.")
             # 2. session still alive on the server; user not disabled
             found = store.live_session(g.auth, payload["sid"], now, cfg.idle_seconds, cfg.absolute_seconds)
+            if found is None and cfg.cookie_sessions and store.adopt_session(g.auth, payload, now):
+                found = store.live_session(g.auth, payload["sid"], now, cfg.idle_seconds, cfg.absolute_seconds)
             if found is None:
                 raise _deny(401, "SESSION_ENDED", "Your session has ended. Please sign in again.")
             g.session, g.user = found

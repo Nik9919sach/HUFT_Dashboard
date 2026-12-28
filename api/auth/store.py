@@ -132,6 +132,24 @@ def live_session(conn, sid, now, idle, absolute):
     return s, u
 
 
+def adopt_session(conn, payload, now):
+    """Online copy only (Config.cookie_sessions): a sign-in made on another copy of the service.
+    Writes it into this copy's auth.db from the sealed cookie, unless this copy knows the session
+    already (for example signed out here). True if it was written."""
+    sid, uid, csrf, at = payload.get("sid"), payload.get("uid"), payload.get("csrf"), payload.get("at")
+    if not (isinstance(sid, str) and isinstance(uid, int) and isinstance(csrf, str)
+            and isinstance(at, (int, float))):
+        return False
+    if conn.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone() is not None:
+        return False
+    if get_user(conn, uid) is None:
+        return False
+    conn.execute("INSERT INTO sessions(id,user_id,csrf,created_at,last_seen) VALUES(?,?,?,?,?)",
+                 (sid, uid, csrf, at, now))
+    conn.commit()
+    return True
+
+
 def revoke_session(conn, sid):
     conn.execute("UPDATE sessions SET revoked=1 WHERE id=?", (sid,))
     conn.commit()
