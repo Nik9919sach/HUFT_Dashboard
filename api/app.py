@@ -49,6 +49,9 @@ def create_app(cfg: Config, engine_config=None, *, build_fn=None, make_source=No
             resp.headers["Content-Security-Policy"] = CSP
             resp.headers["X-Frame-Options"] = "DENY"
             resp.headers["Referrer-Policy"] = "same-origin"
+            # The page and its files: the browser asks each time whether they changed, so a new
+            # version shows at once after git pull and a restart (no stale copy from the cache).
+            resp.headers.setdefault("Cache-Control", "no-cache")
         return resp
 
     if cfg.site_dir:

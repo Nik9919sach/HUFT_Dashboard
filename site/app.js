@@ -919,10 +919,30 @@
   // Pick with ?look=a or ?look=c in the address (it is remembered). A is the default.
   let HOME_LOOK = "a";
   try {
-    HOME_LOOK = LOOK.homeLook(location.search, localStorage.getItem("huft-home-look"));
-    if (/[?&]look=/i.test(location.search)) localStorage.setItem("huft-home-look", HOME_LOOK);
+    const where = location.search + "&" + location.hash.replace(/^#[^?]*\??/, "");
+    HOME_LOOK = LOOK.homeLook(where, localStorage.getItem("huft-home-look"));
+    if (/[?&]look=/i.test(where)) localStorage.setItem("huft-home-look", HOME_LOOK);
   } catch (e) { /* storage off */ }
   document.body.classList.add("look-" + HOME_LOOK);
+  // The A and C buttons next to Top line (temporary, until one look is picked): switch and draw again.
+  function setLook(look) {
+    HOME_LOOK = look;
+    try { localStorage.setItem("huft-home-look", look); } catch (e) { /* storage off */ }
+    document.body.classList.remove("look-a", "look-c");
+    document.body.classList.add("look-" + look);
+    document.querySelectorAll("#look-switch [data-look]").forEach((b) => {
+      const on = b.dataset.look === look;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", String(on));
+    });
+    document.querySelectorAll(".card-trend.done").forEach((slot) => { slot.classList.remove("done", "go"); slot.innerHTML = ""; });
+    paintTrends();
+  }
+  const lookSwitch = document.getElementById("look-switch");
+  if (lookSwitch) {
+    lookSwitch.addEventListener("click", (e) => { const b = e.target.closest("[data-look]"); if (b) setLook(b.dataset.look); });
+    lookSwitch.querySelectorAll("[data-look]").forEach((b) => { b.classList.toggle("on", b.dataset.look === HOME_LOOK); b.setAttribute("aria-pressed", String(b.dataset.look === HOME_LOOK)); });
+  }
   const TONE_COLOR = { good: "var(--good)", bad: "#b5534a", flat: "var(--mark)" };
   function trendGraphic(key, series, tone) {
     if (HOME_LOOK === "c") {
