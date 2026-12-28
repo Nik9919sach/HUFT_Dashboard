@@ -335,7 +335,7 @@
     return html`<div data-el="tr-kpis-wrap"><div className="kpi-strip" data-el="tr-kpis">${items.map((t) => {
       const on = open === t.key;
       return html`<button type="button" key=${t.key} id=${"tr-kpi-" + t.key} data-el=${"tr-kpi-" + t.key}
-        className=${"panel kpi tr-kpi" + (on ? " on" : "") + (t.stale ? " w-stale" : "")} aria-pressed=${on} aria-controls="tr-kpi-open"
+        className=${"panel kpi tr-kpi" + (on ? " on" : "") + (t.stale ? " w-stale" : "")} aria-pressed=${on} aria-controls=${on && chart ? "tr-kpi-open" : undefined}
         onClick=${() => onOpen && onOpen(on ? null : t.key)}
         title=${(t.prevText ? "Previous period " + t.prevText + ". " : "") + (on ? "Click to close its chart." : "Click to see its chart.")}>
       <span className="kpi-label">${t.label}</span>
@@ -356,7 +356,7 @@
   function Box({ b, open, onOpen, style, compact }) {
     const on = open === b.key;
     return html`<button type="button" className=${"panel kpi tr-box" + (on ? " on" : "")} style=${style} data-el=${"tr-tree-box-" + b.key}
-        aria-pressed=${on} aria-controls="tr-tree-open" onClick=${() => onOpen(on ? null : b.key)}>
+        aria-pressed=${on} aria-controls=${on ? "tr-tree-open" : undefined} onClick=${() => onOpen(on ? null : b.key)}>
       <span className="kpi-label">${b.label}</span>
       <span className="kpi-value" data-el=${"tr-tree-box-" + b.key + "-value"}>${b.value}</span><span className="kpi-unit">${b.unit}</span>
       <span className="kpi-foot">${b.badge ? html`<span className=${"kpi-badge " + b.badge.tone}>${b.badge.text}</span><span className="kpi-note">${b.compareText}</span>`
@@ -621,9 +621,9 @@
             <div className="tt-head">${t.label}</div><div className="tt-row"><strong className="tt-val">${F.pct(t.v)}</strong><span className="tt-name">${t.name}, ${p.metricName}</span></div></div>` : null}
         </div>
       </div>
-      <table className="sr-only" data-el="tr-avail-sr-table"><caption>${p.metricName} by platform</caption>
+      <div className="sr-only"><table data-el="tr-avail-sr-table"><caption>${p.metricName} by platform</caption>
         <thead><tr><th scope="col">Platform</th>${p.periods.map((pp, i) => html`<th scope="col" key=${i}>${pp.label}</th>`)}</tr></thead>
-        <tbody>${p.rows.map((r) => html`<tr key=${r.name}><th scope="row">${r.name}</th>${r.values.map((v, i) => html`<td key=${i}>${F.pct(v)}</td>`)}</tr>`)}</tbody></table>
+        <tbody>${p.rows.map((r) => html`<tr key=${r.name}><th scope="row">${r.name}</th>${r.values.map((v, i) => html`<td key=${i}>${F.pct(v)}</td>`)}</tr>`)}</tbody></table></div>
     </${Card}></div>`;
   }
 
