@@ -868,6 +868,9 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .tr-cell { outline: none; }
 .tr-cell:focus-visible rect { stroke: var(--orange); stroke-width: 3; }
 #page-trends .tag, #page-trends .insight-tag { font-size: 12px; }
+/* Small text on Trends is dark enough to read: at least 4.5:1 */
+#page-trends { --text-3: #6b6b6b; }
+#page-trends .insight-tag, #page-trends .tr-box.on .tr-open-hint, #page-trends .tr-kpi.on .tr-open-hint { color: #b8440a; }
 .tr-plot .recharts-wrapper:focus-visible, .tr-plot .recharts-surface:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
 /* phone and touch: buttons big enough for a finger */
 @media (max-width: 760px), (pointer: coarse) {

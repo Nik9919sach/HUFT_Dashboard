@@ -118,7 +118,7 @@ def test_kpi_opens_its_chart(page, site):
 def test_tile_lines_are_daily_and_name_their_best_day(page):
     click_and_settle(page, '#tr-grain [data-grain="week"]')
     n = page.evaluate("() => document.querySelectorAll('[data-el=\"tr-kpi-gmv_mrp-spark\"] text').length")
-    labels = page.locator('[data-el="tr-kpi-gmv_mrp-spark"] text').all_inner_texts()
+    labels = page.locator('[data-el="tr-kpi-gmv_mrp-spark"] text').all_text_contents()   # chart text has no innerText
     click_and_settle(page, '#tr-grain [data-grain="day"]')
     assert n == 2 and all(re.search(r"\d+ [A-Z][a-z]{2}$", t) for t in labels), labels
 
@@ -302,7 +302,7 @@ def test_all_dates_monthly_equals_home(site, page):
     for p, r in zip(got["periods"], rows):
         assert r[0].startswith(p["label"]) and ("(part)" in r[0]) == p["part"], (p, r[0])
     click_and_settle(page, '#tr-grain [data-grain="day"]')
-    pick_dates(page, "90d")
+    pick_dates(page, "30d")   # a new range drops the hand-picked Show by (90d can be the same range as All dates)
     st = page.evaluate("() => window.HUFT_TRENDS.state")
     assert st["to"] == sd[-1] and not st["grainByHand"]
     pick_dates(page, "14d")
