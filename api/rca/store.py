@@ -4,6 +4,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from api import pg
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cases(
   id INTEGER PRIMARY KEY, created_at REAL NOT NULL, started_by TEXT NOT NULL, origin TEXT NOT NULL,
@@ -36,6 +38,8 @@ _lock = threading.Lock()
 
 
 def open_rca(path):
+    if pg.is_pg(path):
+        return pg.open_pg(path)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=5)
     conn.row_factory = sqlite3.Row
@@ -70,6 +74,7 @@ def add_run(conn, cid, now, outcome):
 
 
 def _add_run(conn, cid, now, version, result, error):
+    conn.execute("UPDATE cases SET status=status WHERE id=?", (cid,))      # one new run at a time per case
     summary = {k: result["expected"][k] for k in SUMMARY} | {"verdict": result["verdict"]} if result else None
     conn.execute("INSERT INTO case_runs SELECT ?, COALESCE(MAX(run_no), 0) + 1, ?, ?, ?, ?, ? FROM case_runs WHERE case_id=?",
                  (cid, now, version, error, json.dumps(summary) if summary else None,
@@ -175,7 +180,7 @@ def set_setting(conn, key, value):
         if value is None:
             conn.execute("DELETE FROM settings WHERE key=?", (key,))
         else:
-            conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)", (key, value))
+            conn.execute("INSERT INTO settings(key, value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
 
 def alerts_on(conn):

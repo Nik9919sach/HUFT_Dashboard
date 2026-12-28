@@ -9,7 +9,7 @@ from flask import Flask, abort, g, request, send_from_directory
 from werkzeug.exceptions import HTTPException
 
 from . import db as dbmod
-from . import routes, widgets
+from . import metrics, routes, widgets
 from .auth.ratelimit import RateLimiter
 from .auth.tokens import Sealer
 from .config import Config
@@ -26,6 +26,7 @@ CSP = ("default-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self
 def create_app(cfg: Config, engine_config=None, *, build_fn=None, make_source=None, now_fn=None,
                schedule=False, catch_up=False) -> Flask:
     app = Flask(__name__)
+    metrics.HELD_DIR = cfg.held_dir
     app.config.update(HUFT=cfg, LIMITER=RateLimiter(), SEALER=Sealer(cfg.secret_key))
 
     @app.before_request

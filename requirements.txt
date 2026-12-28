@@ -5,4 +5,5 @@ waitress>=3.0
 google-api-python-client>=2.0
 google-auth>=2.0
 cryptography>=42
+psycopg[binary]>=3.2
 pytest>=8.0

@@ -16,6 +16,7 @@ class Config:
     db_path: Path
     credentials_file: Path
     dashboard_db: Path | None = None    # [api] data_db: the database the dashboard reads; every run fills it
+    code: str | None = None             # the code version, where there is no git checkout to ask (online)
 
 
 def load(path) -> Config:

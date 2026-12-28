@@ -3,6 +3,8 @@ import sqlite3
 import threading
 from pathlib import Path
 
+from . import pg
+
 DATA_VERSION = 5
 
 # Fact tables are stored in key order (WITHOUT ROWID), so a date range is read in one sweep.
@@ -125,7 +127,9 @@ _lock = threading.Lock()
 
 
 def open_auth(path):
-    """auth.db is the only file the API writes. Created on first use."""
+    """auth.db is the only file the API writes. Created on first use. Online it is Postgres (api/pg.py)."""
+    if pg.is_pg(path):
+        return pg.open_pg(path)
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=5)
     conn.row_factory = sqlite3.Row

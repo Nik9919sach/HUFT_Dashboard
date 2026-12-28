@@ -52,7 +52,7 @@ def attach(app, engine_config, *, build_fn=None, make_source=None, now_fn=None, 
     engine = service.Engine(engine_config, ledger, build_fn or service.build_and_fill(engine_config),
                             make_source or default_source,
                             now_fn or (lambda: datetime.now().replace(microsecond=0)),
-                            code=service.code_on_disk(),
+                            code=engine_config.code or service.code_on_disk(),
                             after_run=lambda: detect.after_run(cfg.data_db, cfg.rca_db, cfg.clock()))
     scheduler = service.Scheduler(engine, ledger, engine_config.run_time, engine.now_fn)
     app.extensions["huft_engine"] = engine
@@ -73,7 +73,13 @@ def _audit(event, detail=None):
     store.audit(g.auth, event, _cfg().clock(), g.user["username"], request.remote_addr, detail)
 
 
+def _changes_allowed():
+    if _cfg().view_only:
+        raise ApiError(403, "VIEW_ONLY", "Settings is view only here. Load files on the main computer.")
+
+
 def _body():
+    _changes_allowed()
     if not request.is_json:
         raise ApiError(415, "BAD_BODY", "Send the request as JSON.")
     b = request.get_json(silent=True)
@@ -90,7 +96,7 @@ def _register(app, engine, scheduler, ledger, config):
         return {"days": len(days), "first": days[0] if days else None, "last": days[-1] if days else None}
 
     def code_view():
-        running, disk = engine.code, service._cached_disk_code()
+        running, disk = engine.code, config.code or service._cached_disk_code()
         return {"running": running, "on_disk": disk,
                 "restart_needed": bool(running and disk and running != disk)}
 
@@ -114,7 +120,8 @@ def _register(app, engine, scheduler, ledger, config):
         return {
             "progress": engine.progress.snapshot(),
             "runs": runs_view(),
-            "admin": g.user["role"] == "admin",
+            "admin": g.user["role"] == "admin" and not _cfg().view_only,
+            "view_only": _cfg().view_only,
             "running": engine.running,
             "schedule": {"run_time": config.run_time.strftime("%H:%M"), "active": scheduler.active,
                          "next_run": scheduler.next_run().isoformat() if scheduler.active else None},
@@ -124,7 +131,7 @@ def _register(app, engine, scheduler, ledger, config):
                 "started": last.started.isoformat(), "finished": last.finished.isoformat() if last.finished else None,
                 "loaded": last.loaded, "not_loaded": last.not_loaded, "code": last.code,
                 "error": last.error or engine.last_error},
-            "folders": [{"id": f.id, "kind": f.kind, "ref": f.ref, "label": f.label, "paused": f.paused}
+            "folders": [{"id": f.id, "kind": f.kind, "ref": "" if _cfg().view_only else f.ref, "label": f.label, "paused": f.paused}
                         for f in ledger.folders()],
             "files": files,
             "expected": expected_view(),
@@ -163,6 +170,7 @@ def _register(app, engine, scheduler, ledger, config):
     @app.delete("/api/v1/settings/folders/<int:folder_id>")
     @guard("admin")
     def settings_remove_folder(folder_id):
+        _changes_allowed()
         ledger.remove_folder(folder_id)
         _audit("folder_unlinked", f"id={folder_id}")
         return {"removed": True}

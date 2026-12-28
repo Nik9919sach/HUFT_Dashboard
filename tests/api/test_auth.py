@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import pytest
 from api import db as dbmod
@@ -188,6 +189,7 @@ def test_rate_limit_resets_next_minute(cfg, data_db, admin, clock):
 
 
 # ---- users and passwords --------------------------------------------------------
+@pytest.mark.skipif(bool(os.environ.get("HUFT_TEST_PG")), reason="opens the SQLite file itself")
 def test_passwords_stored_as_scrypt_hashes(cfg, admin):
     conn = sqlite3.connect(cfg.auth_db)
     h = conn.execute("SELECT pw_hash FROM users WHERE username='admin'").fetchone()[0]

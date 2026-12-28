@@ -21,6 +21,7 @@ import collections
 import datetime
 import functools
 import threading
+from pathlib import Path
 
 import numpy as np
 
@@ -426,7 +427,7 @@ class _DimDays:
 
 def _dim_days(conn, col):
     key = ("dim_days", _data_version(conn), col)
-    return _single_flight(_FULL, FULL_HELD, key, lambda: _DimDays(conn.execute(
+    return _single_flight(_FULL, FULL_HELD, key, lambda: held_file(conn, "dim_days_" + col) or _DimDays(conn.execute(
         f"SELECT s.date, s.platform, s.city, p.{col}, " + ", ".join(f"TOTAL(s.{c})" for c in SALES_SUMS) + " "
         "FROM fact_sales s JOIN dim_product p ON p.platform = s.platform AND p.variant = s.product "
         "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4")))
@@ -456,7 +457,7 @@ def _one_dim_pick(conn, products):
 
 def _listing_rows(conn):
     key = ("listing_rows", _data_version(conn))
-    return _single_flight(_FULL, FULL_HELD, key, lambda: _ListingRows(conn.execute(
+    return _single_flight(_FULL, FULL_HELD, key, lambda: held_file(conn, "listing_rows") or _ListingRows(conn.execute(
         "SELECT date, platform, city, brand, category, listing_sum, listing_count, COALESCE(category_size_sp, 0) "
         "FROM fact_listing ORDER BY date, platform, city, brand, category")))
 
@@ -477,6 +478,66 @@ def _data_version(conn):
     """The database file and its data_version: a new load or another file never reuses a cube."""
     row = conn.execute("SELECT value FROM meta WHERE key='data_version'").fetchone()
     return (conn.execute("PRAGMA database_list").fetchone()[2], row[0] if row else "0")
+
+
+# ---- the held tables, ready made (scripts/build_online_data.py) ----
+# Online the app starts often and on a small machine, so these tables come from files next to the
+# database instead of being worked out. A file of another data version is not used.
+HELD_DIR = None         # set by create_app from Config.held_dir
+
+
+def _held_dir(conn):
+    if HELD_DIR:
+        return Path(HELD_DIR)
+    path = conn.execute("PRAGMA database_list").fetchone()[2]
+    return Path(path).parent / "held" if path else None
+
+
+def held_file(conn, name):
+    """The ready made table, or None when there is no file for this data."""
+    folder = _held_dir(conn)
+    path = folder / f"{name}.npz" if folder else None
+    if path is None or not path.exists():
+        return None
+    with np.load(path, allow_pickle=False) as z:
+        if str(z["version"]) != _data_version(conn)[1]:
+            return None
+        got = {k[2:]: (z[k].tolist() if k[0] == "l" else int(z[k]) if k[0] == "n" else z[k]) for k in z.files if k not in ("version", "kind")}
+        kind = str(z["kind"])
+    if kind == "dict":
+        got["code"] = {k: {v: i for i, v in enumerate(got[k])} for k in ("dv", "pv", "vv")}
+        return got
+    cls = {c.__name__: c for c in (_Part, _ListingRows, _DimDays)}[kind]
+    out = cls.__new__(cls)
+    for k, v in got.items():
+        setattr(out, k, v)
+    if cls is not _ListingRows:
+        for k in ("p", "c") + (("k",) if cls is _DimDays else ()):
+            setattr(out, k + "idx", {v: i for i, v in enumerate(getattr(out, k + "v"))})
+    if cls is _Part:
+        out._keys = None
+    return out
+
+
+def save_held(conn, folder):
+    """Write every held table (after warm) to folder, for held_file."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    version = _data_version(conn)
+    for key, table in list(_FULL.items()):
+        if key[1] != version:
+            continue
+        name = "listing_rows" if key[0] == "listing_rows" else key[0] + "_" + key[2] if key[0] == "dim_days" else key[2]
+        items = table if isinstance(table, dict) else {k: getattr(table, k) for k in (getattr(type(table), "__slots__", None) or vars(table))}
+        out = {"version": np.array(version[1]), "kind": np.array("dict" if isinstance(table, dict) else type(table).__name__)}
+        for k, v in items.items():
+            if isinstance(v, np.ndarray):
+                out["a_" + k] = v
+            elif isinstance(v, list):
+                out["l_" + k] = np.array(v, dtype=str)
+            elif isinstance(v, int):
+                out["n_" + k] = np.array(v)
+        np.savez_compressed(folder / f"{name}.npz", **out)
 
 
 _BUILDING = {}
@@ -545,9 +606,12 @@ WARMERS = []       # more tables to read into memory after a load (registered by
 def _full(conn, table):
     cols = ROLLUPS_HELD[table]
     key = ("full", _data_version(conn), table)
-    return _single_flight(_FULL, FULL_HELD, key, lambda: _Part.read(conn.execute(
-        f"SELECT date, platform, city, {cols} FROM {table} ORDER BY date, platform, city"),
-        cols.count(",") + 1))
+    
+    def build():
+        got = held_file(conn, table)
+        return got if got is not None else _Part.read(conn.execute(
+            f"SELECT date, platform, city, {cols} FROM {table} ORDER BY date, platform, city"), cols.count(",") + 1)
+    return _single_flight(_FULL, FULL_HELD, key, build)
 
 
 def warm(conn):

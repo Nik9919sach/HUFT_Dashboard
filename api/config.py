@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from .pg import is_pg
+
 
 @dataclass
 class Config:
@@ -25,9 +27,12 @@ class Config:
     clock: Callable[[], float] = field(default=time.time)
     rca_db: str | None = None         # rca.db: saved RCA cases. Not set = next to auth.db
 
+    held_dir: str | None = None       # ready made tables (scripts/build_online_data.py). Not set = held/ next to data_db
+    view_only: str | None = None      # online: when this copy was published. Settings then only shows, never runs
+
     def __post_init__(self):
         if self.rca_db is None:
-            self.rca_db = str(Path(self.auth_db).with_name("rca.db"))
+            self.rca_db = self.auth_db if is_pg(self.auth_db) else str(Path(self.auth_db).with_name("rca.db"))
 
 
 def load(path: str) -> Config:

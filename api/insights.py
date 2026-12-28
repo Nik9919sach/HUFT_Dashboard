@@ -132,6 +132,9 @@ def _product_days(conn):
     """Net sales per day x platform x variant, whole, in memory: one read per data load (warmed with
     the day rollups), so the variant rules cost a few milliseconds on any date range."""
     def build():
+        got = M.held_file(conn, "product_day")
+        if got is not None:
+            return got
         rows = conn.execute("SELECT date, platform, product, TOTAL(net_sales) FROM fact_sales "
                             "GROUP BY date, platform, product ORDER BY date, platform, product").fetchall()
         out = {"dv": sorted({r[0] for r in rows}), "pv": sorted({r[1] for r in rows}), "vv": sorted({r[2] for r in rows})}

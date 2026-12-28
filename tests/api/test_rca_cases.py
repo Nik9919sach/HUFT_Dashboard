@@ -1,5 +1,6 @@
 """RCA cases: run one, save it, open it again, and who may do that."""
 import json
+import os
 import sqlite3
 
 import pytest
@@ -227,6 +228,7 @@ def test_a_missing_case_is_not_found(nina):
     assert nina.get("/api/v1/rca/cases/99").status_code == 404
 
 
+@pytest.mark.skipif(bool(os.environ.get("HUFT_TEST_PG")), reason="opens the SQLite file itself")
 def test_cases_live_in_their_own_file(nina, cfg):
     start(nina)
     assert sqlite3.connect(cfg.rca_db).execute("SELECT COUNT(*) FROM cases").fetchone() == (1,)

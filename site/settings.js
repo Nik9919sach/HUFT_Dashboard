@@ -233,6 +233,10 @@
     el.full.hidden = el.fullNote.hidden = !state.admin;
     el.full.disabled = isRunning(state);
     el.viewer.hidden = !!state.admin;
+    if (state.view_only) {
+      el.facts.append(fact("Published online", state.view_only));
+      el.viewer.textContent = "View only. New files are loaded on the main computer, then published here.";
+    }
   }
 
   // ---- one file's line ----------------------------------------------------------------------

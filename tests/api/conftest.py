@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import pytest
 from cryptography.fernet import Fernet
@@ -25,10 +26,25 @@ def clock():
 
 
 @pytest.fixture
-def cfg(tmp_path, clock):
+def saved_db(tmp_path):
+    """Where accounts and cases go: a file, or with HUFT_TEST_PG set, an emptied throwaway Postgres."""
+    url = os.environ.get("HUFT_TEST_PG")
+    if not url:
+        return str(tmp_path / "auth.db")
+    import psycopg
+    from api import pg
+    assert "127.0.0.1" in url or "localhost" in url, "HUFT_TEST_PG is emptied before every test: this computer only"
+    with psycopg.connect(url, autocommit=True) as c:
+        c.execute(pg.schema_sql())
+        c.execute("TRUNCATE " + ", ".join("huft." + t for t in pg.TABLES) + " RESTART IDENTITY CASCADE")
+    return url
+
+
+@pytest.fixture
+def cfg(tmp_path, clock, saved_db):
     return Config(
         data_db=str(tmp_path / "huft.db"),
-        auth_db=str(tmp_path / "auth.db"),
+        auth_db=saved_db,
         secret_key=Fernet.generate_key(),
         secure_cookie=False,
         clock=clock,
