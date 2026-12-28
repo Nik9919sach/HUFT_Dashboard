@@ -105,9 +105,15 @@ def open_data_rw(path):
     return conn
 
 
+LISTED_DB = None        # set by create_app from Config.listed_db: fact_listed in a file of its own (online)
+
+
 def open_data_ro(path):
     """For the API: refuses writes, and fails if the file is missing."""
     conn = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
+    if LISTED_DB:
+        conn.execute("ATTACH ? AS listed", (f"file:{Path(LISTED_DB).as_posix()}?mode=ro&immutable=1",))
+        conn.execute(conn.execute("SELECT sql FROM listed.listed_view").fetchone()[0])
     conn.execute("PRAGMA query_only=ON")
     return conn
 

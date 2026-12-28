@@ -1,6 +1,8 @@
 """Ask the original database and the small online copy the same questions and compare the answers.
 
-Run from the project root:  python scripts/compare_online_answers.py D:/HUFT_data/huft.db dist/online/huft.db
+Run from the project root:  python scripts/compare_online_answers.py D:/HUFT_data/huft.db dist/online/huft.db [listed.db held/]
+
+The last two are for a copy that was split by deploy/build.py.
 
 Every widget of Home and Trends over several dates and filters, and RCA cases with their drill down.
 Prints each difference, then how long both took. Both files are only read; accounts and cases go to a
@@ -52,7 +54,7 @@ def plain(x):
     return round(x, 6) if isinstance(x, float) else x
 
 
-def ask(db, folder):
+def ask(db, folder, listed=None, held=None):
     """Runs in its own process: every answer of one database."""
     from cryptography.fernet import Fernet
     from api import db as dbmod
@@ -60,7 +62,8 @@ def ask(db, folder):
     from api.auth import store
     from api.config import Config
     started = time.time()
-    cfg = Config(data_db=db, auth_db=str(Path(folder) / "auth.db"), secret_key=Fernet.generate_key(), secure_cookie=False, rate_per_min=10 ** 6)
+    cfg = Config(data_db=db, auth_db=str(Path(folder) / "auth.db"), secret_key=Fernet.generate_key(), secure_cookie=False, rate_per_min=10 ** 6,
+                 listed_db=listed, held_dir=held)
     word = secrets.token_hex(12)
     conn = dbmod.open_auth(cfg.auth_db)
     store.create_user(conn, "check", word, role="admin", now=time.time())
@@ -80,12 +83,12 @@ def ask(db, folder):
 
 def main():
     from concurrent.futures import ProcessPoolExecutor
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 5):
         sys.exit(__doc__)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d, ProcessPoolExecutor(2) as pool:
         for n in "ab":
             (Path(d) / n).mkdir()
-        (a, ta), (b, tb) = pool.map(ask, sys.argv[1:3], [str(Path(d) / n) for n in "ab"])
+        (a, ta), (b, tb) = pool.map(ask, sys.argv[1:3], [str(Path(d) / n) for n in "ab"], *([None, x] for x in (sys.argv[3:5] or (None, None))))
     bad = 0
     for x, y in zip(a, b, strict=True):
         if x[:4] != y[:4]:

@@ -28,6 +28,7 @@ class Config:
     rca_db: str | None = None         # rca.db: saved RCA cases. Not set = next to auth.db
 
     held_dir: str | None = None       # ready made tables (scripts/build_online_data.py). Not set = held/ next to data_db
+    listed_db: str | None = None      # fact_listed in a file of its own (scripts/split_online_data.py). Not set = in data_db
     view_only: str | None = None      # online: when this copy was published. Settings then only shows, never runs
 
     def __post_init__(self):

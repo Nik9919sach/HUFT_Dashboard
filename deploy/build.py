@@ -3,6 +3,7 @@
 The sales copy is put in storage by scripts/publish_online.py. It is never in Git. To try the build on
 this computer:  set HUFT_ONLINE_DATA to a folder made by publish_online.py --local, then
 python deploy/build.py"""
+import gzip
 import json
 import os
 import shutil
@@ -58,6 +59,18 @@ def main():
         fetch(f"data/{latest['folder']}/{name}", dest)
         if dest.stat().st_size != size:
             sys.exit(f"{name} did not arrive whole")
+    # Only a little space to unpack in at start: half the data stays in the package, ready to read.
+    from scripts.split_online_data import split
+    packed, plain = app / "data" / "huft.db.gz", HERE / "huft.db"
+    with gzip.open(packed, "rb") as src, open(plain, "wb") as out:
+        shutil.copyfileobj(src, out, 4 << 20)
+    split(plain, app / "data" / "listed.db")
+    with open(plain, "rb") as src, gzip.open(packed, "wb", 6) as out:
+        shutil.copyfileobj(src, out, 4 << 20)
+    print(f"To unpack at start: {plain.stat().st_size / 1e6:.0f} MB")
+    plain.unlink()
+    size = sum(p.stat().st_size for p in app.rglob("*") if p.is_file()) / 1e6
+    print(f"Code and data in the package: {size:.0f} MB")
     info = latest["info"] | {"code": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None}
     (app / "data" / "info.json").write_text(json.dumps(info), encoding="utf-8")
     print(f"Sales copy {latest['folder']}: {len(latest['files'])} files, {sum(latest['files'].values()) / 1e6:.0f} MB")

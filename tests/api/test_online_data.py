@@ -1,5 +1,6 @@
 """The small copy of huft.db for the online dashboard gives the same rows and the same held tables."""
 import sqlite3
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from api import db as dbmod
 from api import insights, metrics as M
 from scripts import build_online_data as online
+from scripts.split_online_data import split
 from tests.api import small_db
 
 
@@ -86,3 +88,19 @@ def test_a_value_that_would_change_stops_the_build(tmp_path):
     conn.close()
     with pytest.raises(SystemExit, match="fact_sales"):
         online.build(src, tmp_path / "online")
+
+
+def test_the_listed_table_can_sit_in_its_own_file(pair, tmp_path, monkeypatch):
+    small = pair[1]
+    before = rows(small, "fact_listed")
+    size = Path(small).stat().st_size
+    other = tmp_path / "listed.db"
+    split(small, other)
+    assert Path(small).stat().st_size < size and before
+    monkeypatch.setattr(dbmod, "LISTED_DB", str(other))
+    conn = dbmod.open_data_ro(str(small))
+    got = sorted(conn.execute("SELECT * FROM fact_listed").fetchall())
+    assert got == sorted(before)
+    with pytest.raises(sqlite3.OperationalError):
+        conn.execute("DELETE FROM fact_sales_c")
+    conn.close()

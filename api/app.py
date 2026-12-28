@@ -27,6 +27,7 @@ def create_app(cfg: Config, engine_config=None, *, build_fn=None, make_source=No
                schedule=False, catch_up=False) -> Flask:
     app = Flask(__name__)
     metrics.HELD_DIR = cfg.held_dir
+    dbmod.LISTED_DB = cfg.listed_db
     app.config.update(HUFT=cfg, LIMITER=RateLimiter(), SEALER=Sealer(cfg.secret_key))
 
     @app.before_request
