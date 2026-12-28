@@ -516,6 +516,7 @@
     state.progress.counts = state.progress.counts || {};
     el.offline.hidden = true;
     drawRunCard(state);
+    showDone(state);
     drawFacts(state);
     drawLive(state);
     drawFiles(state);
@@ -541,6 +542,7 @@
         poll = setTimeout(follow, 1000);
       } else {
         runFiles.clear();
+        justEnded = true;
         await load();                          // the run ended: show the new state everywhere
       }
     } catch (e) {
@@ -555,6 +557,7 @@
   }
 
   function showOffline() {
+    [el.facts, el.live, el.liveSum, el.steps].forEach((x) => x.replaceChildren());   // the loading boxes go
     el.offline.hidden = false;
     el.state.textContent = "Not connected";
     el.title.textContent = "Not connected to the dashboard service";
@@ -562,14 +565,48 @@
   }
 
   function showNoAccess() {
+    [el.facts, el.live, el.liveSum, el.steps].forEach((x) => x.replaceChildren());   // the loading boxes go
     el.offline.hidden = true;
     el.state.textContent = "No access";
     el.title.textContent = "Your account cannot open Settings. Ask an admin to give you the Settings page.";
     hideActions();
   }
 
+  // ---- loading look (28 Dec 2026): grey boxes where the run card, the facts and the list will be ----
+  const reduced = () => !!(window.HUFTLook && window.HUFTLook.reduced());
+  function skeleton() {
+    const sk = (w, h) => { const x = node("span", "sk sk-line"); x.style.width = w + "%"; if (h) x.style.height = h + "px"; x.setAttribute("aria-hidden", "true"); return x; };
+    el.title.replaceChildren(sk(75, 22));
+    el.state.replaceChildren(sk(30));
+    el.steps.replaceChildren(...STEP_LABELS.map((x, i) => {
+      const li = node("li", "set-step is-next");
+      const mark = node("span", "set-step-mark", String(i + 1));
+      li.append(mark, node("span", "set-step-name", x[1]), node("span", "set-step-note", ""));
+      return li;
+    }));
+    el.facts.replaceChildren(...[0, 1, 2, 3].map(() => { const d = node("div", "set-skel"); d.append(sk(40), sk(80)); return d; }));
+    el.liveSum.replaceChildren(sk(55));
+    el.live.replaceChildren(...[0, 1, 2, 3, 4, 5].map(() => { const li = node("li", "set-skel"); li.append(sk(85)); return li; }));
+  }
+  // A check mark draws in the run card when a run you watched ends without a problem.
+  let justEnded = false;
+  function showDone(state) {
+    const old = el.card.querySelector(".set-done");
+    if (old) old.remove();
+    if (!justEnded || isRunning(state)) return;
+    justEnded = false;
+    const problem = (state.last_run && state.last_run.error) || (state.files && state.files.not_loaded.length);
+    if (problem) return;
+    const box = node("p", "set-done" + (reduced() ? "" : " go"));
+    box.setAttribute("role", "status");
+    box.innerHTML = '<svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="12" pathLength="1" transform="rotate(-90 14 14)"/>' +
+      '<path d="M8.5 14.5l3.8 3.8L19.5 10" pathLength="1"/></svg><span>Run finished</span>';
+    el.title.parentNode.after(box);
+  }
+
   async function load() {
     if (!api()) { showOffline(); return; }
+    if (!last) skeleton();
     try {
       await api().ready();                     // shows the dashboard's sign-in screen if needed
       render(await api().get("/settings/state"));

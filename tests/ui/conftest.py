@@ -99,8 +99,10 @@ def open_trends(browser, site, width=1280, height=1000, **ctx):
     pg.fill("#login-pass", PASS)
     pg.click("#login-form button[type=submit]")
     wait(pg, "() => document.querySelectorAll('#cards .card').length > 0")
-    last = pg.evaluate("() => window.HUFT_STATE.salesDates[window.HUFT_STATE.salesDates.length - 1]")
-    assert pg.evaluate("() => [window.HUFT_STATE.picked.from, window.HUFT_STATE.picked.to]") == [last, last]  # Home opens on the latest day
+    sd = pg.evaluate("() => window.HUFT_STATE.salesDates")
+    from datetime import date, timedelta
+    week = max(sd[0], (date.fromisoformat(sd[-1]) - timedelta(days=6)).isoformat())
+    assert pg.evaluate("() => [window.HUFT_STATE.picked.from, window.HUFT_STATE.picked.to]") == [week, sd[-1]]  # Home opens on the latest week
     if width <= 760:                    # on phones the sidebar opens from the menu button
         pg.click(".side-menu")
         pg.wait_for_timeout(500)        # it slides in

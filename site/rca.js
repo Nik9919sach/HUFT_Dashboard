@@ -146,7 +146,7 @@
       const t = token;
       try {
         const fresh = await api.post("/rca/cases/" + c.id + "/rerun", {});
-        if (t === token) put(drawCase(fresh));
+        if (t === token) put(drawCase(fresh), true);
       } catch (err) { msg.textContent = plain(err); msg.hidden = false; again.disabled = false; again.textContent = "Run again"; }
     });
     const e = c.result && c.result.expected;
@@ -398,15 +398,53 @@
     ].filter(Boolean).map((t) => node("li", {}, t))));
   }
 
+  /* The case's steps on a timeline (28 Dec 2026): each one done ticks, the line joins them one by one.
+     A step is done when the case has that part; Act is done once someone has a next action, or the case is closed.
+     Click a step to go to its part. */
+  const reduced = () => !!(window.HUFTLook && window.HUFTLook.reduced());
+  function drawSteps(c) {
+    const r = c.result, f = c.follow || {};
+    const steps = [["Scope", "rca-head", true], ["What moved", "rca-tree", !!r], ["Where", "rca-where", !!r],
+      ["Why", "rca-why", !!(r && r.why && r.why.length)], ["Act", "rca-follow", (f.actions || []).length > 0 || c.status === "closed"]];
+    let last = 0;
+    steps.forEach((x, i) => { if (x[2]) last = i; });
+    const go = (el) => (e) => { e.preventDefault(); const t = root.querySelector('[data-el="' + el + '"]'); if (t) t.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); };
+    const tick = () => { const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("aria-hidden", "true");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("d", "M5 12.5l4.5 4.5L19 7"); path.setAttribute("pathLength", "1"); svg.append(path); return svg; };
+    const list = node("ol", { class: "rca-steps" + (reduced() ? "" : " go"), "aria-label": "Case steps", "data-el": "rca-steps",
+      style: "--fill:" + (last / (steps.length - 1)).toFixed(3) },
+      steps.map(([label, el, done], i) => node("li", { class: "rca-step " + (done ? "is-done" : "is-skip"), style: "--i:" + i },
+        node("button", { type: "button", class: "rca-step-btn", onclick: go(el), "aria-label": label + (done ? ", done" : ", not done yet") },
+          node("span", { class: "rca-step-dot" }, done ? tick() : null), node("span", {}, label)))));
+    return list;
+  }
+
   function drawCase(c) {
     const follow = drawFollow(c, c.follow);
-    if (!c.result) return [drawHead(c), follow];
+    const head = drawHead(c);
+    head.append(drawSteps(c));
+    if (!c.result) return [head, follow];
     const r = c.result, moved = drawTree(r.tree), movers = drawMovers(r.movers), why = drawWhy(r.why);
-    return [drawHead(c)].concat(r.verdict === "normal" ? [why, follow, movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), why, follow, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
+    return [head].concat(r.verdict === "normal" ? [why, follow, movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), why, follow, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
   }
 
   // ---------- what the address asks for ----------
-  const put = (els) => root.replaceChildren(...els);
+  /* The cards come in one after another, 60 ms apart, once per load. */
+  const put = (els, arrive) => {
+    root.classList.toggle("rca-in", !!arrive && !reduced());
+    els.forEach((e, i) => { if (e && e.style) e.style.setProperty("--i", String(i)); });
+    root.replaceChildren(...els);
+  };
+  /* While a case or the list loads: grey boxes in the shape of what comes. */
+  function skeleton(isCase) {
+    const sk = (w, h) => node("span", { class: "sk sk-line", style: "width:" + w + "%" + (h ? ";height:" + h + "px" : "") });
+    const rows = (n) => node("div", { class: "rca-skel-card", style: "gap:10px" }, Array.from({ length: n }, (_, i) => sk(i % 3 === 0 ? 92 : i % 3 === 1 ? 80 : 86)));
+    const box = (title, kids) => node("section", { class: "rca-card rca-skel-card", "aria-hidden": "true" }, title ? node("h2", {}, title) : null, ...kids);
+    if (!isCase) return [box("Cases", [sk(30, 26), rows(6)]), box("Automatic alerts", [sk(85), sk(60), sk(18, 34)])];
+    return [box(null, [sk(12), sk(45, 22), sk(60), node("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px" }, [0, 1, 2, 3].map(() => sk(90, 40))),
+      node("div", { style: "display:flex;justify-content:space-between;padding:0 4px" }, [0, 1, 2, 3, 4].map(() => node("span", { class: "sk", style: "width:28px;height:28px;border-radius:50%" })))]),
+      box("What moved", [sk(70), rows(7)])];
+  }
   const mayOpen = () => { const me = api.me(); return !!me && me.pages.includes("rca"); };
 
   async function render() {
@@ -415,11 +453,13 @@
     await api.ready();
     if (t !== token) return;
     if (!mayOpen()) { put([card("rca-list", "RCA", node("p", { class: "rca-note" }, "Your account does not have the RCA page. Ask an admin to switch it on."))]); return; }
-    put([node("p", { class: "rca-card rca-note" }, "Loading…")]);
+    put(skeleton(!!id));
+    root.setAttribute("aria-busy", "true");
     try {
       const got = id ? drawCase(await api.get("/rca/cases/" + encodeURIComponent(id))) : drawList(...(await Promise.all([api.get("/rca/cases").then((d) => d.cases), api.get("/rca/alerts")])));
-      if (t === token) put(got);
+      if (t === token) { put(got, true); root.removeAttribute("aria-busy"); }
     } catch (err) {
+      root.removeAttribute("aria-busy");
       if (t === token) put([card("rca-list", "RCA", node("p", { class: "rca-warn", role: "alert" }, plain(err)),
         node("button", { type: "button", class: "rca-btn", onclick: render }, "Try again"), " ", id ? node("a", { class: "rca-link", href: "#rca" }, "All cases") : null)]);
     }

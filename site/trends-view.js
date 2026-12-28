@@ -33,6 +33,7 @@
     heat: ["#eef2f6", "#d6e0ea", "#b8c9da", "#96afc6", "#7593b0", "#587896", "#3e5d79"],
   };
   const MOTION = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const ANIM_MS = 800;              // Recharts' own line and area draws, kept under a second
   const SYNC = "huft-trends";       // hover a day on one time chart, every time chart shows it
   const TICK = { fontSize: 12, fill: CH.text2, fontFamily: CH.font };
 
@@ -233,9 +234,89 @@
       stroke=${part ? color : CH.surface} strokeWidth=${1.5} className=${part ? "tr-dot-part" : "tr-dot"} />`;
   };
 
+  // ---------- look B (28 Dec 2026): the line draws, the area fills, a dot runs to the latest point ----------
+  // Runs once per load on the opened chart's main line (runner: { key, sig, color, text }).
+  // Plain SVG on top of the chart, so Recharts redrawing on hover never cuts it short.
+  const SVGNS = "http://www.w3.org/2000/svg";
+  function runIn(root, runner) {
+    if (!root) return;
+    const svg = root.querySelector("svg.recharts-surface");
+    const line = root.querySelector(".tr-run-line .recharts-line-curve");
+    const old = root.querySelector(".tr-runner");
+    if (old) old.remove();
+    if (!svg || !line || !line.getTotalLength) return;
+    const L = line.getTotalLength();
+    if (!L) return;
+    const MS = 700;
+    line.style.transition = "none";
+    line.style.strokeDasharray = L + " " + L;
+    line.style.strokeDashoffset = String(L);
+    line.getBoundingClientRect();
+    line.style.transition = "stroke-dashoffset " + MS + "ms ease-out";
+    line.style.strokeDashoffset = "0";
+    const area = root.querySelector(".tr-run-area");
+    if (area) { area.classList.remove("go"); area.getBoundingClientRect(); area.classList.add("go"); }
+    const r = svg.getBoundingClientRect(), pr = root.getBoundingClientRect();
+    const ov = document.createElementNS(SVGNS, "svg");
+    ov.setAttribute("class", "tr-runner");
+    ov.setAttribute("aria-hidden", "true");
+    ov.setAttribute("width", String(r.width));
+    ov.setAttribute("height", String(r.height));
+    ov.style.left = (r.left - pr.left) + "px";
+    ov.style.top = (r.top - pr.top) + "px";
+    ov.style.width = r.width + "px";
+    ov.style.height = r.height + "px";
+    const dot = document.createElementNS(SVGNS, "circle");
+    dot.setAttribute("r", "5");
+    dot.setAttribute("fill", runner.color);
+    dot.setAttribute("stroke", CH.surface);
+    dot.setAttribute("stroke-width", "2");
+    ov.appendChild(dot);
+    root.appendChild(ov);
+    const t0 = performance.now();
+    const step = (now) => {
+      if (!ov.isConnected) return;
+      const k = Math.min(1, (now - t0) / MS), e = 1 - Math.pow(1 - k, 2);
+      const pt = line.getPointAtLength(L * e);
+      dot.setAttribute("cx", String(pt.x));
+      dot.setAttribute("cy", String(pt.y));
+      if (k < 1) { requestAnimationFrame(step); return; }
+      line.style.transition = ""; line.style.strokeDasharray = ""; line.style.strokeDashoffset = "";
+      if (!runner.text) return;
+      // The latest value, in a small dark label beside the dot, kept inside the chart.
+      const g = document.createElementNS(SVGNS, "g");
+      g.setAttribute("class", "tr-runner-tip");
+      const rect = document.createElementNS(SVGNS, "rect"), text = document.createElementNS(SVGNS, "text");
+      text.textContent = runner.text;
+      g.appendChild(rect); g.appendChild(text); ov.appendChild(g);
+      const tw = (text.getComputedTextLength ? text.getComputedTextLength() : 7 * runner.text.length) + 16, th = 22;
+      let x = pt.x - tw - 10;
+      if (x < 4) x = Math.min(r.width - tw - 4, pt.x + 10);
+      let y = pt.y - th - 8;
+      if (y < 0) y = pt.y + 10;
+      rect.setAttribute("x", String(x)); rect.setAttribute("y", String(y)); rect.setAttribute("width", String(tw)); rect.setAttribute("height", String(th)); rect.setAttribute("rx", "5");
+      text.setAttribute("x", String(x + 8)); text.setAttribute("y", String(y + 15));
+      requestAnimationFrame(() => g.classList.add("on"));
+    };
+    requestAnimationFrame(step);
+  }
+
   // ---------- one time chart (Recharts) ----------
   // lines: { key, name, color, width, dash, dots, values, fmt, area, stroke, opacity, labels, labelFmt, hide, noTip, strong }
-  function TimeChart({ id, periods, lines, width, height, axisFmt, yDomain, band, refLine, markers, ends, grain, extraTip, stack, rightPad }) {
+  function TimeChart({ id, periods, lines, width, height, axisFmt, yDomain, band, refLine, markers, ends, grain, extraTip, stack, rightPad, runner }) {
+    const plotRef = useRef(null), ran = useRef({ sig: null, w: 0 });
+    const run = runner && MOTION ? runner : null;
+    useEffect(() => {
+      if (!run || !width || width < 40) return undefined;
+      const seen = ran.current;
+      if (seen.sig === run.sig) {
+        // Same numbers, new width (a resize): the chart redrew, so the dot's label would sit wrong.
+        if (seen.w !== width) { const ov = plotRef.current && plotRef.current.querySelector(".tr-runner"); if (ov) ov.remove(); seen.w = width; }
+        return undefined;
+      }
+      const raf = requestAnimationFrame(() => { ran.current = { sig: run.sig, w: width }; runIn(plotRef.current, run); });
+      return () => cancelAnimationFrame(raf);
+    }, [run && run.sig, width]);
     const data = useMemo(() => periods.map((p, i) => {
       const row = { label: p.label, part: !!p.part, prevLabel: p.prevLabel };
       lines.forEach((l) => { row[l.key] = l.values[i] == null ? null : l.values[i]; });
@@ -250,7 +331,7 @@
     const main = shown.find((l) => l.strong) || shown[0];
     const summary = main ? C.lineSummary(main.name, periods.map((p) => p.label), main.values, main.fmt || axisFmt) +
       (shown.length > 1 ? " Also shows " + shown.filter((l) => l !== main).map((l) => l.name).join(", ") + "." : "") : "No lines to show.";
-    return html`<div className="tr-plot" data-el=${id + "-plot"} role="group" aria-label=${summary}>
+    return html`<div className="tr-plot" data-el=${id + "-plot"} role="group" aria-label=${summary} ref=${plotRef}>
       <${ComposedChart} width=${width} height=${height} data=${data} margin=${{ top: 18, right: right, bottom: 4, left: 0 }} accessibilityLayer=${true}
         title=${summary}
         syncId=${SYNC} syncMethod="value" ...${chartHover}>
@@ -261,12 +342,15 @@
         ${refLine ? html`<${ReferenceLine} y=${refLine.y} stroke=${CH.bad} strokeDasharray="4 4" strokeWidth=${2} ifOverflow="extendDomain"
           label=${{ value: refLine.label, position: "insideTopRight", fill: CH.bad, fontSize: 12, fontFamily: CH.font }} />` : null}
         <${Tooltip} content=${html`<${Tip} lines=${lines} grain=${grain} extra=${extraTip} />`} cursor=${{ stroke: CH.line2, strokeWidth: 1 }} isAnimationActive=${false} />
+        ${run ? lines.filter((l) => l.key === run.key && !l.hide).map((l) => html`<${Area} key=${"run-" + l.key} dataKey=${l.key} type="linear" stroke="none"
+              fill=${l.color} fillOpacity=${0.1} isAnimationActive=${false} connectNulls=${false} activeDot=${false} className="tr-run-area" legendType="none" />`) : null}
         ${lines.map((l) => (l.area
           ? html`<${Area} key=${l.key} dataKey=${l.key} type="linear" stroke=${l.stroke || "none"} strokeWidth=${l.width || 0} fill=${l.color} fillOpacity=${l.opacity == null ? 1 : l.opacity}
-              stackId=${stack ? "s" : undefined} hide=${!!l.hide} isAnimationActive=${MOTION} connectNulls=${false} activeDot=${false} name=${l.name} />`
+              stackId=${stack ? "s" : undefined} hide=${!!l.hide} isAnimationActive=${MOTION} animationDuration=${ANIM_MS} connectNulls=${false} activeDot=${false} name=${l.name} />`
           : html`<${Line} key=${l.key} dataKey=${l.key} type="linear" stroke=${l.color} strokeWidth=${l.width || 2} strokeDasharray=${l.dash ? "5 4" : undefined}
               dot=${l.dots ? partDot(l.color) : false} activeDot=${l.noTip ? false : { r: 4.5, stroke: CH.surface, strokeWidth: 2 }}
-              hide=${!!l.hide} isAnimationActive=${MOTION} connectNulls=${false} name=${l.name} strokeLinejoin="round"
+              className=${run && l.key === run.key ? "tr-run-line" : undefined}
+              hide=${!!l.hide} isAnimationActive=${MOTION && !(run && l.key === run.key)} animationDuration=${ANIM_MS} connectNulls=${false} name=${l.name} strokeLinejoin="round"
               label=${l.labels ? pointLabel(l.labels, l.labelFmt || axisFmt, l.labelColor) : false} />`))}
         ${(markers || []).map((m) => html`<${ReferenceDot} key=${"m" + m.i} x=${periods[m.i].label} y=${m.y} r=${5} fill=${m.color || CH.main} stroke=${CH.surface} strokeWidth=${2} ifOverflow="visible" />`)}
         ${ends && ends.length ? html`<${Customized} component=${html`<${EndLabels} ends=${ends} />`} />` : null}
@@ -339,11 +423,12 @@
         onClick=${() => onOpen && onOpen(on ? null : t.key)}
         title=${(t.prevText ? "Previous period " + t.prevText + ". " : "") + (on ? "Click to close its chart." : "Click to see its chart.")}>
       <span className="kpi-label">${t.label}</span>
-      <span className="kpi-value" data-el=${"tr-kpi-" + t.key + "-value"}>${t.value}</span><span className="kpi-unit">${t.unit}</span>
+      <span className="kpi-value" data-el=${"tr-kpi-" + t.key + "-value"}>${t.value === "…" ? html`<span className="sk-num" aria-label="Loading"></span>` : t.value}</span><span className="kpi-unit">${t.unit}</span>
       <span className="kpi-foot">${t.badge ? html`<span className=${"kpi-badge " + t.badge.tone}>${t.badge.text}</span><span className="kpi-note">${compareText}</span>`
         : html`<span className="kpi-note">${t.note || ""}</span>`}</span>
-      <span data-el=${"tr-kpi-" + t.key + "-spark"}><${Spark} cur=${t.spark && t.spark.cur} prev=${t.spark && t.spark.prev} labels=${t.spark && t.spark.labels}
-        fmt=${t.spark && t.spark.fmt} color=${CH.metric[t.key] || CH.main} /></span>
+      <span data-el=${"tr-kpi-" + t.key + "-spark"}>${t.value === "…" && !t.spark ? html`<span className="kpi-spark-box"><span className="tr-skel" style=${{ display: "block", height: "64px" }}></span></span>`
+        : html`<${Spark} cur=${t.spark && t.spark.cur} prev=${t.spark && t.spark.prev} labels=${t.spark && t.spark.labels}
+        fmt=${t.spark && t.spark.fmt} color=${CH.metric[t.key] || CH.main} />`}</span>
       <span className="tr-open-hint" aria-hidden="true">${on ? "Close chart" : "Open chart"}</span>
     </button>`;
     })}</div>
@@ -353,24 +438,28 @@
   // ---------- the net sales tree ----------
   const TREE = ["net", "orders", "aov", "asp", "atq"];
   const KIDS = [["net", ["orders", "aov"]], ["aov", ["asp", "atq"]]];
-  function Box({ b, open, onOpen, style, compact }) {
+  function Box({ b, open, onOpen, style, compact, skel }) {
     const on = open === b.key;
+    const wait = skel || b.value === "…";
     return html`<button type="button" className=${"panel kpi tr-box" + (on ? " on" : "")} style=${style} data-el=${"tr-tree-box-" + b.key}
         aria-pressed=${on} aria-controls=${on ? "tr-tree-open" : undefined} onClick=${() => onOpen(on ? null : b.key)}>
       <span className="kpi-label">${b.label}</span>
-      <span className="kpi-value" data-el=${"tr-tree-box-" + b.key + "-value"}>${b.value}</span><span className="kpi-unit">${b.unit}</span>
+      <span className="kpi-value" data-el=${"tr-tree-box-" + b.key + "-value"}>${wait ? html`<span className="sk-num"></span>` : b.value}</span><span className="kpi-unit">${b.unit}</span>
       <span className="kpi-foot">${b.badge ? html`<span className=${"kpi-badge " + b.badge.tone}>${b.badge.text}</span><span className="kpi-note">${b.compareText}</span>`
         : html`<span className="kpi-note">${b.note || ""}</span>`}</span>
-      ${compact ? null : html`<${Spark} cur=${b.spark && b.spark.cur} prev=${b.spark && b.spark.prev} color=${CH.metric[b.key]} mini=${true} />`}
+      ${compact ? null : wait && !b.spark ? html`<span className="kpi-spark-box"><span className="tr-skel" style=${{ display: "block", height: "26px" }}></span></span>`
+        : html`<${Spark} cur=${b.spark && b.spark.cur} prev=${b.spark && b.spark.prev} color=${CH.metric[b.key]} mini=${true} />`}
       <span className="tr-open-hint">${on ? "Showing below. Click again to close" : "Click to see each " + (b.grainWord || "day")}</span>
     </button>`;
   }
-  function TreeLayout({ boxes, path, open, onOpen, width }) {
+  function TreeLayout({ boxes, path, open, onOpen, width, grow, skel }) {
     const hot = new Set(path);
+    const cls = (base) => base + (grow ? " grow" : "") + (skel ? " is-skel" : "");
+    const at = (k) => ({ "--i": TREE.indexOf(k) });
     if (width < 760) {
-      const pair = (a, b) => html`<div className="tr-tree-pair">${[a, b].map((k) => html`<${Box} key=${k} b=${boxes[k]} open=${open} onOpen=${onOpen} compact=${width < 420} />`)}</div>`;
-      return html`<div className="tr-tree tr-tree-stack" data-el="tr-tree-boxes">
-        <${Box} b=${boxes.net} open=${open} onOpen=${onOpen} />
+      const pair = (a, b) => html`<div className="tr-tree-pair">${[a, b].map((k) => html`<${Box} key=${k} b=${boxes[k]} open=${open} onOpen=${onOpen} compact=${width < 420} style=${at(k)} skel=${skel} />`)}</div>`;
+      return html`<div className=${cls("tr-tree tr-tree-stack")} data-el="tr-tree-boxes">
+        <${Box} b=${boxes.net} open=${open} onOpen=${onOpen} style=${at("net")} skel=${skel} />
         <p className=${"tr-eq" + (hot.has("orders") || hot.has("aov") ? " hot" : "")} data-el="tr-tree-link-net">Net sales = Orders × AOV</p>
         ${pair("orders", "aov")}
         <p className=${"tr-eq" + (hot.has("asp") || hot.has("atq") ? " hot" : "")} data-el="tr-tree-link-aov">AOV = ASP × ATQ</p>
@@ -396,10 +485,10 @@
       const gx = (pos[kids[0]][0] + bw + pos[kids[1]][0]) / 2;
       links.push(html`<text key=${parent + "x"} x=${gx} y=${pos[kids[0]][1] + bh / 2 + 7} textAnchor="middle" fontSize="22" fill=${CH.text2} fontFamily=${CH.font}>×</text>`);
     });
-    return html`<div className="tr-tree" data-el="tr-tree-boxes" style=${{ position: "relative", height: H + "px" }}>
+    return html`<div className=${cls("tr-tree")} data-el="tr-tree-boxes" style=${{ position: "relative", height: H + "px" }}>
       <svg width=${width} height=${H} className="tr-tree-links" aria-hidden="true">${links}</svg>
-      ${TREE.map((k) => html`<${Box} key=${k} b=${boxes[k]} open=${open} onOpen=${onOpen}
-        style=${{ position: "absolute", left: Math.round(pos[k][0]) + "px", top: pos[k][1] + "px", width: bw + "px", height: bh + "px" }} />`)}
+      ${TREE.map((k) => html`<${Box} key=${k} b=${boxes[k]} open=${open} onOpen=${onOpen} skel=${skel}
+        style=${{ position: "absolute", left: Math.round(pos[k][0]) + "px", top: pos[k][1] + "px", width: bw + "px", height: bh + "px", "--i": TREE.indexOf(k) }} />`)}
     </div>`;
   }
   // The opened chart: one metric for every period, the previous period dashed.
@@ -419,8 +508,11 @@
       lines.push({ key: "day", name: "Each day", color: CH.soft, width: 2, values: o.values, fmt: o.fmt, hide: hidden.has("day") });
       lines.push({ key: "avg", name: "7-day average", color: CH.main, width: 3.5, values: o.avgValues, fmt: o.fmt, strong: true, hide: hidden.has("avg") });
     } else {
+      // With look B the running dot names the latest value, so the line's own "last" label steps aside.
+      const marks = marksOf(o.values);
+      if (MOTION) marks.forEach((v, k) => { if (v === "last") marks.delete(k); });
       lines.push({ key: "day", name: isNet ? "Net sales" : o.title.replace(/ each (day|week|month)$/, ""), color: color, width: 3, dots: !small && o.values.length <= 31,
-        values: o.values, fmt: o.fmt, labels: marksOf(o.values), labelFmt: o.axisFmt, hide: hidden.has("day"), strong: true });
+        values: o.values, fmt: o.fmt, labels: marks, labelFmt: o.axisFmt, hide: hidden.has("day"), strong: true });
     }
     // Net sales: mark the best and the worst day on the daily line.
     const markers = [];
@@ -439,6 +531,15 @@
     if (o.compare) series.push({ name: o.prevName, unit: o.unit, values: o.prevValues, fmt: o.fmt });
     const table = C.tableOf(o.periods, series, o.fmt, o.grain === "day" ? "Day" : o.grain === "week" ? "Week" : "Month");
     const ends = o.compare && !hidden.has("prev") && !isNet && ok(lastOf(o.prevValues)) ? [{ key: "prev", text: o.axisFmt(lastOf(o.prevValues)) }] : null;
+    // Look B: the main line (the 7-day average on net sales) draws, its area fills, a dot runs to the latest value.
+    const runKey = hero ? "avg" : "day";
+    const runVals = hero ? o.avgValues : o.values;
+    let lastI = -1;
+    (runVals || []).forEach((v, i) => { if (ok(v)) lastI = i; });
+    const runner = o.st && o.st.status === "ok" && lastI >= 0 && !hidden.has(runKey) ? {
+      key: runKey, color: hero ? CH.main : color,
+      sig: [o.key, o.grain, (o.periods[0] || {}).label, o.periods.length, (runVals || []).join(",")].join("|"),
+      text: o.periods[lastI].label + ": " + o.fmt(runVals[lastI]) } : null;
     const close = html`<button type="button" className="tr-x" data-el=${at + "-close"} onClick=${onClose} aria-label=${"Close the " + o.title + " chart"}>Close ×</button>`;
     return html`<div id=${at} data-el=${at} className="tr-open" ref=${ref}>
       <${Card} id=${cid} title=${o.title} sub=${o.sub} table=${table} st=${o.st} h=${small ? 240 : 300}
@@ -447,20 +548,33 @@
         switches=${o.summary ? html`<p className="tr-sum" data-el=${at + "-summary"}>${o.summary}</p>` : null}
         foot=${o.note}>
         <${TimeChart} id=${cid} periods=${o.periods} lines=${lines} width=${w - 36} height=${small ? 240 : isNet ? 320 : 280} axisFmt=${o.axisFmt}
-          markers=${markers} ends=${ends} grain=${o.grain} rightPad=${ends ? 70 : 24} />
+          markers=${markers} ends=${ends} grain=${o.grain} rightPad=${ends ? 70 : 24} runner=${runner} />
       </${Card}>
     </div>`;
   }
 
-  function Tree({ boxes, path, open, onOpen, chart, st, note, sub }) {
+  function Tree({ boxes, path, open, onOpen, chart, st, note, sub, anim }) {
     const [ref, w] = useSize();
     const s = st || { status: "ok" };
+    // The boxes grow in, top box first, once each time new numbers land (anim counts finished loads).
+    const [grow, setGrow] = useState(false);
+    const grown = useRef(null);
+    useEffect(() => {
+      if (s.status !== "ok" || anim == null || grown.current === anim) return;
+      grown.current = anim;
+      if (!MOTION) return;
+      setGrow(true);
+      setTimeout(() => setGrow(false), 1100);
+    }, [s.status, anim]);
     let body;
-    if (s.status === "loading" && !s.stale) body = html`<div data-el="tr-tree-skeleton" aria-busy="true"><${Skeleton} h=${w < 760 ? 520 : 620} /></div>`;
+    // Loading: the same five boxes, grey, where the numbers will be.
+    if (s.status === "loading" && !s.stale) body = w >= 40 ? html`<div data-el="tr-tree-skeleton" aria-busy="true" aria-hidden="true" style=${{ pointerEvents: "none" }}>
+        <${TreeLayout} boxes=${boxes} path=${[]} open=${null} onOpen=${() => {}} width=${Math.max(0, w - 36)} skel=${true} /></div>`
+      : html`<div data-el="tr-tree-skeleton" aria-busy="true"><${Skeleton} h=${620} /></div>`;
     else if (s.status === "error") body = html`<div className="chart-empty tr-state" data-el="tr-tree-error" style=${{ minHeight: "200px" }}>${s.error || "Couldn't load the tree."}
       ${s.onRetry ? html` <button type="button" className="tv-toggle" onClick=${s.onRetry}>Retry</button>` : null}</div>`;
     else if (s.status === "empty") body = html`<p className="chart-empty tr-state" data-el="tr-tree-empty" style=${{ minHeight: "160px" }}>${s.emptyText}</p>`;
-    else body = html`<div className=${s.status === "loading" ? "w-stale" : ""}><${TreeLayout} boxes=${boxes} path=${path} open=${open} onOpen=${onOpen} width=${Math.max(0, w - 36)} />
+    else body = html`<div className=${s.status === "loading" ? "w-stale" : ""}><${TreeLayout} boxes=${boxes} path=${path} open=${open} onOpen=${onOpen} width=${Math.max(0, w - 36)} grow=${grow} />
       ${note ? html`<p className="drv-note" data-el="tr-tree-sentence">${note}</p>` : null}</div>`;
     return html`<div data-el="tr-tree" ref=${ref}>
       <figure className="panel trend-card tr-tree-card" id="tr-tree-card">

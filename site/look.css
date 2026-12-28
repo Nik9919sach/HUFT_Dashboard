@@ -1,0 +1,120 @@
+/* Loading look and motion (28 Dec 2026). Skeleton boxes, the Home card trend lines, Trends' line run, RCA's case steps and Settings' run end. Every animation runs once
+   and ends within about a second; none runs when the device asks for reduced motion (bottom of file). */
+
+:root { --sk-base: #ecebe7; --sk-shine: #f7f6f3; --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); }
+
+/* ---------- skeleton: soft grey blocks with a light moving shine ---------- */
+@keyframes sk-shine { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+.sk, .is-skel .num, .is-skel .card-unit, .is-skel .cmp-val, .is-skel .ctx, .is-skel .cmp-bar > span, .tr-skel, .tr-skel-insight,
+.sk-num, .is-skel .kpi-value, .is-skel .kpi-unit {
+  background-color: var(--sk-base);
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--sk-shine) 50%, rgba(255, 255, 255, 0) 100%);
+  background-size: 50% 100%; background-repeat: no-repeat;
+  animation: sk-shine 1.3s linear infinite;
+}
+.sk { display: inline-block; border-radius: 6px; color: transparent !important; vertical-align: middle; }
+.sk-line { height: 0.95em; min-width: 24px; }
+.is-skel { pointer-events: none; }
+.is-skel .num, .is-skel .card-unit, .is-skel .cmp-val, .is-skel .kpi-value, .is-skel .kpi-unit { color: transparent !important; border-radius: 6px; }
+.is-skel .ctx { color: transparent; border-top-color: var(--line); background-clip: content-box; }
+.is-skel .cmp-bar > span { width: 100% !important; }
+/* a trend slot whose line has not come yet: a thin grey bar with the same shine */
+.card-trend:empty::before { content: ""; flex: 1; height: 10px; border-radius: 6px; background-color: var(--sk-base);
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--sk-shine) 50%, rgba(255, 255, 255, 0) 100%);
+  background-size: 50% 100%; background-repeat: no-repeat; animation: sk-shine 1.3s linear infinite; }
+.is-skel .plogo, .is-skel img { opacity: 0.35; filter: grayscale(1); }
+.is-skel .card-more { display: none; }
+.is-skel td .sk { height: 0.9em; }
+.hbar-fill.sk { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.funnel-bar > .sk { display: block; height: 100%; border-radius: 0 4px 4px 0; }
+.insight-icon.sk { background-color: var(--sk-base); }
+.is-skel .insight { border-left-color: var(--line); }
+
+/* ---------- Home: the trend slot under each card number ---------- */
+.card-trend { display: flex; align-items: center; gap: 8px; height: 30px; margin-top: 6px; }
+.card-trend .trend-spark { flex: 1; min-width: 40px; height: 26px; overflow: visible; }
+.trend-graphic { flex: 1; }
+.spark-area { fill-opacity: 0.10; stroke: none; }
+.spark-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.chg { font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; cursor: help; }
+.chg-good { background: #e6f4ee; color: #0b6b4a; }
+.chg-bad { background: #fbeaea; color: #a1231b; }
+.chg-flat { background: var(--page-bg); color: var(--text-2); }
+.chg-none { padding: 0; }
+
+/* The number lands, the line draws, the chip pops. Cards in a row start 30 ms apart. */
+@keyframes num-land { from { opacity: 0.2; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes line-draw { from { stroke-dashoffset: 1; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes chip-pop { 0% { opacity: 0; transform: scale(0.6); } 70% { opacity: 1; transform: scale(1.08); } 100% { opacity: 1; transform: scale(1); } }
+.cards:not(.is-skel) .card-value .num { display: inline-block; animation: num-land 0.35s var(--ease-out) both; }
+.card-trend.go .spark-line { animation: line-draw 0.55s ease-out both; animation-delay: calc(var(--i, 0) * 30ms + 120ms); }
+.card-trend.go .spark-area { animation: fade-in 0.35s ease-out both; animation-delay: calc(var(--i, 0) * 30ms + 450ms); }
+.card-trend.go .chg { animation: chip-pop 0.3s ease-out both; animation-delay: calc(var(--i, 0) * 30ms + 500ms); }
+
+/* ---------- Trends ---------- */
+.tr-skel { border-radius: 8px; position: relative;
+  background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, var(--sk-shine) 50%, rgba(255, 255, 255, 0) 100%),
+    repeating-linear-gradient(to bottom, transparent 0, transparent 47px, rgba(21, 21, 21, 0.05) 47px, rgba(21, 21, 21, 0.05) 48px);
+  background-size: 50% 100%, 100% 100%; background-repeat: no-repeat, repeat; }
+.tr-skel-insight { border-left-color: var(--line); }
+.sk-num { display: inline-block; width: 60%; height: 0.95em; border-radius: 6px; color: transparent; }
+.sk-unit { display: inline-block; width: 45%; height: 0.8em; border-radius: 5px; }
+.tr-box.sk-box { cursor: default; }
+/* B: the opened chart's line draws, the area under it fills, a dot runs to the latest point */
+.tr-run-area { opacity: 1; }
+.tr-run-area.go { animation: fade-in 0.4s ease-out both; animation-delay: 0.45s; }
+.tr-runner { pointer-events: none; position: absolute; inset: 0; overflow: visible; }
+.tr-runner-tip rect { fill: var(--ink); }
+.tr-runner-tip text { fill: var(--white); font: 500 12px var(--font); }
+.tr-runner-tip { opacity: 0; transition: opacity 0.25s ease-out; }
+.tr-runner-tip.on { opacity: 1; }
+/* the tree boxes grow in, top box first */
+@keyframes box-grow { from { opacity: 0; transform: translateY(8px) scale(0.94); } to { opacity: 1; transform: none; } }
+.tr-tree.grow .tr-box { animation: box-grow 0.4s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 80ms); }
+.tr-tree.grow .tr-tree-links { animation: fade-in 0.4s ease-out both; animation-delay: 0.3s; }
+
+/* ---------- RCA: the case steps join on a timeline and tick one by one ---------- */
+.rca-steps { position: relative; display: flex; justify-content: space-between; margin: 16px 0 2px; padding: 0 4px; list-style: none; }
+.rca-steps::before, .rca-steps::after { content: ""; position: absolute; top: 13px; left: 30px; right: 30px; height: 2px; background: var(--line-strong); }
+.rca-steps::after { background: var(--orange); transform-origin: left; right: calc(30px + (100% - 60px) * (1 - var(--fill, 0))); }
+.rca-step { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 60px; }
+.rca-step-btn { font: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-2); background: none; border: 0; padding: 0; cursor: pointer; font-size: 12px; }
+.rca-step-btn:hover { color: var(--ink); }
+.rca-step.is-done .rca-step-btn { color: var(--ink); }
+.rca-step-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--white); border: 2px solid var(--orange); box-sizing: border-box; }
+.rca-step-dot svg { width: 15px; height: 15px; fill: none; stroke: var(--mark); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.rca-step.is-done .rca-step-dot { background: var(--orange); }
+.rca-step.is-done .rca-step-dot svg { stroke: var(--white); }
+.rca-step.is-skip .rca-step-dot { border-color: var(--line-strong); }
+.rca-step.is-skip .rca-step-dot svg { stroke: var(--line-strong); }
+@keyframes tick-draw { from { stroke-dashoffset: 1; } }
+@keyframes line-grow { from { transform: scaleX(0); } }
+.rca-steps.go::after { animation: line-grow 0.9s linear both; }
+.rca-steps.go .rca-step-dot { animation: chip-pop 0.3s ease-out both; animation-delay: calc(var(--i, 0) * 180ms); }
+.rca-steps.go .rca-step-dot path { stroke-dasharray: 1; animation: tick-draw 0.25s ease-out both; animation-delay: calc(var(--i, 0) * 180ms + 150ms); }
+.rca-in > .rca-card { animation: num-land 0.35s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 60ms); }
+.rca-skel-card { min-height: 120px; display: grid; gap: 12px; align-content: start; }
+.rca-skel-card .sk { height: 14px; }
+
+/* ---------- Settings: a smooth run bar and a check mark when a run ends ---------- */
+.set-bar-fill { transition: width 0.95s linear; }
+.set-done { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #8fd4b4; }
+.set-done svg { width: 28px; height: 28px; flex: none; }
+.set-done circle { fill: none; stroke: #8fd4b4; stroke-width: 2.2; }
+.set-done path { fill: none; stroke: #8fd4b4; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.set-done.go circle { stroke-dasharray: 1; animation: tick-draw 0.45s ease-out both; }
+.set-done.go path { stroke-dasharray: 1; animation: tick-draw 0.3s ease-out both; animation-delay: 0.4s; }
+.set-done.go { animation: fade-in 0.2s ease-out both; }
+.set-skel { display: grid; gap: 10px; }
+.set-run .sk { background-color: #3d3b37; background-image: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, #4f4c47 50%, rgba(255, 255, 255, 0) 100%); }
+.set-list .set-skel { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.set-skel .sk { height: 14px; }
+
+/* ---------- reduced motion: final state at once, and the skeleton stays still ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sk, .is-skel *, .card-trend::before, .tr-skel, .tr-skel-insight, .sk-num, .card-trend *, .cards .num, .tr-tree .tr-box, .tr-tree-links, .tr-run-area,
+  .rca-steps *, .rca-steps::after, .rca-in > .rca-card, .set-done, .set-done *, .set-bar-fill { animation: none !important; transition: none !important; }
+  .tr-runner { display: none; }
+}
+body.shot .sk, body.shot .card-trend *, body.shot .cards .num { animation: none !important; }
