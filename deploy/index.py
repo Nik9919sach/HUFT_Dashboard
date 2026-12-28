@@ -2,7 +2,6 @@
 
 At start the sales copy is unpacked to the machine's temporary folder (it is only ever read). Accounts and
 RCA cases are in Postgres (DATABASE_URL), because nothing written here is kept."""
-import gzip
 import hmac
 import json
 import os
@@ -10,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import time
+from compression import zstd
 from datetime import time as clock_time
 from pathlib import Path
 
@@ -25,7 +25,7 @@ def _unpack():
     for name in ("huft.db", "state.db"):
         dest, part = WORK / name, WORK / (name + ".part")
         if not dest.exists():
-            with gzip.open(DATA / (name + ".gz"), "rb") as src, open(part, "wb") as out:
+            with zstd.open(DATA / (name + ".zst"), "rb") as src, open(part, "wb") as out:
                 shutil.copyfileobj(src, out, 4 << 20)
             part.replace(dest)
 
@@ -41,6 +41,7 @@ def _make():
     from flask import request
     from werkzeug.middleware.proxy_fix import ProxyFix
 
+    from api import db as dbmod
     from api.app import create_app
     from api.auth.guard import guard
     from api.config import Config
@@ -50,12 +51,15 @@ def _make():
 
     started = time.perf_counter()
     _unpack()
+    # The biggest table stays in memory: the temporary folder also has to hold the Python packages.
+    listed, keep = dbmod.hold_in_memory(zstd.decompress((DATA / "listed.db.zst").read_bytes()), "listed")
     info = json.loads((DATA / "info.json").read_text(encoding="utf-8"))
     cfg = Config(data_db=str(WORK / "huft.db"), auth_db=_need("DATABASE_URL"), secret_key=_need("HUFT_SECRET_KEY").encode(),
-                 secure_cookie=True, held_dir=str(DATA / "held"), listed_db=str(DATA / "listed.db"), view_only=info["published"])
+                 secure_cookie=True, held_dir=str(DATA / "held"), listed_db=listed, view_only=info["published"])
     engine = EngineConfig(run_time=clock_time(7), data_dir=WORK, out_dir=DATA, db_path=WORK / "state.db",
                           credentials_file=WORK / "none.json", dashboard_db=WORK / "huft.db", code=info.get("code"))
     app = create_app(cfg, engine)
+    app.config["KEEP"] = keep
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)       # the visitor's address, for the sign-in lockout
 
     @app.get("/api/v1/daily")

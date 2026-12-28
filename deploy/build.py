@@ -9,10 +9,12 @@ import os
 import shutil
 import sys
 import urllib.request
+from compression import zstd
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+LEVEL = 15
 sys.path.insert(0, str(ROOT))
 
 
@@ -59,18 +61,27 @@ def main():
         fetch(f"data/{latest['folder']}/{name}", dest)
         if dest.stat().st_size != size:
             sys.exit(f"{name} did not arrive whole")
-    # Only a little space to unpack in at start: half the data stays in the package, ready to read.
+    # Vercel allows about 225 MB for code and data together, so pack tighter than the upload did. The
+    # biggest table goes in a file of its own, which index.py keeps in memory.
     from scripts.split_online_data import split
-    packed, plain = app / "data" / "huft.db.gz", HERE / "huft.db"
-    with gzip.open(packed, "rb") as src, open(plain, "wb") as out:
-        shutil.copyfileobj(src, out, 4 << 20)
-    split(plain, app / "data" / "listed.db")
-    with open(plain, "rb") as src, gzip.open(packed, "wb", 6) as out:
-        shutil.copyfileobj(src, out, 4 << 20)
-    print(f"To unpack at start: {plain.stat().st_size / 1e6:.0f} MB")
-    plain.unlink()
+    data, plain = app / "data", HERE / "work"
+    shutil.rmtree(plain, ignore_errors=True)
+    plain.mkdir()
+    for name in ("huft.db", "state.db"):
+        with gzip.open(data / (name + ".gz"), "rb") as src, open(plain / name, "wb") as out:
+            shutil.copyfileobj(src, out, 4 << 20)
+        (data / (name + ".gz")).unlink()
+    split(plain / "huft.db", plain / "listed.db")
+    level = {zstd.CompressionParameter.compression_level: LEVEL, zstd.CompressionParameter.nb_workers: os.cpu_count() or 1}
+    for path in sorted(plain.iterdir()):
+        with open(path, "rb") as src, zstd.open(data / (path.name + ".zst"), "wb", options=level) as out:
+            shutil.copyfileobj(src, out, 4 << 20)
+        print(f"  {path.name}: {path.stat().st_size / 1e6:.0f} MB, packed {(data / (path.name + '.zst')).stat().st_size / 1e6:.0f} MB")
+    shutil.rmtree(plain)
     size = sum(p.stat().st_size for p in app.rglob("*") if p.is_file()) / 1e6
-    print(f"Code and data in the package: {size:.0f} MB")
+    print(f"Code and data in the package: {size:.0f} MB of about 200 MB")
+    if size > 200:
+        sys.exit("Too big for Vercel. Publish fewer months.")
     info = latest["info"] | {"code": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None}
     (app / "data" / "info.json").write_text(json.dumps(info), encoding="utf-8")
     print(f"Sales copy {latest['folder']}: {len(latest['files'])} files, {sum(latest['files'].values()) / 1e6:.0f} MB")

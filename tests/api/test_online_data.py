@@ -90,17 +90,27 @@ def test_a_value_that_would_change_stops_the_build(tmp_path):
         online.build(src, tmp_path / "online")
 
 
-def test_the_listed_table_can_sit_in_its_own_file(pair, tmp_path, monkeypatch):
+@pytest.mark.parametrize("in_memory", [False, True])
+def test_the_listed_table_can_sit_apart(pair, tmp_path, monkeypatch, in_memory):
     small = pair[1]
     before = rows(small, "fact_listed")
     size = Path(small).stat().st_size
     other = tmp_path / "listed.db"
     split(small, other)
     assert Path(small).stat().st_size < size and before
-    monkeypatch.setattr(dbmod, "LISTED_DB", str(other))
+    held_open = None
+    where = str(other)
+    if in_memory:
+        where, held_open = dbmod.hold_in_memory(other.read_bytes(), "listed_test")
+        other.unlink()
+    monkeypatch.setattr(dbmod, "LISTED_DB", where)
     conn = dbmod.open_data_ro(str(small))
     got = sorted(conn.execute("SELECT * FROM fact_listed").fetchall())
     assert got == sorted(before)
     with pytest.raises(sqlite3.OperationalError):
         conn.execute("DELETE FROM fact_sales_c")
+    with pytest.raises(sqlite3.OperationalError):
+        conn.execute("DELETE FROM listed.fact_listed_c")
     conn.close()
+    if held_open:
+        held_open.close()

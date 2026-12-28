@@ -40,3 +40,4 @@ scale_out/
 # Vercel: made by deploy/build.py, holds client data
 deploy/app/
 deploy/public/
+deploy/work/

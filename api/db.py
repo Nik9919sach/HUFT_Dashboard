@@ -105,14 +105,27 @@ def open_data_rw(path):
     return conn
 
 
-LISTED_DB = None        # set by create_app from Config.listed_db: fact_listed in a file of its own (online)
+LISTED_DB = None        # set by create_app from Config.listed_db: fact_listed in a file of its own, or in memory (online)
+
+
+def hold_in_memory(raw, name):
+    """Keep a database (its bytes) in memory, shared by every connection of this process. Returns its
+    address, for LISTED_DB, and the connection that must stay open to keep it."""
+    address = f"file:/{name}?vfs=memdb"
+    keep = sqlite3.connect(address, uri=True, check_same_thread=False)
+    src = sqlite3.connect(":memory:")
+    src.deserialize(raw)
+    src.backup(keep)
+    src.close()
+    return address, keep
 
 
 def open_data_ro(path):
     """For the API: refuses writes, and fails if the file is missing."""
     conn = sqlite3.connect(f"file:{Path(path).as_posix()}?mode=ro", uri=True)
     if LISTED_DB:
-        conn.execute("ATTACH ? AS listed", (f"file:{Path(LISTED_DB).as_posix()}?mode=ro&immutable=1",))
+        conn.execute("ATTACH ? AS listed", (LISTED_DB if LISTED_DB.startswith("file:")
+                                             else f"file:{Path(LISTED_DB).as_posix()}?mode=ro&immutable=1",))
         conn.execute(conn.execute("SELECT sql FROM listed.listed_view").fetchone()[0])
     conn.execute("PRAGMA query_only=ON")
     return conn
