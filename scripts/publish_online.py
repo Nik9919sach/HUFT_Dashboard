@@ -3,9 +3,10 @@
     python scripts/publish_online.py [config.toml]             make the small copy, check it, send it to Vercel
     python scripts/publish_online.py [config.toml] --local     the same, but only into dist/online-store
 
-Reads two environment variables: BLOB_READ_WRITE_TOKEN (the private Blob store) and, if set,
+Asks for the private store's key, or reads it from BLOB_READ_WRITE_TOKEN. If it is set, also uses
 VERCEL_DEPLOY_HOOK (an address that makes Vercel build again, so the new days show). Each publish goes to
 its own folder and data/latest.json is switched last, so a build never sees half of one. The two newest are kept."""
+import getpass
 import gzip
 import json
 import os
@@ -67,9 +68,16 @@ def main(argv):
     from engine.config import load as load_engine
     args = [a for a in argv if a != "--local"]
     config = args[0] if args else str(ROOT / "config.toml")
-    token = os.environ.get("BLOB_READ_WRITE_TOKEN")
-    if "--local" not in argv and not token:
-        sys.exit("Set BLOB_READ_WRITE_TOKEN first (Vercel, Storage, your Blob store).")
+    token = None
+    if "--local" not in argv:
+        try:
+            import vercel.blob       # noqa: F401
+        except ImportError:
+            sys.exit("Install the Vercel package first:  python -m pip install vercel")
+        token = (os.environ.get("BLOB_READ_WRITE_TOKEN")
+                 or getpass.getpass("Paste BLOB_READ_WRITE_TOKEN from Vercel (it stays hidden), then Enter: ")).strip().strip('"')
+        if not token.startswith("vercel_blob_rw_"):
+            sys.exit("That is not a Blob token. It starts with vercel_blob_rw_")
     out = ROOT / "dist" / "online-pack"
     note = latest(pack(load(config).data_db, load_engine(config).db_path, out), datetime.now())
     print(f"{sum(note['files'].values()) / 1e6:.0f} MB to send")

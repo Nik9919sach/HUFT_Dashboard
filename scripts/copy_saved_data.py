@@ -3,7 +3,8 @@
     python scripts/copy_saved_data.py up     config.toml      laptop -> online, once, into empty tables
     python scripts/copy_saved_data.py down   some/folder      online -> auth.db and rca.db in that folder (a backup)
 
-The online address is read from the environment variable DATABASE_URL. Open sign-ins are not copied."""
+Asks for the online address, or reads it from the environment variable DATABASE_URL. Open sign-ins are not copied."""
+import getpass
 import os
 import sqlite3
 import sys
@@ -63,7 +64,9 @@ def down(url, folder):
 if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] not in ("up", "down"):
         sys.exit(__doc__)
-    address = os.environ.get("DATABASE_URL") or sys.exit("Set DATABASE_URL first (Supabase, Connect, Transaction pooler).")
+    address = (os.environ.get("DATABASE_URL") or getpass.getpass("Paste the online database address (it stays hidden), then Enter: ")).strip().strip('"')
+    if not pg.is_pg(address):
+        sys.exit("That is not a database address. It starts with postgresql://")
     if sys.argv[1] == "up":
         from api.config import load
         cfg = load(sys.argv[2])
