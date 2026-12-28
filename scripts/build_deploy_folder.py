@@ -1,53 +1,48 @@
-"""Build the demo folder for Vercel: the dashboard page, its scripts, images and data files.
+"""Build the page folder for Vercel: the dashboard page with every script, style and image it loads.
 
-Unlike the single file (scripts/build_single_file.py), the data stays in separate files,
-so Home keeps its fast first screen (it draws from summaries/latest/ first) and Vercel
-compresses the files when it sends them. There is no dashboard service behind it, so the
-Settings page says it works on the live server.
-
-The folder contains HUFT data. Run from the project root, after the summaries are built:
+The folder holds no HUFT data. The page gets its sign-in and its numbers from the dashboard service
+(python -m api.serve), so on its own the folder only shows the sign-in screen. To use it, the address
+it is served from must send /api/ on to a running service. Run from the project root:
     python -m scripts.build_deploy_folder [target folder, default dist/deploy]
 """
+import re
 import shutil
 import sys
 from pathlib import Path
 
-from scripts.build_single_file import IMAGES, SCRIPTS
-
 ROOT = Path(__file__).resolve().parent.parent
 SITE = ROOT / "site"
-DATA_FILES = ["sales.json", "products.json", "listing.json", "sizes.json", "supply.json", "geo.json",
-              "latest/sales.json", "latest/listing.json", "latest/sizes.json"]
-OFFLINE_NOTE = "The engine is not running, so Settings is read-only. Start the service to link folders."
-DEMO_SETTINGS_NOTE = ("This is a demo copy with fixed data. Settings and daily loading work on the live "
-                      "dashboard server.")
+OFFLINE_NOTE = ("Not connected to the dashboard service, so Settings cannot be shown. "
+                "Start it with python -m api.serve.")
+DEMO_SETTINGS_NOTE = "Not connected to the dashboard server, so Settings cannot be shown. Please try again later."
+
+
+def page_files(html):
+    """What index.html loads, what Trends loads when it is opened, and the images."""
+    used = re.findall(r'(?:src|href)="(?!https?:|/|#|data:)([^"?]+)', html)
+    trends = (SITE / "trends.js").read_text(encoding="utf-8")
+    later = re.findall(r'"([\w./-]+\.js)', re.search(r"const VENDOR = \[(.*?)\];", trends, re.S).group(1))
+    images = [p.relative_to(SITE).as_posix() for p in (SITE / "img").iterdir() if p.is_file()]
+    return sorted(set(used + later + images + ["vendor/LICENSES.txt"]))
 
 
 def build(target=None):
     target = Path(target or ROOT / "dist" / "deploy")
-    missing = [p for p in DATA_FILES if not (SITE / "summaries" / p).exists()]
-    if missing:
-        sys.exit("Missing in site/summaries: " + ", ".join(missing) + ". Build the summaries first.")
-    if target.exists():
-        shutil.rmtree(target)
-    target.mkdir(parents=True)
-
     html = (SITE / "index.html").read_text(encoding="utf-8")
     if OFFLINE_NOTE not in html:
         sys.exit("Settings' offline note changed in site/index.html; update OFFLINE_NOTE here.")
+    files = page_files(html)
+    if target.exists():
+        shutil.rmtree(target)
+    target.mkdir(parents=True)
     (target / "index.html").write_text(html.replace(OFFLINE_NOTE, DEMO_SETTINGS_NOTE), encoding="utf-8")
-
-    for name in ["styles.css"] + SCRIPTS + list(IMAGES):
+    for name in files:
         dest = target / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(SITE / name, dest)
-    for name in DATA_FILES:
-        dest = target / "summaries" / name
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SITE / "summaries" / name, dest)
 
     size = sum(p.stat().st_size for p in target.rglob("*") if p.is_file()) / 1024 / 1024
-    print(f"Wrote {target} ({size:.1f} MB)")
+    print(f"Wrote {target} ({size:.1f} MB). No data in it: the page needs a running dashboard service.")
     return target
 
 
