@@ -55,7 +55,8 @@ def _make():
     listed, keep = dbmod.hold_in_memory(zstd.decompress((DATA / "listed.db.zst").read_bytes()), "listed")
     info = json.loads((DATA / "info.json").read_text(encoding="utf-8"))
     cfg = Config(data_db=str(WORK / "huft.db"), auth_db=_need("DATABASE_URL"), secret_key=_need("HUFT_SECRET_KEY").encode(),
-                 secure_cookie=True, held_dir=str(DATA / "held"), listed_db=listed, view_only=info["published"])
+                 secure_cookie=True, held_dir=str(DATA / "held"), listed_db=listed, view_only=info["published"],
+                 site_dir=str(HERE / "app" / "site"))
     engine = EngineConfig(run_time=clock_time(7), data_dir=WORK, out_dir=DATA, db_path=WORK / "state.db",
                           credentials_file=WORK / "none.json", dashboard_db=WORK / "huft.db", code=info.get("code"))
     app = create_app(cfg, engine)

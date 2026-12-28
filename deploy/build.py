@@ -1,4 +1,4 @@
-"""Vercel's build step: the page to public/, the code to app/, and the sales copy from private storage.
+"""Vercel's build step: the page and the code to app/, and the sales copy from private storage.
 
 The sales copy is put in storage by scripts/publish_online.py. It is never in Git. To try the build on
 this computer:  set HUFT_ONLINE_DATA to a folder made by publish_online.py --local, then
@@ -47,9 +47,10 @@ def local_folder(folder):
 
 def main():
     from scripts import build_deploy_folder
-    build_deploy_folder.build(HERE / "public")
     app = HERE / "app"
     shutil.rmtree(app, ignore_errors=True)
+    # The service sends the page itself, as on the laptop: Vercel only serves files that were there before the build.
+    build_deploy_folder.build(app / "site")
     skip = shutil.ignore_patterns("__pycache__", "generator", "*.db")
     for name in ("api", "engine", "pipeline"):
         shutil.copytree(ROOT / name, app / name, ignore=skip)
