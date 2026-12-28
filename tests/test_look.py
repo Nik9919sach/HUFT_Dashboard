@@ -52,3 +52,10 @@ def test_home_trend_lines_come_from_home_and_skip_stock():
     assert '"/home/sparks"' in APP
     js = re.search(r"const TREND_GROUP = \{\};(.*?)// Which way", APP, re.S).group(1)
     assert "STOCK_CARDS" not in js
+
+
+def test_home_lines_are_not_drawn_with_dashes():
+    # A dash on a stretched line (vector-effect: non-scaling-stroke) is measured in screen pixels,
+    # so it left a gap in the middle of every line. The line is uncovered from left to right instead.
+    assert not re.search(r"\.spark-line[^}]*stroke-dasharray", CSS)
+    assert "stroke-dashoffset" not in re.search(r"@keyframes line-draw \{(.*)\}", CSS).group(1)
