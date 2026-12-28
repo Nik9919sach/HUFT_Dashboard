@@ -85,7 +85,7 @@ The dataviz palette validator, light mode, on white:
 - Gridlines horizontal only, hairline `--line`. Axis numbers in `--text-2` at 12px.
 - Direct labels at line ends. A `.tl` legend as well, and each legend item turns its series on and off.
 - One y axis per chart. No bars of any kind. No donut or pie. Dumbbells are allowed.
-- Motion: none beyond what styles.css already does. `prefers-reduced-motion` is respected.
+- Motion: see "Loading and motion" below. `prefers-reduced-motion` is respected.
 
 ## 4. Layout
 
@@ -101,3 +101,15 @@ Chart colours go into one `CHART` object in the Trends code and a few `--chart-*
 ## One number, one place
 
 Every number shows once on the page. Net sales, Orders, AOV, ASP and ATQ live in the tree. The tiles show only what the tree doesn't. Headline cards tell the story in words. A chart opened from a box shows the days, never the box's own figure again.
+
+
+## Loading and motion (28 Dec 2026)
+
+Nikhil's picks: skeleton boxes on every page, Home look A (picked over C on 28 Dec), Trends B, RCA C, Settings run bar and check mark. Code: `site/look.css`, `site/look.js`.
+
+- Skeleton: soft grey boxes (`--sk-base` #ecebe7) with a light moving shine, drawn in the exact markup the numbers will fill (the real cards, rows and table cells with placeholder values), so nothing jumps. Shown on the first load and when the sidebar brings you back to Home. A filter change keeps the old numbers, faded, as before.
+- Home: the number lands, a small line of the picked days (at least the last 7) draws under it, then a change chip against the same number of days just before pops in. Green is better, red is worse, grey is neither (discount, platform mix). Stock cards have no line (one day's file).
+- Trends B: on the opened chart the main line draws, the area under it fills, and a dot runs to the latest point and shows its value. The net sales tree boxes grow in, top box first. Other charts draw in 0.8 s.
+- RCA C: a case shows its steps (Scope, What moved, Where, Why, Act) on a timeline that joins them and ticks each done step one by one. The cards come in 60 ms apart.
+- Settings: the run bar moves smoothly between updates, and a check mark draws when a run you watched ends without a problem.
+- Every animation runs once per load and ends within about a second. With reduced motion, everything shows in its final state and the skeleton stays still.

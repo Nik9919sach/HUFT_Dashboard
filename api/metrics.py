@@ -23,7 +23,6 @@ import functools
 import threading
 
 import numpy as np
-import pandas as pd
 
 PLATFORM_ORDER = ("Blinkit", "Zepto", "Instamart")
 REGION_ORDER = ("North", "South", "East", "West", "Other")
@@ -208,6 +207,33 @@ _CUBES_LOCK = threading.Lock()
 CUBE_CACHE_SIZE = 8
 
 
+READ_ROWS = 20_000
+
+
+def _read(cursor, keys, width):
+    """A query's rows as arrays, read in pieces: for each of the first `keys` columns its distinct texts
+    (sorted) and every row's number in that list, then the values. The rows never exist as Python
+    objects all at once, so a start needs a small part of the memory (tests/api/test_read_memory.py)."""
+    seen = [{} for _ in range(keys)]
+    codes, vals = [[] for _ in range(keys)], []
+    while rows := cursor.fetchmany(READ_ROWS):
+        cols = list(zip(*rows))
+        for i, names in enumerate(seen):
+            for v in set(cols[i]).difference(names):
+                names[v] = len(names)
+            codes[i].append(np.fromiter(map(names.__getitem__, cols[i]), np.int32, len(rows)))
+        vals.append(np.column_stack([np.asarray(c, dtype=float) for c in cols[keys:]]))
+    out = []
+    for i, names in enumerate(seen):
+        order = sorted(names)
+        rank = np.empty(len(order), np.int32)
+        for n, v in enumerate(order):
+            rank[names[v]] = n
+        out.append((order, rank[np.concatenate(codes[i])] if order else np.empty(0, np.int32)))
+        codes[i] = None
+    return out, np.concatenate(vals) if vals else np.empty((0, width))
+
+
 class Cube:
     """The rows of one date range and product pick, per (date, platform, city): sales, listing, size."""
     __slots__ = ("sales", "listing", "sizes")
@@ -237,6 +263,15 @@ class _Part:
         self.pidx = {v: i for i, v in enumerate(self.pv)}
         self.cidx = {v: i for i, v in enumerate(self.cv)}
         self._keys = None
+
+    @classmethod
+    def read(cls, cursor, width):
+        """The same as cls(cursor.fetchall(), width), read in pieces."""
+        out = cls.__new__(cls)
+        ((out.dv, out.d), (out.pv, out.p), (out.cv, out.c)), out.vals = _read(cursor, 3, width)
+        out.pidx, out.cidx = ({v: i for i, v in enumerate(x)} for x in (out.pv, out.cv))
+        out._keys = None
+        return out
 
     def __len__(self):
         return len(self.vals)
@@ -324,20 +359,11 @@ class _ListingRows:
     size of every city where they are listed (the Excel rule). Both come from these arrays in one
     pass with numpy, so a brand click does not wait on SQL over every day of the year."""
 
-    def __init__(self, rows):
-        n = len(rows)
-        cols = list(zip(*rows)) if n else [()] * 8
-
-        def codes(col):   # sorted distinct values and each row's number, like _codes but faster on text
-            if not n:
-                return [], np.empty(0, np.int64)
-            num, vals = pd.factorize(pd.Series(col, dtype=object), sort=True)
-            return [str(v) for v in vals], num.astype(np.int64)
-        (self.dv, d), (self.pv, p), (self.cv, c), (self.bv, self.b), (self.kv, self.k) = (codes(cols[i]) for i in range(5))
+    def __init__(self, cursor):
+        ((self.dv, d), (self.pv, p), (self.cv, c), (self.bv, self.b), (self.kv, self.k)), self.vals = _read(cursor, 5, 3)
         self.np_, self.nc, self.nk = max(len(self.pv), 1), max(len(self.cv), 1), max(len(self.kv), 1)
         self.d = d                                          # rows are in date order, so these codes are sorted
-        self.dpc = (d * self.np_ + p) * self.nc + c        # codes are in sorted order, so this sorts as the text
-        self.vals = np.column_stack([np.asarray(cols[i], dtype=float) for i in (5, 6, 7)]) if n else np.empty((0, 3))
+        self.dpc = (d.astype(np.int64) * self.np_ + p) * self.nc + c       # codes are in sorted order, so this sorts as the text
 
     def _decode(self, code):
         code = int(code)
@@ -381,17 +407,8 @@ class _DimDays:
     variant row of the picked dates. SQLite adds each brand's (or category's) rows in the same order
     as the old read did, so the totals are the same to the last digit (tests/api/test_group_days.py)."""
 
-    def __init__(self, rows):
-        n = len(rows)
-        cols = list(zip(*rows)) if n else [()] * (4 + SUMS)
-
-        def codes(col):
-            if not n:
-                return [], np.empty(0, np.int64)
-            num, vals = pd.factorize(pd.Series(col, dtype=object), sort=True)
-            return [str(v) for v in vals], num.astype(np.int64)
-        (self.dv, self.d), (self.pv, self.p), (self.cv, self.c), (self.kv, self.k) = (codes(cols[i]) for i in range(4))
-        self.vals = np.column_stack([np.asarray(cols[4 + i], dtype=float) for i in range(SUMS)]) if n else np.empty((0, SUMS))
+    def __init__(self, cursor):
+        ((self.dv, self.d), (self.pv, self.p), (self.cv, self.c), (self.kv, self.k)), self.vals = _read(cursor, 4, SUMS)
         self.pidx = {v: i for i, v in enumerate(self.pv)}
         self.cidx = {v: i for i, v in enumerate(self.cv)}
         self.kidx = {v: i for i, v in enumerate(self.kv)}
@@ -412,7 +429,7 @@ def _dim_days(conn, col):
     return _single_flight(_FULL, FULL_HELD, key, lambda: _DimDays(conn.execute(
         f"SELECT s.date, s.platform, s.city, p.{col}, " + ", ".join(f"TOTAL(s.{c})" for c in SALES_SUMS) + " "
         "FROM fact_sales s JOIN dim_product p ON p.platform = s.platform AND p.variant = s.product "
-        "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4").fetchall()))
+        "GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, 4")))
 
 
 @per_version
@@ -441,7 +458,7 @@ def _listing_rows(conn):
     key = ("listing_rows", _data_version(conn))
     return _single_flight(_FULL, FULL_HELD, key, lambda: _ListingRows(conn.execute(
         "SELECT date, platform, city, brand, category, listing_sum, listing_count, COALESCE(category_size_sp, 0) "
-        "FROM fact_listing ORDER BY date, platform, city, brand, category").fetchall()))
+        "FROM fact_listing ORDER BY date, platform, city, brand, category")))
 
 
 class GroupBy:
@@ -528,8 +545,8 @@ WARMERS = []       # more tables to read into memory after a load (registered by
 def _full(conn, table):
     cols = ROLLUPS_HELD[table]
     key = ("full", _data_version(conn), table)
-    return _single_flight(_FULL, FULL_HELD, key, lambda: _Part(conn.execute(
-        f"SELECT date, platform, city, {cols} FROM {table} ORDER BY date, platform, city").fetchall(),
+    return _single_flight(_FULL, FULL_HELD, key, lambda: _Part.read(conn.execute(
+        f"SELECT date, platform, city, {cols} FROM {table} ORDER BY date, platform, city"),
         cols.count(",") + 1))
 
 

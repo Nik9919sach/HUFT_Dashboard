@@ -412,6 +412,45 @@ def _home_view(fn):
     return view
 
 
+# ---------------------------------------------------------------- Home card trend lines (28 Dec 2026)
+SPARK_SALES = ("gmv_mrp", "net_sales", "units_sold", "discount_pct", "aov", "atq", "platform_mix", "contribution_pct") + AV
+SPARK_SUPPLY = ("pos_raised", "units_ordered", "units_received", "grn_fill_rate_pct", "units_lost", "avg_days_dispatch_to_grn")
+SPARK_MIN_DAYS = 7      # one picked day still gets a line: the 7 days that end on it
+SPARK_DAILY_MAX = 120   # past this the line goes week by week
+
+
+def home_sparks(conn, f, body):
+    """The small line under each Home card: one value per day (per week past 120 days), for the picked
+    dates or, when fewer than 7 days are picked, the 7 days that end on the last picked day. The numbers
+    are the same as Trends gives for those dates (sales_series, supply_series)."""
+    from datetime import date, timedelta
+    to = f.date_to
+    start = min(f.date_from, (date.fromisoformat(to) - timedelta(days=SPARK_MIN_DAYS - 1)).isoformat())
+    days = (date.fromisoformat(to) - date.fromisoformat(start)).days + 1
+    grain = "day" if days <= SPARK_DAILY_MAX else "week"
+    g_ = M.with_(f, date_from=start, date_to=to)
+    out = {"from": start, "to": to, "grain": grain, "sales": {}, "supply": {}, "sales_periods": [], "supply_periods": []}
+    if f.nothing_picked:
+        return out
+    ps = M.periods(_dates(conn, "rollup_sales_day", "date"), grain, start, to)
+    series = M.sales_series(conn, g_, ps, M.all_platforms(conn), grain)
+    out["sales_periods"] = [p["key"] for p in ps]
+    for k in SPARK_SALES:
+        out["sales"][k] = [(_finite(s["mix"]["headline"]) if k == "platform_mix" else _finite(s["top"][k])) if s["top"] else None
+                           for s in series]
+    sp = M.supply_platforms(conn)
+    if any(p in sp for p in M.ordered_platforms(conn, f)):
+        sps = M.periods(_dates(conn, "fact_supply", "po_date"), grain, start, to)
+        sup = M.supply_series(conn, g_, sps, sp, grain)
+        out["supply_periods"] = [p["key"] for p in sps]
+        for k in SPARK_SUPPLY:
+            out["supply"][k] = [_finite(s["top"][k]) for s in sup]
+    return out
+
+
+HOME["sparks"] = home_sparks
+
+
 def _avail(conn, f, body, metric):
     if metric not in AVAIL_KEYS:
         raise ApiError(404, "NOT_FOUND", "No such chart.")

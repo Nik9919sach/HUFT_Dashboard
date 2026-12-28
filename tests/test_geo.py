@@ -57,7 +57,7 @@ class TestGeoOnRealData(unittest.TestCase):
             got = f.top_line(self.huft, cities=self.cities_where("region", region))
             with self.subTest(region=region):
                 self.assertEqual(got["units_sold"], want["units"].sum())
-                self.assertAlmostEqual(got["net_sales"], want["net"].sum(), places=2)
+                self.assertAlmostEqual(got["net_sales"], want["net"].sum(), delta=0.5)     # the Excel rows are rounded, the client file is not
 
     def test_states_match_the_excel_totals_sheet(self):
         excel = self.excel.copy()
@@ -67,7 +67,7 @@ class TestGeoOnRealData(unittest.TestCase):
             got = f.top_line(self.huft, cities=self.cities_where("state", state))
             with self.subTest(state=state):
                 self.assertEqual(got["units_sold"], want["units"].sum())
-                self.assertAlmostEqual(got["net_sales"], want["net"].sum(), places=2)
+                self.assertAlmostEqual(got["net_sales"], want["net"].sum(), delta=0.5)     # the Excel rows are rounded, the client file is not
 
     def test_four_regions_add_up_to_the_whole(self):
         total = f.top_line(self.huft)

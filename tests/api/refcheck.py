@@ -24,6 +24,15 @@ CHANGED_BY_EXCEL_CHECK = {"share_of_units_pct", "contribution_pct", "ds_listing_
                           "avg_days_dispatch_to_grn", "estimate"}
 
 
+# The reference was saved when Monthly needed 3 months of data. Now it needs 1.
+REFERENCE_MIN_MONTHS = 3
+
+
+def by_sales(rows):
+    """City rows in one fixed order. The old page ordered cities with equal sales by float noise."""
+    return sorted(rows, key=lambda r: (-round(r["net_sales"], 2), r["city"]))
+
+
 def same(a, b, path="", rel=1e-9, abs_=1e-6):
     """Exact for text, flags and counts; money and percentages within float rounding noise."""
     if isinstance(a, bool) or isinstance(b, bool):

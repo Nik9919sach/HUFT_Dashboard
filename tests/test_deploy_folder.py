@@ -1,15 +1,12 @@
-"""The demo folder for Vercel (scripts/build_deploy_folder.py)."""
+"""The page folder for Vercel (scripts/build_deploy_folder.py)."""
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 from scripts import build_deploy_folder as bd
 
-SITE = Path(__file__).resolve().parent.parent / "site"
-HAS_SUMMARIES = all((SITE / "summaries" / p).exists() for p in bd.DATA_FILES)
 
-
-@unittest.skipUnless(HAS_SUMMARIES, "site/summaries is not built (run python -m pipeline.build)")
 class TestDeployFolder(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -22,27 +19,32 @@ class TestDeployFolder(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def test_has_the_page_its_scripts_images_and_data(self):
-        for name in ["index.html", "styles.css", "img/huft.svg", "summaries/sales.json", "summaries/latest/sales.json",
-                     "summaries/latest/listing.json", "summaries/latest/sizes.json", "summaries/geo.json"] + bd.SCRIPTS:
+    def test_has_every_file_the_page_loads(self):
+        html = (self.out / "index.html").read_text(encoding="utf-8")
+        used = re.findall(r'(?:src|href)="(?!https?:|/|#|data:)([^"?]+)', html)
+        for name in ["api.js", "rca.js", "rca.css", "trends.js", "styles.css", "img/huft.svg"]:
+            self.assertIn(name, used)
+        for name in used:
             self.assertIn(name, self.files)
 
-    def test_leaves_out_test_pages_stress_data_and_mockups(self):
-        for name in self.files:
-            self.assertFalse(name.endswith("tests.html"), name)
-            self.assertFalse(name.startswith("summaries/stress/"), name)
-            self.assertFalse(name.startswith("mockups/"), name)
-            self.assertNotIn(name, ["speed.html", "ui-check.js"])
+    def test_has_the_files_trends_loads_later_and_the_platform_logos(self):
+        for name in ["trends-calc.js", "trends-view.js", "img/blinkit.png", "img/zepto.png", "img/instamart.png"]:
+            self.assertIn(name, self.files)
+        self.assertEqual(len([n for n in self.files if n.startswith("vendor/") and n.endswith(".js")]), 5)
 
-    def test_settings_says_it_works_on_the_live_server(self):
+    def test_has_no_sales_data(self):
+        """The page asks the service for its numbers after sign-in, so client data never goes to Vercel."""
+        self.assertEqual([n for n in self.files if n.endswith(".json") or n.startswith("summaries")], [])
+
+    def test_leaves_out_test_pages_and_mockups(self):
+        for name in self.files:
+            self.assertFalse("tests" in name or "bench" in name or name.startswith("mockups/"), name)
+            self.assertNotIn(name, ["speed.html", "ui-check.js", "metrics.js"])
+
+    def test_settings_does_not_tell_a_visitor_to_start_the_service(self):
         html = (self.out / "index.html").read_text(encoding="utf-8")
         self.assertIn(bd.DEMO_SETTINGS_NOTE, html)
-        self.assertNotIn("Start the service to link folders", html)
-
-    def test_every_script_the_page_loads_is_in_the_folder(self):
-        html = (self.out / "index.html").read_text(encoding="utf-8")
-        for script in bd.SCRIPTS:
-            self.assertIn('src="' + script, html)
+        self.assertNotIn("api.serve", html)
 
 
 if __name__ == "__main__":
