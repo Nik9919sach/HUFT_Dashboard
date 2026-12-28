@@ -37,12 +37,6 @@ check("spark runs edge to edge", sp && sp.line.startsWith("M0.00,24.00") && sp.x
 check("spark keeps gaps", L.sparkPath([1, null, 3, 4], 100, 26).line.split("M").length === 3);
 check("one point is no line", L.sparkPath([5], 100, 26) === null && L.sparkPath([], 100, 26) === null);
 check("flat line sits in the middle", L.sparkPath([4, 4], 100, 26, 3).y === 13);
-check("bars: last 7, tallest is 1", eq(L.barHeights([1, 2, 3, 4, 5, 6, 7, 8], 7).length, 7) && L.barHeights([1, 2, 4], 7)[2] === 1);
-check("bars: a gap is a stub", L.barHeights([4, null, 2], 7)[1] === 0.06);
-check("ring share is clamped", L.ringShare(150) === 1 && L.ringShare(-5) === 0 && L.ringShare(40) === 0.4 && L.ringShare(null) === 0);
-// The Home look switch
-check("look from the address", L.homeLook("?look=c", "a") === "c" && L.homeLook("?x=1&look=A", "c") === "a");
-check("look remembered, A by default", L.homeLook("", "c") === "c" && L.homeLook("", null) === "a" && L.homeLook("?look=z", null) === "a");
 
 console.log(pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

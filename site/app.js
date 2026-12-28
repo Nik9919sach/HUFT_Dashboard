@@ -476,7 +476,7 @@
       about: "Units on POs that are still open, from the stock files. Zepto's stock file has no open PO column, so Zepto shows 0 here." },
   ];
   const ALL_CARDS = SALES_CARDS.concat(AVAIL_CARDS, SUPPLY_CARDS, STOCK_CARDS);
-  // Cards with a trend line (look A) or a ring or bars (look C) under the number. Stock is one day's
+  // Cards with a trend line under the number. Stock is one day's
   // file, so it has no line. Sales and availability lines come from /home/sparks, supply's too.
   const TREND_GROUP = {};
   SALES_CARDS.concat(AVAIL_CARDS).forEach((d) => { TREND_GROUP[d.key] = d.key in { out_of_stock_pct: 1, weighted_osa_pct: 1, ds_listing_pct: 1 } ? "avail" : "sales"; });
@@ -484,8 +484,6 @@
   // Which way is better, for the colour of the change chip. Neutral: up is neither good nor bad.
   const LOWER_BETTER = { out_of_stock_pct: 1, units_lost: 1, avg_days_dispatch_to_grn: 1, oos_lines_pct: 1 };
   const NEUTRAL = { discount_pct: 1, platform_mix: 1 };
-  // Look C: a ring for a share out of 100, small bars for everything else.
-  const RING = { discount_pct: 1, platform_mix: 1, contribution_pct: 1, out_of_stock_pct: 1, weighted_osa_pct: 1, ds_listing_pct: 1, grn_fill_rate_pct: 1 };
   // Trends (site/trends.js) reuses Home's labels, formats and colours.
   window.HUFT_UI = { FMT, PLATFORM_COLOR, SALES_CARDS, AVAIL_CARDS, SUPPLY_CARDS, STOCK_CARDS, niceDate };
   // Kept as a hook for per-value card changes. The client confirmed every number, so no card carries an extra tag.
@@ -913,49 +911,10 @@
     return cleared;
   }
 
-  // ---------- Home look A or C: a trend line or a ring under each card number ----------
-  // A: the number lands, a small line of the picked days draws under it, then the change chip pops in.
-  // C: a ring fills for shares out of 100, small bars rise for amounts, with the same chip.
-  // Pick with ?look=a or ?look=c in the address (it is remembered). A is the default.
-  let HOME_LOOK = "a";
-  try {
-    const where = location.search + "&" + location.hash.replace(/^#[^?]*\??/, "");
-    HOME_LOOK = LOOK.homeLook(where, localStorage.getItem("huft-home-look"));
-    if (/[?&]look=/i.test(where)) localStorage.setItem("huft-home-look", HOME_LOOK);
-  } catch (e) { /* storage off */ }
-  document.body.classList.add("look-" + HOME_LOOK);
-  // The A and C buttons next to Top line (temporary, until one look is picked): switch and draw again.
-  function setLook(look) {
-    HOME_LOOK = look;
-    try { localStorage.setItem("huft-home-look", look); } catch (e) { /* storage off */ }
-    document.body.classList.remove("look-a", "look-c");
-    document.body.classList.add("look-" + look);
-    document.querySelectorAll("#look-switch [data-look]").forEach((b) => {
-      const on = b.dataset.look === look;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-pressed", String(on));
-    });
-    document.querySelectorAll(".card-trend.done").forEach((slot) => { slot.classList.remove("done", "go"); slot.innerHTML = ""; });
-    paintTrends();
-  }
-  const lookSwitch = document.getElementById("look-switch");
-  if (lookSwitch) {
-    lookSwitch.addEventListener("click", (e) => { const b = e.target.closest("[data-look]"); if (b) setLook(b.dataset.look); });
-    lookSwitch.querySelectorAll("[data-look]").forEach((b) => { b.classList.toggle("on", b.dataset.look === HOME_LOOK); b.setAttribute("aria-pressed", String(b.dataset.look === HOME_LOOK)); });
-  }
+  // ---------- Home: a trend line under each card number (look A, Nikhil's pick, 28 Dec 2026) ----------
+  // The number lands, a small line of the picked days draws under it, then the change chip pops in.
   const TONE_COLOR = { good: "var(--good)", bad: "#b5534a", flat: "var(--mark)" };
   function trendGraphic(key, series, tone) {
-    if (HOME_LOOK === "c") {
-      if (RING[key]) {
-        const now = state.view.trendNow[key];
-        const off = (1 - LOOK.ringShare(now)).toFixed(4);
-        return '<svg class="trend-ring" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="12" class="ring-track"/>' +
-          '<circle cx="16" cy="16" r="12" class="ring-fill" pathLength="1" style="--off:' + off + '" transform="rotate(-90 16 16)"/></svg>';
-      }
-      const hs = LOOK.barHeights(series, 7);
-      if (!hs.length) return '<span class="trend-graphic"></span>';
-      return '<span class="trend-bars" aria-hidden="true">' + hs.map((h, i) => '<i style="height:' + (100 * h).toFixed(0) + "%;--j:" + i + '"></i>').join("") + "</span>";
-    }
     const sp = LOOK.sparkPath(series, 100, 26, 3);
     if (!sp) return '<span class="trend-graphic"></span>';
     const color = TONE_COLOR[tone] || TONE_COLOR.flat;

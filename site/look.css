@@ -1,5 +1,4 @@
-/* Loading look and motion (28 Dec 2026). Skeleton boxes, the Home card trend lines (look A) and rings
-   and bars (look C), Trends' line run, RCA's case steps and Settings' run end. Every animation runs once
+/* Loading look and motion (28 Dec 2026). Skeleton boxes, the Home card trend lines, Trends' line run, RCA's case steps and Settings' run end. Every animation runs once
    and ends within about a second; none runs when the device asks for reduced motion (bottom of file). */
 
 :root { --sk-base: #ecebe7; --sk-shine: #f7f6f3; --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -42,32 +41,16 @@
 .chg-bad { background: #fbeaea; color: #a1231b; }
 .chg-flat { background: var(--page-bg); color: var(--text-2); }
 .chg-none { padding: 0; }
-.look-switch { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; }
-.look-switch-label { font-size: 12px; color: var(--text-2); }
-.look-switch .chip { padding: 2px 10px; font-size: 12px; }
-/* look C */
-.look-c .card-trend { justify-content: space-between; }
-.trend-ring { width: 30px; height: 30px; flex: none; overflow: visible; }
-.ring-track { fill: none; stroke: var(--page-bg); stroke-width: 4.5; }
-.ring-fill { fill: none; stroke: var(--mark); stroke-width: 4.5; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: var(--off, 1); }
-.trend-bars { display: flex; align-items: flex-end; gap: 3px; height: 26px; }
-.trend-bars i { display: block; width: 7px; border-radius: 2px 2px 0 0; background: var(--orange-soft); transform-origin: bottom; }
-.trend-bars i:last-child { background: var(--mark); }
-.look-c .card-trend .trend-graphic { flex: 0; }
 
-/* A: number lands, line draws, chip pops. C: ring fills, bars rise. Cards in a row start 30 ms apart. */
+/* The number lands, the line draws, the chip pops. Cards in a row start 30 ms apart. */
 @keyframes num-land { from { opacity: 0.2; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes line-draw { from { stroke-dashoffset: 1; } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes chip-pop { 0% { opacity: 0; transform: scale(0.6); } 70% { opacity: 1; transform: scale(1.08); } 100% { opacity: 1; transform: scale(1); } }
-@keyframes ring-fill { from { stroke-dashoffset: 1; } }
-@keyframes bar-rise { from { transform: scaleY(0); } }
 .cards:not(.is-skel) .card-value .num { display: inline-block; animation: num-land 0.35s var(--ease-out) both; }
 .card-trend.go .spark-line { animation: line-draw 0.55s ease-out both; animation-delay: calc(var(--i, 0) * 30ms + 120ms); }
 .card-trend.go .spark-area { animation: fade-in 0.35s ease-out both; animation-delay: calc(var(--i, 0) * 30ms + 450ms); }
 .card-trend.go .chg { animation: chip-pop 0.3s ease-out both; animation-delay: calc(var(--i, 0) * 30ms + 500ms); }
-.card-trend.go .ring-fill { animation: ring-fill 0.7s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms + 80ms); }
-.card-trend.go .trend-bars i { animation: bar-rise 0.4s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms + var(--j, 0) * 45ms + 60ms); }
 
 /* ---------- Trends ---------- */
 .tr-skel { border-radius: 8px; position: relative;

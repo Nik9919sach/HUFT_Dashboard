@@ -1,5 +1,5 @@
 // Loading look and motion for every page (28 Dec 2026): the grey skeleton boxes shown while numbers
-// load, the Home card trend lines (look A) and rings and bars (look C), and the dates each page opens on.
+// load, the Home card trend lines and change chips, and the dates each page opens on.
 // Plain functions only, so Node can test them (tests/js/run-look-tests.js). Drawing stays in each page.
 // Every animation runs once per load, in under about a second, and none runs when the device asks
 // for reduced motion (or in screenshot mode).
@@ -12,14 +12,6 @@
       if (g.document && g.document.body && g.document.body.classList.contains("shot")) return true;
       return !!(g.matchMedia && g.matchMedia("(prefers-reduced-motion: reduce)").matches);
     } catch (e) { return false; }
-  }
-
-  // ---------- Home card look: A (trend line and change chip) or C (rings and bars) ----------
-  // ?look=c or ?look=a in the address picks one and remembers it; otherwise the last pick, or A.
-  function homeLook(search, stored) {
-    const m = /[?&]look=([ac])\b/i.exec(search || "");
-    if (m) return m[1].toLowerCase();
-    return stored === "c" ? "c" : "a";
   }
 
   // ---------- dates ----------
@@ -90,18 +82,7 @@
     const area = d + " L" + X(last).toFixed(2) + "," + H + " L" + X(first).toFixed(2) + "," + H + " Z";
     return { line: d, area: area, x: X(last), y: Y(vals[last]) };
   }
-  // The last n values as bar heights from 0.12 to 1 (look C). A gap is a short stub.
-  function barHeights(values, n) {
-    const vals = (values || []).slice(-(n || 7));
-    const xs = vals.filter(finite);
-    if (!xs.length) return [];
-    const hi = Math.max.apply(null, xs.map(Math.abs)) || 1;
-    return vals.map((v) => (finite(v) ? Math.max(0.12, Math.abs(v) / hi) : 0.06));
-  }
-  // A ring's filled share for a % (0 to 100), clamped.
-  const ringShare = (v) => (finite(v) ? Math.max(0, Math.min(1, v / 100)) : 0);
-
-  const api = { reduced, homeLook, previousRange, latestWeek, latestMonth, change, sparkPath, barHeights, ringShare, addDays, dayCount };
+  const api = { reduced, previousRange, latestWeek, latestMonth, change, sparkPath, addDays, dayCount };
   g.HUFTLook = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
