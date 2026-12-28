@@ -802,8 +802,10 @@ def regions_of_cities(conn, cities):
 @per_version
 def all_cities(conn):
     out = set()
+    have = tables(conn)
     for table in ("rollup_sales_day", "rollup_listing_day", "fact_supply", "fact_stock"):
-        out |= {r[0] for r in conn.execute(f"SELECT DISTINCT city FROM {table}")}
+        if table in have:    # fact_stock is new (27 Dec 2026): an older database has none until its next fill
+            out |= {r[0] for r in conn.execute(f"SELECT DISTINCT city FROM {table}")}
     return sorted(out)
 
 
@@ -993,13 +995,22 @@ COVER_DAYS = 7
 
 
 @per_version
+def tables(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+@per_version
 def stock_platforms(conn):
+    if "fact_stock" not in tables(conn):   # a database filled before 27 Dec 2026, until its next fill
+        return []
     have = {r[0] for r in conn.execute("SELECT DISTINCT platform FROM fact_stock")}
     return [p for p in PLATFORM_ORDER if p in have]
 
 
 @per_version
 def stock_dates(conn):
+    if "fact_stock" not in tables(conn):
+        return []
     return [r[0] for r in conn.execute("SELECT DISTINCT date FROM fact_stock ORDER BY date")]
 
 

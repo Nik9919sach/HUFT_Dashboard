@@ -122,3 +122,22 @@ def test_meta_lists_stock_platforms_and_days(client):
     p = client.get("/api/v1/meta/platforms").get_json()["data"]
     assert p["stock_platforms"] == ["Blinkit", "Zepto"]
     assert client.get("/api/v1/meta/dates").get_json()["data"]["stock"] == ["2026-10-01", "2026-10-02"]
+
+
+def test_a_database_from_before_the_stock_table_still_answers(tmp_path):
+    """The dashboard keeps working on an older database until its next fill adds the stock table."""
+    path = small_db.make(tmp_path / "old.db")
+    rw = dbmod.open_data_rw(path)
+    rw.execute("DROP TABLE fact_stock")
+    rw.close()
+    M.clear_cache()
+    c = dbmod.open_data_ro(path)
+    try:
+        f = Filter("2026-10-01", "2026-10-02")
+        assert M.top_line(c, f)["net_sales"] == 1690
+        assert "Delhi" in M.all_cities(c)
+        assert M.stock_platforms(c) == [] and M.stock_dates(c) == []
+        assert M.stock_top_line(c, f)["stock_units"] == 0
+    finally:
+        c.close()
+        M.clear_cache()
