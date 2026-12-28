@@ -329,3 +329,11 @@ def test_axe_finds_no_serious_problems(case):
     bad = case.evaluate("async () => (await axe.run('#page-rca')).violations.filter(v => ['serious','critical'].includes(v.impact))"
                         ".map(v => [v.id, v.nodes.length, v.nodes[0].html.slice(0, 120)])")
     assert bad == []
+
+
+def test_the_sign_in_screen_shows_one_form(browser, rca_site):
+    pg = browser.new_page()
+    pg.goto(rca_site["url"])
+    pg.wait_for_selector("#login-form", state="visible")
+    assert not pg.is_visible("#password-form")
+    pg.close()

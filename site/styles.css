@@ -916,6 +916,7 @@ body.shot .side, body.shot .side-menu { display: none !important; }
 .login-logo { height: 34px; }
 .login-card h2 { font-size: 18px; margin: 14px 0 16px; }
 .login-card form { display: flex; flex-direction: column; gap: 6px; }
+.login-card form[hidden] { display: none; }
 .login-card label { font-size: 13px; color: #555; margin-top: 6px; }
 .login-card input { font: inherit; padding: 9px 11px; border: 1px solid #d6d6d6; border-radius: 8px; }
 .login-card input:focus { border-color: var(--orange); outline: none; box-shadow: 0 0 0 3px var(--orange-tint); }
