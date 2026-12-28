@@ -70,6 +70,12 @@ def week_alerts(conn, week, events):
     return out
 
 
+def still_out(conn, alerts, week, events):
+    """The parts that started an automatic case and are still outside their range in a later week, on the same side."""
+    now = {(a["scope"], a["box"]): a["actual"] < a["low"] for a in week_alerts(conn, week, events)}
+    return [f"{a['scope']} {a['label'].lower()}" for a in alerts if now.get((a["scope"], a["box"])) == (a["actual"] < a["low"])]
+
+
 def _where(alerts):
     """One platform out: the case is on it. Two or more, or only the total: the case is on the total."""
     out = {a["scope"] for a in alerts} - {"Total"}

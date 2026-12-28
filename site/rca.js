@@ -1,10 +1,10 @@
-/* RCA page: the list of cases (#rca) and one case (#rca/12), and the Investigate button on Home.
+/* RCA page: the list of cases (#rca) and one case (#rca/12), and the Investigate buttons on Home and Trends.
    A case is drawn from its saved result, so an old case never changes. Only opening a level inside
    an item asks the server for more (api/rca/routes.py). Names go in as text, never as HTML. */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const root = $("rca-root"), start = $("rca-start"), startMsg = $("rca-start-msg");
+  const root = $("rca-root"), STARTS = ["rca-start", "rca-start-trends"];      // Home and Trends
   if (!root) return;
   const api = window.HUFTApi;
   const LEVELS = [["day", "Day"], ["platform", "Platform"], ["region", "Region"], ["city", "City"],
@@ -13,6 +13,7 @@
   const NEXT = { platform: "region", region: "city", city: "variant", brand: "category", category: "variant", variant: "city" };
   const DEPTH = { net: 0, orders: 1, aov: 1, atq: 2, asp: 2, mrp: 3, discount: 3, mix: 3 };
   const SHOWN = 10;
+  const STATUS = { open: "Open", review: "In review", closed: "Closed" };
   let token = 0;
 
   // ---------- small helpers ----------
@@ -101,14 +102,28 @@
     const result = (c) => (c.state === "failed" ? node("span", { class: "rca-mark quiet" }, "Could not run")
       : c.outside ? node("span", { class: "rca-mark" }, "Outside normal range")
       : c.origin === "auto" ? node("span", { class: "rca-mark" }, "Total normal, a part is not") : node("span", { class: "rca-mark quiet" }, "Normal"));
-    return [card("rca-list", "Cases", table(cases, [
+    let show = "all";
+    const rows = node("div", {});
+    const chips = [["all", "All"], ...Object.entries(STATUS)].map(([key, name]) => node("button", { type: "button", class: "chip", "data-show": key, onclick: () => pick(key) },
+      name + " " + (key === "all" ? cases.length : cases.filter((c) => c.status === key).length)));
+    const cols = [
       ["Case", false, (c) => node("a", { class: "rca-link", href: "#rca/" + c.id }, c.title)],
       ["Dates", false, (c) => range(c.from, c.to)],
       ["Gap", true, gapCell("gap", money)],
       ["Change", true, gapCell("change_pct", pct)],
       ["Result", false, (c) => [result(c), c.muted ? node("span", { class: "rca-mark quiet" }, "Marked event") : null]],
+      ["Status", false, (c) => node("span", { class: "rca-mark" + (c.status === "open" ? "" : " quiet") }, STATUS[c.status])],
+      ["Next action", false, (c) => (c.owner ? [c.owner, node("small", {}, "due " + date(c.due))] : "–")],
       ["Started by", false, (c) => [c.started_by, node("small", {}, when(c.created_at))]],
-    ], "RCA cases"))];
+    ];
+    function pick(key) {
+      show = key;
+      chips.forEach((b) => { const on = b.dataset.show === show; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+      const picked = show === "all" ? cases : cases.filter((c) => c.status === show);
+      rows.replaceChildren(picked.length ? table(picked, cols, "RCA cases") : node("p", { class: "rca-note" }, "No cases here."));
+    }
+    pick("all");
+    return [card("rca-list", "Cases", node("div", { class: "rca-tabs", role: "group", "aria-label": "Status" }, chips), rows)];
   }
 
   // ---------- one case ----------
@@ -138,7 +153,7 @@
     return node("section", { class: "rca-card", "data-el": "rca-head", "aria-label": "Case" },
       node("a", { class: "rca-link", href: "#rca" }, "← All cases"),
       node("div", { class: "rca-head" },
-        node("div", {}, node("h2", {}, c.title),
+        node("div", {}, node("h2", {}, c.title, " ", node("span", { class: "rca-mark" + (c.status === "open" ? "" : " quiet"), "data-el": "rca-status" }, STATUS[c.status])),
           node("p", { class: "rca-note" }, "Net sales, " + range(c.from, c.to) + ". Started by " + c.started_by + ", last run " + when(c.ran_at) + "."),
           c.result && c.result.test_data ? node("span", { class: "rca-mark", "data-el": "rca-test-data" }, c.result.test_data) : null),
         node("div", { class: "rca-tools" },
@@ -215,6 +230,95 @@
     if (!why || !why.length) return null;
     return card("rca-why", "Why it happened, and what to do",
       node("p", { class: "rca-note" }, "The likely reason from the numbers we have. It is not proof, so please confirm it."), why.map((i, n) => drawItem(i, n === 0)));
+  }
+
+  // ---------- following the case up ----------
+  /* Status, the real cause, who does what by when, and notes. Saving one part keeps what is typed in the others. */
+  const KIND = { cause: "Real cause", note: "Note", log: "" };
+  function drawFollow(c, f, keep) {
+    const base = "/rca/cases/" + c.id;
+    const msg = node("p", { class: "rca-warn", role: "alert", "data-el": "rca-follow-msg", hidden: "" });
+    let box = null;
+    const say = (text) => { msg.textContent = text; msg.hidden = !text; };
+    /* used: the inputs this button sends, which start empty again. */
+    const change = (send, used) => async (e) => {
+      const control = e.currentTarget, t = token;
+      control.disabled = true; say("");
+      try {
+        const fresh = await send();
+        if (t !== token) return;
+        const typed = {};
+        box.querySelectorAll("input[id], textarea[id]").forEach((i) => { if (!(used || []).includes(i.id)) typed[i.id] = i.value; });
+        c.status = fresh.status;
+        const mark = root.querySelector('[data-el="rca-status"]');
+        mark.textContent = STATUS[fresh.status]; mark.classList.toggle("quiet", fresh.status !== "open");
+        const next = drawFollow(c, fresh, typed);
+        box.replaceWith(next); next.querySelector("h2").focus({ preventScroll: true });
+        badge();
+      } catch (err) {
+        control.disabled = false;
+        if (control.type === "checkbox") control.checked = !control.checked;
+        say(plain(err));
+      }
+    };
+    const field = (id, label, tag, props) => {
+      const input = node(tag, Object.assign({ id: id }, props));
+      if (keep && keep[id] != null) input.value = keep[id];
+      return node("label", { class: "rca-field" }, label, input);
+    };
+    const value = (id) => $(id).value;
+    const status = Object.entries(STATUS).map(([key, name]) => node("button", { type: "button", class: "chip" + (f.status === key ? " on" : ""), "data-status": key,
+      "aria-pressed": String(f.status === key), onclick: change(() => api.post(base + "/status", { to: key, was: f.status })) }, name));
+
+    const verdict = [["useful", "Yes, it helped"], ["wrong", "No, it was wrong"]].map(([v, text]) =>
+      node("label", { class: "rca-pick" }, node("input", { type: "radio", name: "rca-verdict", value: v }), text));
+    const saveCause = change(() => {
+      const picked = box.querySelector('input[name="rca-verdict"]:checked');
+      if (!picked) throw new Error("Pick if the likely reason was right.");
+      return api.post(base + "/notes", { kind: "cause", text: value("rca-cause"), verdict: picked.value });
+    }, ["rca-cause"]);
+
+    const recheck = (a) => {
+      const r = a.recheck;
+      const again = node("button", { type: "button", class: "rca-link", "aria-label": (r ? "Recheck again: " : "Recheck: ") + a.action, onclick: change(() => api.post(base + "/actions/" + a.id + "/recheck", {})) }, r ? "Recheck again" : "Recheck");
+      if (!r) return again;
+      return [node("span", { class: "rca-mark" + (r.result === "back in range" ? " quiet" : "") }, r.result[0].toUpperCase() + r.result.slice(1)),
+        node("small", {}, range(r.from, r.to) + ": " + signed(r.change_pct, pct) + " against expected" + ((r.still || []).length ? ". Still out: " + r.still.join(", ") : "")), again];
+    };
+    const actions = f.actions.length ? node("div", { "data-el": "rca-actions" }, table(f.actions, [
+      ["Action", false, (a) => node("td", { class: "rca-wrap" }, a.action)], ["Owner", false, (a) => a.owner], ["Due", false, (a) => date(a.due, true)],
+      ["Done", false, (a) => {
+        const tick = node("input", { type: "checkbox", "aria-label": "Done: " + a.action, checked: a.done ? "" : null });
+        tick.addEventListener("change", change(() => api.post(base + "/actions/" + a.id, { done: tick.checked })));
+        return node("label", { class: "rca-pick" }, tick);
+      }],
+      ["Did it work?", false, recheck],
+      ["", false, (a) => node("button", { type: "button", class: "rca-link", "aria-label": "Remove: " + a.action, onclick: change(() => api.del(base + "/actions/" + a.id)) }, "Remove")],
+    ], "Actions")) : node("p", { class: "rca-note" }, "No action yet.");
+    const first = !f.actions.length && c.result && (c.result.why || []).find((w) => w.likely);     // suggest the first real action
+
+    const history = f.notes.length ? node("ul", { class: "rca-notes" }, f.notes.map((n) => node("li", {},
+      node("span", {}, KIND[n.kind] ? node("b", {}, KIND[n.kind] + ". ") : null, n.text),
+      node("small", {}, n.who + ", " + when(n.at) + (n.verdict ? ". The likely reason was " + n.verdict + "." : ""))))) : node("p", { class: "rca-note" }, "Nothing written yet.");
+
+    box = card("rca-follow", "Follow up",
+      node("div", { class: "rca-tabs", role: "group", "aria-label": "Status of this case" }, status), msg,
+      node("h3", {}, "Actions"), actions,
+      node("div", { class: "rca-form" }, field("rca-action", "Action", "input", { type: "text", maxlength: "300", class: "wide", value: first ? first.action.now : null }),
+        field("rca-owner", "Owner", "input", { type: "text", maxlength: "60" }), field("rca-due", "Due date", "input", { type: "date", min: c.to }),
+        node("button", { type: "button", class: "rca-btn", onclick: change(() => api.post(base + "/actions", { action: value("rca-action"), owner: value("rca-owner"), due: value("rca-due") }), ["rca-action", "rca-owner", "rca-due"]) }, "Add action")),
+      node("p", { class: "rca-note" }, "Recheck looks at the first full week after the due date and says if sales are back in the normal range."),
+      node("h3", {}, "Real cause"),
+      f.cause ? node("p", { "data-el": "rca-cause-saved" }, f.cause.text) : node("p", { class: "rca-note" }, "Not saved yet. A case needs one before it can be closed."),
+      node("div", { class: "rca-form" }, field("rca-cause", f.cause ? "Change it to" : "What really happened", "textarea", { rows: "2", maxlength: "1000", class: "wide" }),
+        node("fieldset", { class: "rca-picks" }, node("legend", {}, "Was the likely reason right?"), verdict),
+        node("button", { type: "button", class: "rca-btn", onclick: saveCause }, "Save real cause")),
+      node("h3", {}, "Notes and history"),
+      node("div", { class: "rca-form" }, field("rca-note", "Add a note", "textarea", { rows: "2", maxlength: "1000", class: "wide" }),
+        node("button", { type: "button", class: "rca-btn", onclick: change(() => api.post(base + "/notes", { kind: "note", text: value("rca-note") }), ["rca-note"]) }, "Add note")),
+      history);
+    box.querySelector("h2").tabIndex = -1;
+    return box;
   }
 
   function drawMovers(movers) {
@@ -295,9 +399,10 @@
   }
 
   function drawCase(c) {
-    if (!c.result) return [drawHead(c)];
+    const follow = drawFollow(c, c.follow);
+    if (!c.result) return [drawHead(c), follow];
     const r = c.result, moved = drawTree(r.tree), movers = drawMovers(r.movers), why = drawWhy(r.why);
-    return [drawHead(c)].concat(r.verdict === "normal" ? [why, movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), why, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
+    return [drawHead(c)].concat(r.verdict === "normal" ? [why, follow, movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), why, follow, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
   }
 
   // ---------- what the address asks for ----------
@@ -320,23 +425,37 @@
     }
   }
 
-  // ---------- Investigate on Home ----------
-  start.addEventListener("click", async () => {
-    const view = window.HUFT_STATE && window.HUFT_STATE.view;
+  // ---------- the number of open cases in the sidebar ----------
+  let badgeAsk = 0;
+  async function badge() {
+    if (!mayOpen()) return;
+    const mine = ++badgeAsk;
+    try {
+      const n = (await api.get("/rca/unread")).open;
+      if (mine !== badgeAsk) return;
+      $("rca-badge").hidden = !n; $("rca-badge-n").textContent = n > 99 ? "99+" : String(n);
+    } catch (err) { /* the badge is only a hint, the page itself reports problems */ }
+  }
+
+  // ---------- Investigate on Home and Trends ----------
+  STARTS.forEach((id) => $(id).addEventListener("click", async () => {
+    const start = $(id), startMsg = $(id + "-msg"), view = window.HUFT_STATE && window.HUFT_STATE.view;
     if (!view || !view.body) return;
     start.disabled = true; start.textContent = "Investigating…"; startMsg.textContent = "";
     try {
       location.hash = "rca/" + (await api.post("/rca/cases", view.body)).id;
     } catch (err) { startMsg.textContent = plain(err); } finally { start.disabled = false; start.textContent = "Investigate net sales"; }
-  });
+  }));
   function access() {
     const on = mayOpen();
-    start.hidden = !on;
+    STARTS.forEach((id) => { $(id).hidden = !on; });
+    if (!on) $("rca-badge").hidden = true;
     document.querySelector('#side-nav a[data-page="rca"]').hidden = !on;
     window.dispatchEvent(new Event("resize"));      // the menu marker moves to its link's new place
   }
-  document.addEventListener("huft:signedin", () => { access(); render(); });
-  window.addEventListener("hashchange", render);
+  document.addEventListener("huft:signedin", () => { access(); badge(); render(); });
+  window.addEventListener("hashchange", () => { badge(); render(); });
   access();
+  badge();
   render();
 })();

@@ -11,7 +11,7 @@ from tests.api.rca_db import day
 from tests.api.test_rca_cases import data, nina, rca_app, set_version, signed, start  # noqa: F401
 
 LEVELS = ["Day", "Platform", "Region", "City", "Brand", "Category", "Variant"]
-SHEETS = ["Summary", "Act on", "Why", "Warehouse", "What moved", "Moved unusually"] + LEVELS + ["How it was worked out"]
+SHEETS = ["Summary", "Follow up", "Act on", "Why", "Warehouse", "What moved", "Moved unusually"] + LEVELS + ["How it was worked out"]
 
 
 def excel(c, cid, status=200):

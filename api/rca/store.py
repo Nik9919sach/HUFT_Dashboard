@@ -16,9 +16,18 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY, date_from TEXT NOT NULL, date_to TEXT NOT NULL, name TEXT NOT NULL,
   added_by TEXT NOT NULL, added_at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS case_notes(
+  id INTEGER PRIMARY KEY, case_id INTEGER NOT NULL REFERENCES cases(id), at REAL NOT NULL, who TEXT NOT NULL,
+  kind TEXT NOT NULL, text TEXT NOT NULL, verdict TEXT);
+CREATE TABLE IF NOT EXISTS case_actions(
+  id INTEGER PRIMARY KEY, case_id INTEGER NOT NULL REFERENCES cases(id), action TEXT NOT NULL, owner TEXT NOT NULL,
+  due TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0, added_by TEXT NOT NULL, added_at REAL NOT NULL, recheck TEXT);
+CREATE INDEX IF NOT EXISTS ix_notes_case ON case_notes(case_id);
+CREATE INDEX IF NOT EXISTS ix_actions_case ON case_actions(case_id);
 CREATE TABLE IF NOT EXISTS checks(week TEXT PRIMARY KEY, checked_at REAL NOT NULL, case_id INTEGER REFERENCES cases(id));
 """
-ADDED = {"muted": "INTEGER NOT NULL DEFAULT 0", "alert": "TEXT"}     # columns of cases that came with the alerts
+ADDED = {"muted": "INTEGER NOT NULL DEFAULT 0", "alert": "TEXT", "closed_at": "REAL"}     # columns of cases that came later
+STATUS = {"open": "Open", "review": "In review", "closed": "Closed"}
 
 LIST_MAX = 200
 SUMMARY = ("expected", "actual", "gap", "change_pct", "outside")
@@ -80,7 +89,10 @@ def _head(row):
 
 def list_cases(conn):
     rows = conn.execute(f"SELECT {HEAD}, r.summary {LATEST} ORDER BY c.id DESC LIMIT ?", (LIST_MAX,))
-    return [_head(r) | (json.loads(r["summary"]) if r["summary"] else {}) for r in rows]
+    todo = {}           # the first action still to do, by due date
+    for r in conn.execute("SELECT case_id, owner, due FROM case_actions WHERE done=0 ORDER BY due DESC, id DESC"):
+        todo[r["case_id"]] = {"owner": r["owner"], "due": r["due"]}
+    return [_head(r) | todo.get(r["id"], {"owner": None, "due": None}) | (json.loads(r["summary"]) if r["summary"] else {}) for r in rows]
 
 
 def get_case(conn, cid):
@@ -90,7 +102,65 @@ def get_case(conn, cid):
         return None
     return _head(r) | {"scope": json.loads(r["scope"]), "data_version": r["data_version"],
                        "alert": json.loads(r["alert"]) if r["alert"] else None,
-                       "result": json.loads(r["result"]) if r["result"] else None}
+                       "result": json.loads(r["result"]) if r["result"] else None, "follow": follow(conn, cid)}
+
+
+# ---- following a case up -------------------------------------------------------------------
+def follow(conn, cid):
+    """Everything people add to a case. Notes are only ever added, so nobody's words are lost."""
+    case = conn.execute("SELECT status, closed_at FROM cases WHERE id=?", (cid,)).fetchone()
+    notes = [dict(r) for r in conn.execute("SELECT id, at, who, kind, text, verdict FROM case_notes WHERE case_id=? ORDER BY id DESC", (cid,))]
+    actions = [dict(r) | {"done": bool(r["done"]), "recheck": json.loads(r["recheck"]) if r["recheck"] else None}
+               for r in conn.execute("SELECT id, action, owner, due, done, added_by, added_at, recheck FROM case_actions "
+                                     "WHERE case_id=? ORDER BY due, id", (cid,))]
+    return {"status": case["status"], "closed_at": case["closed_at"], "notes": notes, "actions": actions,
+            "cause": next((n for n in notes if n["kind"] == "cause"), None)}
+
+
+def unread(conn):
+    """The number on the sidebar badge."""
+    return conn.execute("SELECT COUNT(*) FROM cases WHERE status='open' AND muted=0").fetchone()[0]
+
+
+def _note(conn, cid, who, now, kind, text, verdict=None):
+    conn.execute("INSERT INTO case_notes(case_id, at, who, kind, text, verdict) VALUES(?,?,?,?,?,?)", (cid, now, who, kind, text, verdict))
+
+
+def add_note(conn, cid, who, now, kind, text, verdict=None):
+    with conn:
+        _note(conn, cid, who, now, kind, text, verdict)
+
+
+def set_status(conn, cid, to, was, who, now):
+    """False when the case is no longer in the status this person saw."""
+    with conn:
+        done = conn.execute("UPDATE cases SET status=?, closed_at=? WHERE id=? AND status=?",
+                            (to, now if to == "closed" else None, cid, was)).rowcount == 1
+        if done and to != was:
+            _note(conn, cid, who, now, "log", f"Moved from {STATUS[was]} to {STATUS[to]}")
+    return done
+
+
+def add_action(conn, cid, action, owner, due, who, now):
+    with conn:
+        conn.execute("INSERT INTO case_actions(case_id, action, owner, due, added_by, added_at) VALUES(?,?,?,?,?,?)",
+                     (cid, action, owner, due, who, now))
+
+
+def set_action_done(conn, aid, done):
+    with conn:
+        conn.execute("UPDATE case_actions SET done=? WHERE id=?", (int(done), aid))
+
+
+def remove_action(conn, cid, action, who, now):
+    with conn:
+        if conn.execute("DELETE FROM case_actions WHERE id=?", (action["id"],)).rowcount:
+            _note(conn, cid, who, now, "log", f"Removed the action: {action['action']} ({action['owner']}, due {action['due']})")
+
+
+def save_recheck(conn, aid, result):
+    with conn:
+        conn.execute("UPDATE case_actions SET recheck=? WHERE id=?", (json.dumps(result), aid))
 
 
 # ---- automatic alerts ----------------------------------------------------------------------

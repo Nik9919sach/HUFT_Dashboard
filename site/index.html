@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=2026-12-28a">
-  <link rel="stylesheet" href="rca.css?v=2026-12-27a">
+  <link rel="stylesheet" href="rca.css?v=2026-12-28a">
 </head>
 <body>
   <!-- ---------- sign-in (site/api.js). Shown until someone is signed in, and when a session ends ---------- -->
@@ -56,6 +56,7 @@
       </a>
       <a href="#rca" data-page="rca" data-label="RCA" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20 20"/><path d="M10.5 7.5v3.5M10.5 13.5v.01"/></svg>
+        <span class="rca-badge" id="rca-badge" hidden><span id="rca-badge-n"></span><span class="sr-only"> open cases</span></span>
         <span class="side-label side-fade" style="--i:3">RCA</span>
       </a>
       <a href="#forecast" data-page="forecast" data-label="Forecast (being built)">
@@ -487,7 +488,9 @@
       </section>
 
       <section class="band tr-section" id="tr-tree-band" aria-labelledby="tr-tree-band-title" data-el="tr-tree-band">
-        <div class="band-head"><h2 id="tr-tree-band-title">Net sales tree</h2></div>
+        <div class="band-head"><h2 id="tr-tree-band-title">Net sales tree</h2>
+          <span class="rca-start-msg" id="rca-start-trends-msg" role="status"></span>
+          <button type="button" class="rca-start" id="rca-start-trends" hidden>Investigate net sales</button></div>
         <div id="tr-tree"></div>
       </section>
 
@@ -666,7 +669,7 @@
   <div class="toasts" id="toasts" aria-live="polite"></div>
 
   <!-- ?v= makes browsers fetch the new files after an update instead of an old cached copy. -->
-  <script src="api.js?v=2026-12-28a"></script>
+  <script src="api.js?v=2026-12-28b"></script>
   <script src="calendar.js?v=2026-12-28a"></script>
   <script src="category-icons.js?v=2026-12-28a"></script>
   <script src="app.js?v=2026-12-28a"></script>
@@ -674,6 +677,6 @@
   <script src="trends.js?v=2026-12-28a"></script>
   <script src="nav.js?v=2026-12-28a"></script>
   <script src="settings.js?v=2026-12-23a"></script>
-  <script src="rca.js?v=2026-12-27a"></script>
+  <script src="rca.js?v=2026-12-28a"></script>
 </body>
 </html>

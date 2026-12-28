@@ -1,6 +1,6 @@
 # RCA module design and build plan
 
-Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 7, 10, 11 and the planted stories are built (alerts are switched off), see section 7. This replaces `docs/rca-module-plan.md`.
+Status is APPROVED by Nikhil, 23 Dec 2026. Steps 1 to 8, 10, 11 and the planted stories are built (alerts are switched off), see section 7. This replaces `docs/rca-module-plan.md`.
 
 ## 1. What we are building and why
 
@@ -355,7 +355,7 @@ Each step starts with its tests and ends with something that can be checked. The
 - **Built 25 Dec.** RCA page with the list of cases and one case, saved in `rca.db` next to `auth.db`. On the 90 days a case for all platforms opens in under 3 seconds and takes about 200 KB to save. Opening a level inside an item takes about half a second.
 - **Rules added.** A level is opened only on the same data the case ran on. After new data loads the page asks for Run again, so old and new numbers never mix. Variants are saved by platform, name and size, because their numbers can change in a rebuild.
 - **Short list changed.** Crossing the places with the products could leave a sliver of the gap (10% for Instamart, 21 to 27 Dec). When the cross explains under half of it, the side that explains more is used alone. The page says how much of the gap the list covers.
-- **Left for later.** The Investigate button on the Trends net sales tree, once Nikhil's fixes to that page are in.
+- The Investigate button on the Trends net sales tree came on 28 Dec, after the fixes to that page.
 
 **Step 5. Stock, supply, dispatch and product IDs in the database** (`pipeline/`, `api/build_db.py`, `api/db.py`)
 - *Works by* writing the new tables in the same rebuild the daily run already does. PO lines are added or updated by PO, warehouse and product, and never dropped when a newer file no longer has them. The Blinkit scorecards repeat about two thirds of their lines from week to week, so the newest file wins. A Blinkit line that sits at two warehouses is left out, as in the warehouse map.
@@ -408,6 +408,11 @@ Each step starts with its tests and ends with something that can be checked. The
 - *Works by* open, in review and closed, plus the real cause, useful or wrong, the owner, the due date and Recheck. The sidebar badge counts open cases that are not muted.
 - *Tests first.* Two people changing a case do not lose each other's notes. The badge drops when a case closes. Recheck before a full week has passed gives a clear message.
 - *Done when* a case can go from open to closed with a real cause saved.
+- **Built 28 Dec.** A case needs a real cause before it can be closed. Notes are only ever added. If someone else changed the status first, the page says so.
+- Recheck looks at the 7 days after the due date, with the same filters. The days from the start of the case to the due date are not compared with, or a fall that lasted would look normal. An automatic case is still out while any part that started it is still out.
+- The badge counts open cases that are not muted. A case in review is not counted.
+- The Excel has the status, the real cause and a Follow up sheet. These are as they are now, the rest is from the saved run.
+- The page waits up to 60 seconds for a case, because one can take over 10 seconds on 90 days.
 
 **Step 9. Email.** Parked, as Nikhil asked. The Excel can be attached to a mail by hand until then. Nothing else depends on it.
 
@@ -450,7 +455,7 @@ Each step starts with its tests and ends with something that can be checked. The
 - A platform with too little history is skipped, the others are still checked.
 - If two or more platforms are out, the case is on the total, which can itself be normal. The case lists every part that was outside its range.
 - On all 29 weeks of step 10 it finds exactly the same alerts as the step 10 script. A week takes 0.2 seconds to check, and 5 to 11 seconds when a case is made on the 90 days of test data.
-- There is no badge yet. That is in step 8. Until then an automatic case is seen only in the list on the RCA page.
+- An automatic case adds to the badge in the sidebar (step 8), unless its week has a marked event.
 
 ## 8. Rules for every step
 

@@ -1,12 +1,13 @@
 // Talks to the dashboard API (/api/v1). Every number on the page comes from here.
 // One retry after 400 ms for network errors and 503; none for 401, 403, 422.
 // Widget calls of one click are sent together as one /batch request (see "batching" below).
-// A 10 s timeout per call. A call overtaken by a newer click is cancelled (AbortSignal).
+// A 10 s timeout per call, 60 s for RCA. A call overtaken by a newer click is cancelled (AbortSignal).
 // 401 shows the sign-in screen and keeps the filters; signing in again re-runs the page.
 (function (global) {
   "use strict";
   const BASE = "/api/v1";
   const TIMEOUT_MS = 10000;
+  const LONG_MS = 60000;         // an RCA case reads weeks of sales
   let csrf = "";
   let me = null;
 
@@ -23,7 +24,7 @@
 
   async function once(method, path, body, signal) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(new DOMException("timeout", "TimeoutError")), TIMEOUT_MS);
+    const timer = setTimeout(() => ctl.abort(new DOMException("timeout", "TimeoutError")), path.startsWith("/rca/") ? LONG_MS : TIMEOUT_MS);
     const stop = () => ctl.abort(signal.reason || new DOMException("aborted", "AbortError"));
     if (signal) { if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); }
     try {

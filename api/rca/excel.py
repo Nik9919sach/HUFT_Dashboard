@@ -9,6 +9,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .. import fmt as text_fmt
+from .store import STATUS
 
 IST = timezone(timedelta(hours=5, minutes=30))
 BOLD, TITLE, NOTE = Font(bold=True), Font(bold=True, size=14), Font(color="595959")
@@ -104,6 +105,21 @@ def _alert(case):
     return "\n".join(lines)
 
 
+def _follow(ws, f):
+    """What people added, as it is now. Everything else in the file is from the saved run."""
+    _put(ws, 1, 1, "Actions", font=TITLE)
+    back = lambda a: a["recheck"] or {}  # noqa: E731
+    at = _table(ws, [("Action", None, _field("action")), ("Owner", None, _field("owner")), ("Due", DAY, lambda a: _date(a["due"])),
+                     ("Done", None, lambda a: "Yes" if a["done"] else "No"),
+                     ("Recheck", None, lambda a: back(a).get("result", "Not checked yet").capitalize()),
+                     ("Change in the recheck week", PCT, lambda a: _share(back(a).get("change_pct")))], f["actions"], 3) + 1
+    _put(ws, at, 1, "Notes and history", font=TITLE)
+    _table(ws, [("Text", None, _field("text")), ("Kind", None, lambda n: {"cause": "Real cause", "note": "Note", "log": "History"}[n["kind"]]),
+                ("At", TIME, lambda n: _time(n["at"])), ("By", None, _field("who")),
+                ("Likely reason was", None, lambda n: (n["verdict"] or "").capitalize() or None)], f["notes"], at + 2)
+    _widths(ws, [60, 20, 22, 14, 20, 16])
+
+
 def _summary(ws, case):
     r, e = case["result"], case["result"]["expected"]
     _put(ws, 1, 1, "RCA case " + str(case["id"]), font=TITLE)
@@ -115,6 +131,9 @@ def _summary(ws, case):
              ("Outside the normal range", "Yes" if e["outside"] else "No", None), None,
              ("Started by", case["started_by"], None), ("Run", case["run_no"], "0"),
              ("Run at", _time(case["ran_at"]), TIME)]
+    if case.get("follow"):
+        f = case["follow"]
+        lines += [("Status", STATUS[f["status"]], None), ("Real cause", f["cause"]["text"] if f["cause"] else "Not saved yet", None)]
     if case.get("alert"):
         lines.append(("What started it", _alert(case), None))
     if r.get("test_data"):
@@ -302,6 +321,8 @@ def workbook_bytes(case):
     wb, r = Workbook(), case["result"]
     wb.active.title = "Summary"
     _summary(wb.active, case)
+    if case.get("follow"):
+        _follow(wb.create_sheet("Follow up"), case["follow"])
     _act_on(wb.create_sheet("Act on"), r)
     if "why" in r:                  # a case saved before 26 Dec 2026 has no reasons
         _why(wb.create_sheet("Why"), r)

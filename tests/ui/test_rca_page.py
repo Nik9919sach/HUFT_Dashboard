@@ -1,5 +1,6 @@
 """The RCA page in a real browser, on a small made-up database with one planted problem."""
 import threading
+import time
 
 import pytest
 
@@ -148,12 +149,117 @@ def test_the_list_has_the_case(case):
     wait(case, "() => document.querySelector('[data-el=\"rca-where\"]')")
 
 
+# ---------------------------------------------------------------- following a case up
+FOLLOW = '[data-el="rca-follow"]'
+
+
+def says(pg, text):
+    end = time.monotonic() + 30
+    while text not in pg.inner_text(FOLLOW):
+        assert time.monotonic() < end, pg.inner_text(FOLLOW)
+        pg.wait_for_timeout(50)
+
+
+def test_a_case_goes_from_open_to_closed_on_the_page(browser, rca_site):
+    pg = signed_in(browser, rca_site)
+    investigate(pg)
+    card = pg.locator(FOLLOW)
+    wait(pg, "() => !document.getElementById('rca-badge').hidden")
+    before = int(pg.inner_text("#rca-badge-n"))
+    assert before >= 1 and card.locator('[data-status="open"]').get_attribute("aria-pressed") == "true"
+    card.locator('[data-status="closed"]').click()                  # not without a real cause
+    says(pg, "Save the real cause first")
+    pg.fill("#rca-note", "Half typed note")
+    pg.fill("#rca-cause", "Late dispatch from Pune")
+    card.locator("button", has_text="Save real cause").click()
+    says(pg, "Pick if the likely reason was right")
+    pg.check('input[name="rca-verdict"][value="useful"]')
+    card.locator("button", has_text="Save real cause").click()
+    says(pg, "Late dispatch from Pune")
+    assert pg.input_value("#rca-note") == "Half typed note" and pg.input_value("#rca-cause") == ""
+    card.locator('[data-status="closed"]').click()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-follow\"] [data-status=\"closed\"]').getAttribute('aria-pressed') === 'true'")
+    wait(pg, f"() => (document.getElementById('rca-badge').hidden ? 0 : +document.getElementById('rca-badge-n').textContent) === {before - 1}")
+    assert pg.inner_text('[data-el="rca-status"]') == "Closed"
+    pg.click('[data-el="rca-head"] a')
+    wait(pg, "() => document.querySelector('[data-el=\"rca-list\"] table')")
+    pg.click('[data-el="rca-list"] [data-show="closed"]')
+    assert pg.locator('[data-el="rca-list"] tbody tr').count() == 1 and "Closed" in pg.inner_text('[data-el="rca-list"] tbody')
+    assert pg.errors == []
+    pg.context.close()
+
+
+def test_an_action_gets_an_owner_a_due_date_and_a_recheck(browser, rca_site):
+    pg = signed_in(browser, rca_site)
+    investigate(pg)
+    card = pg.locator(FOLLOW)
+    assert pg.input_value("#rca-action") == ""                      # no likely reason here, so nothing to suggest
+    pg.fill("#rca-action", "Chase the open POs")
+    pg.fill("#rca-owner", "Asha")
+    card.locator("button", has_text="Add action").click()
+    says(pg, "Pick a due date")
+    pg.fill("#rca-due", rca_db.day(34))
+    card.locator("button", has_text="Add action").click()
+    says(pg, "Chase the open POs")
+    row = card.locator('[data-el="rca-actions"] tbody tr')
+    assert "Asha" in row.inner_text() and "8 Nov 2026" in row.inner_text()
+    row.locator("button", has_text="Recheck").click()
+    says(pg, "Recheck needs a full week of sales after the due date")
+    row.locator('input[type="checkbox"]').check()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-actions\"] input[type=checkbox]').checked && !document.querySelector('[data-el=\"rca-actions\"] input[type=checkbox]').disabled")
+    pg.reload()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-actions\"] input[type=checkbox]')")
+    assert pg.locator('[data-el="rca-actions"] input[type="checkbox"]').is_checked()
+    pg.set_viewport_size({"width": 320, "height": 900})
+    pg.wait_for_timeout(300)
+    assert pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 1
+    assert pg.errors == []
+    pg.context.close()
+
+
+def test_investigate_on_trends_opens_a_case_for_the_same_dates(browser, rca_site):
+    pg = signed_in(browser, rca_site)
+    wait(pg, "() => document.querySelectorAll('#cards .card').length > 0")
+    pg.click('#side-nav a[data-page="trends"]')
+    wait(pg, "() => document.querySelector('#page-trends #date-range .cal-btn')")
+    pg.click("#page-trends #date-range .cal-btn")
+    pg.click('#page-trends #date-range .cal-preset[data-id="7d"]')
+    button = pg.locator("#rca-start-trends")
+    assert button.is_visible() and button.evaluate("b => !!b.closest('#tr-tree-band')")
+    button.click()
+    wait(pg, "() => document.querySelector('[data-el=\"rca-headline\"]')")
+    assert "31.1% under expected" in pg.inner_text('[data-el="rca-headline"]') and "2 Nov to 8 Nov 2026" in pg.inner_text('[data-el="rca-head"]')
+    pg.context.close()
+
+
+def test_too_many_days_on_trends_says_so_next_to_the_button(browser, rca_site):
+    pg = signed_in(browser, rca_site)
+    wait(pg, "() => document.querySelectorAll('#cards .card').length > 0")
+    pg.click('#side-nav a[data-page="trends"]')
+    wait(pg, "() => document.querySelector('#page-trends #date-range .cal-btn')")
+    pg.click("#page-trends #date-range .cal-btn")
+    pg.click('#page-trends #date-range .cal-preset[data-id="all"]')
+    pg.click("#rca-start-trends")
+    wait(pg, "() => document.getElementById('rca-start-trends-msg').textContent.includes('14 days or fewer')")
+    assert pg.evaluate("() => location.hash") == "#trends"
+    pg.context.close()
+
+
+def test_a_slow_case_is_waited_for(browser, rca_site):
+    """A case on 90 days can take over 10 seconds, the usual limit of the page."""
+    pg = signed_in(browser, rca_site)
+    pg.route("**/api/v1/rca/cases", lambda r: (time.sleep(11), r.continue_()) if r.request.method == "POST" else r.continue_())
+    investigate(pg)
+    assert pg.evaluate("() => location.hash").startswith("#rca/")
+    pg.context.close()
+
+
 def test_no_access_hides_the_link_and_the_button(browser, rca_site):
     pg = signed_in(browser, rca_site, "omar", address="#rca")
     wait(pg, "() => document.querySelector('[data-el=\"rca-list\"]')")
     assert "Ask an admin" in pg.inner_text("#rca-root")
     assert not pg.is_visible('#side-nav a[data-page="rca"]')
-    assert pg.evaluate("() => document.getElementById('rca-start').hidden")
+    assert pg.evaluate("() => document.getElementById('rca-start').hidden && document.getElementById('rca-start-trends').hidden")
     pg.context.close()
 
 

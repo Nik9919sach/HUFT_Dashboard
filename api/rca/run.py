@@ -110,6 +110,20 @@ def run(conn, scope, events=(), limits=expected.Limits()):
     }
 
 
+def recheck(conn, scope, events, limits, was):
+    """Is the scope back in its normal range? was: the expected part of the case's saved result."""
+    wins = scope_mod.windows(scope, scope_mod.days_with_data(conn, scope), events)
+    exp = expected.expected_sales(expected.read_sales(conn, scope, wins), wins, limits)
+    gap = exp.actual - exp.expected
+    if not exp.outside:
+        result = "back in range"
+    else:
+        result = "still out" if not was["outside"] or gap * was["gap"] > 0 else "out the other way"
+    return {"from": scope.date_from, "to": scope.date_to, "result": result, "expected": _plain(exp.expected), "actual": _plain(exp.actual),
+            "gap": _plain(gap), "change_pct": _plain(100 * gap / exp.expected if exp.expected else None),
+            "low": _plain(exp.low), "high": _plain(exp.high)}
+
+
 def open_level(conn, scope, by, within, events=()):
     """One level inside a picked item, such as the variants of one city."""
     return {"by": by, "within": within, "rows": rows_of(drill.level(_read(conn, scope, events)[3], by, within), by)}

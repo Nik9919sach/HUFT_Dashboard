@@ -67,3 +67,20 @@ a.rca-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .band-head .rca-start:not([hidden]) ~ .band-link { margin-left: 0; }
 @media (max-width: 760px) { .rca-two { grid-template-columns: minmax(0, 1fr); } .rca-card { padding: 14px; } .rca-item summary { grid-template-columns: minmax(0, 1fr) auto; } .rca-item-why { grid-column: 1 / -1; grid-row: 2; padding-left: 20px; color: var(--text-2); } .rca-do { grid-template-columns: minmax(0, 1fr); } .rca-main .rca-checks td { white-space: normal; padding: 7px 6px; } .rca-main .rca-checks td:first-child { min-width: 90px; } .rca-btn, .rca-link, .rca-field input, .band-head .rca-start { min-height: 44px; } }
 .side-nav a[data-page="rca"][hidden] { display: none; }
+/* following a case up */
+.rca-main .rca-card h2 .rca-mark { vertical-align: 2px; font-weight: 400; }
+.rca-field textarea { font: inherit; font-size: 14px; color: var(--ink); padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--white); width: 100%; resize: vertical; }
+.rca-field:has(.wide) { flex: 1 1 320px; }
+.rca-field .wide { width: 100%; }
+.rca-main .rca-table td.rca-wrap { white-space: normal; min-width: 180px; }
+.rca-pick { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font-size: 13px; cursor: pointer; }
+.rca-pick input { width: 18px; height: 18px; accent-color: #a83c04; }
+.rca-picks { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0 14px; }
+.rca-picks legend { font-size: 12px; color: var(--text-2); padding: 0; }
+.rca-notes { list-style: none; margin: 12px 0 0; padding: 0; }
+.rca-notes li { border-top: 1px solid var(--line); padding: 8px 0; font-size: 14px; overflow-wrap: anywhere; }
+.rca-notes b { font-weight: 500; }
+.rca-notes small { display: block; color: var(--text-2); font-size: 12px; }
+.rca-badge { position: absolute; left: 26px; top: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #ffb48a; color: #151515; font-size: 11px; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px #0f0f0f; }
+.rca-badge[hidden] { display: none; }
+@media (max-width: 760px) { .rca-pick { min-height: 44px; } }

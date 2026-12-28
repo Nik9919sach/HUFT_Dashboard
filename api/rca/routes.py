@@ -6,6 +6,13 @@
   POST /api/v1/rca/cases/<id>/rerun  run it again on the data of today
   POST /api/v1/rca/cases/<id>/drill  {by, within}: one level inside a picked item
   GET  /api/v1/rca/cases/<id>/excel  the latest run as an Excel file
+  POST /api/v1/rca/cases/<id>/status    {to, was}: open, review or closed. Closing needs a real cause
+  POST /api/v1/rca/cases/<id>/notes     {kind: note|cause, text, verdict: useful|wrong}
+  POST /api/v1/rca/cases/<id>/actions   {action, owner, due}
+  POST /api/v1/rca/cases/<id>/actions/<aid>          {done: true|false}
+  DELETE /api/v1/rca/cases/<id>/actions/<aid>        remove it, with a line in the history
+  POST /api/v1/rca/cases/<id>/actions/<aid>/recheck  did the first full week after the due date come back?
+  GET  /api/v1/rca/unread            the number on the sidebar badge
   GET  /api/v1/rca/alerts            automatic alerts: on or off, the last week checked, the marked events
   POST /api/v1/rca/alerts            admin: {on: true|false}
   POST /api/v1/rca/events            admin: mark an event {name, from, to}
@@ -144,6 +151,60 @@ def _event(body):
     return a.isoformat(), b.isoformat(), name
 
 
+def _text(body, key, most, what):
+    v = body.get(key)
+    v = v.strip() if isinstance(v, str) else ""
+    if not 1 <= len(v) <= most:
+        raise ApiError(422, "BAD_BODY", f"{what} needs 1 to {most} letters.")
+    return v
+
+
+def _day(iso):
+    d = dt.date.fromisoformat(iso)
+    return f"{d.day} {d:%b %Y}"
+
+
+def _due(body, case):
+    v = body.get("due")
+    try:
+        if not isinstance(v, str) or not re.fullmatch(r"\d{4}-\d\d-\d\d", v):
+            raise ValueError
+        dt.date.fromisoformat(v)
+    except ValueError:
+        raise ApiError(422, "BAD_BODY", "Pick a due date.") from None
+    if v < case["to"]:
+        raise ApiError(422, "BAD_BODY", f"The due date must be {_day(case['to'])} or later, the last day of this case.")
+    return v
+
+
+def _action(case, aid):
+    action = next((a for a in case["follow"]["actions"] if a["id"] == aid), None)
+    if action is None:
+        raise ApiError(404, "NOT_FOUND", "This action is no longer on the case. Open the case again.")
+    return action
+
+
+def _recheck(conn, case, action):
+    """The case's filters on the 7 days after the due date. The days from the problem to the due date
+    are not compared with, or a fall that lasted would look normal."""
+    if case["result"] is None:
+        raise ApiError(422, "NO_RESULT", "This case could not run, so there is nothing to compare with. Press Run again first.")
+    due = dt.date.fromisoformat(action["due"])
+    a, b = ((due + dt.timedelta(days=n)).isoformat() for n in (1, 7))
+    last = conn.execute("SELECT MAX(date) FROM rollup_sales_day").fetchone()[0]
+    if last is None or last < b:
+        raise ApiError(422, "TOO_EARLY", f"Recheck needs a full week of sales after the due date, up to {_day(b)}. "
+                       + (f"The data ends on {_day(last)}." if last else "There is no data yet."))
+    scope = _scope_from(case["scope"] | {"from": a, "to": b}, conn)
+    events = store.event_ranges(_cases()) + [(case["from"], action["due"], "This case")]
+    out = run_mod.recheck(conn, scope, events, detect.limits_for(case["origin"]), case["result"]["expected"])
+    if case["alert"]:
+        out["still"] = detect.still_out(conn, case["alert"], (a, b), events)
+        if out["still"]:
+            out["result"] = "still out"
+    return out | {"at": _cfg().clock(), "who": g.user["username"]}
+
+
 def register(app):
     @app.teardown_request
     def _close_rca(_exc):
@@ -202,6 +263,74 @@ def register(app):
             raise ApiError(409, "DATA_CHANGED", "New data has loaded since this case ran. Press Run again to open this level.")
         ran_with = [(e["from"], e["to"], e["name"]) for e in (case["result"] or {}).get("events", [])]
         return run_mod.open_level(conn, _scope_from(case["scope"], conn), by, within, ran_with)
+
+    @app.get("/api/v1/rca/unread")
+    @guard("page:rca")
+    def rca_unread():
+        return {"open": store.unread(_cases())}
+
+    @app.post("/api/v1/rca/cases/<int:cid>/status")
+    @guard("page:rca")
+    def rca_status(cid):
+        body, case = _body(), _get(cid)
+        to, was = body.get("to"), body.get("was")
+        if not all(isinstance(v, str) and v in store.STATUS for v in (to, was)):
+            raise ApiError(422, "BAD_BODY", "Pick open, in review or closed.")
+        if case["status"] == was and to == "closed" and case["follow"]["cause"] is None:
+            raise ApiError(422, "NO_CAUSE", "Save the real cause first, then close the case.")
+        if not store.set_status(_cases(), cid, to, was, g.user["username"], _cfg().clock()):
+            raise ApiError(409, "CHANGED", "Someone else changed the status of this case. Open it again to see the latest.")
+        _audit("rca_status", detail=f"case={cid}, {was} to {to}")
+        return store.follow(_cases(), cid)
+
+    @app.post("/api/v1/rca/cases/<int:cid>/notes")
+    @guard("page:rca")
+    def rca_note(cid):
+        body, _ = _body(), _get(cid)
+        kind, verdict = body.get("kind"), body.get("verdict")
+        if kind not in ("note", "cause"):
+            raise ApiError(422, "BAD_BODY", "Send a note or a real cause.")
+        text = _text(body, "text", 1000, "The real cause" if kind == "cause" else "The note")
+        if kind == "cause" and verdict not in ("useful", "wrong"):
+            raise ApiError(422, "BAD_BODY", "Say if the likely reason was useful or wrong.")
+        store.add_note(_cases(), cid, g.user["username"], _cfg().clock(), kind, text, verdict if kind == "cause" else None)
+        _audit("rca_note", cid)
+        return store.follow(_cases(), cid)
+
+    @app.post("/api/v1/rca/cases/<int:cid>/actions")
+    @guard("page:rca")
+    def rca_action_add(cid):
+        body, case = _body(), _get(cid)
+        store.add_action(_cases(), cid, _text(body, "action", 300, "The action"), _text(body, "owner", 60, "The owner"), _due(body, case),
+                         g.user["username"], _cfg().clock())
+        _audit("rca_action_added", cid)
+        return store.follow(_cases(), cid)
+
+    @app.post("/api/v1/rca/cases/<int:cid>/actions/<int:aid>")
+    @guard("page:rca")
+    def rca_action_done(cid, aid):
+        done, action = _body().get("done"), _action(_get(cid), aid)
+        if not isinstance(done, bool):
+            raise ApiError(422, "BAD_BODY", "Send done as true or false.")
+        store.set_action_done(_cases(), action["id"], done)
+        _audit("rca_action_done", detail=f"case={cid}, action={aid}, done={done}")
+        return store.follow(_cases(), cid)
+
+    @app.delete("/api/v1/rca/cases/<int:cid>/actions/<int:aid>")
+    @guard("page:rca")
+    def rca_action_remove(cid, aid):
+        store.remove_action(_cases(), cid, _action(_get(cid), aid), g.user["username"], _cfg().clock())
+        _audit("rca_action_removed", detail=f"case={cid}, action={aid}")
+        return store.follow(_cases(), cid)
+
+    @app.post("/api/v1/rca/cases/<int:cid>/actions/<int:aid>/recheck")
+    @guard("page:rca")
+    def rca_action_recheck(cid, aid):
+        case = _get(cid)
+        action, conn = _action(case, aid), _snapshot()
+        store.save_recheck(_cases(), aid, _recheck(conn, case, action))
+        _audit("rca_recheck", detail=f"case={cid}, action={aid}")
+        return store.follow(_cases(), cid)
 
     @app.get("/api/v1/rca/alerts")
     @guard("page:rca")

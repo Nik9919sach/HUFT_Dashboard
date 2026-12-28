@@ -111,7 +111,7 @@ def test_kpi_opens_its_chart(page, site):
     assert len(rows) == len(d["periods"])
     assert rows[0][1] == fmt.pct(d["all"][0])
     page.click('[data-el="tr-kpi-discount_pct"]')
-    assert page.locator('[data-el="tr-kpi-open"]').count() == 0
+    page.wait_for_selector('[data-el="tr-kpi-open"]', state="detached")
 
 
 @el("tr-kpi-weighted_osa_pct-spark")
@@ -218,7 +218,7 @@ def test_supply_and_switch(page, site):
     sw.click()
     page.wait_for_timeout(300)
     assert "Instamart" not in text(page, "tr-supply-sub")
-    page.locator('[data-el="tr-supply-switch"] button', has_text="Both").click()
+    page.locator('[data-el="tr-supply-switch"] button', has_text=re.compile("^(All|Both)$")).click()     # All with three platforms
     shot(page, "tr-supply")
 
 
