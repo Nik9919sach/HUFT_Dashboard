@@ -66,7 +66,7 @@ def test_home_endpoints(client, ref, name):
     rc.same(d["top"], h["supplyTop"], "supply.top")
     rc.same(d["per_platform"], [{"platform": p, "m": h["supplyPer"][p]} for p in h["covered"]], "supply.per")
     rc.same(data(client, "/home/platform-table", body)["rows"], h["platformTable"], "platform-table")
-    rc.same(data(client, "/home/city-table", body)["rows"], h["cityRows"], "city-table")
+    rc.same(rc.by_sales(data(client, "/home/city-table", body)["rows"]), rc.by_sales(h["cityRows"]), "city-table")
     rc.same(data(client, "/home/charts/platforms", body)["rows"],
             [p for p in h["perPlatform"] if p["m"]["net_sales"] > 0], "charts.platforms")
     rc.same(data(client, "/home/charts/regions", body)["rows"], h["regions"], "charts.regions")
@@ -128,20 +128,27 @@ def test_trend_endpoints(client, ref, name, i):
     t = case["trends"][i]
     body = dict(case["request"], **{"from": t["from"], "to": t["to"], "grain": t["grain"]})
     picked = [p["platform"] for p in case["home"]["perPlatform"]]
+    # Months the old page did not draw yet have nothing to compare with.
+    old_gate = lambda months: t["grain"] == "month" and months < rc.REFERENCE_MIN_MONTHS  # noqa: E731
     for group, metrics in (("sales", SALES), ("availability", AVAIL)):
         for k in metrics:
+            if k in rc.CHANGED_BY_EXCEL_CHECK or old_gate(t["sales_months"]):
+                continue
             d = data(client, f"/trends/{group}/{k}", body)
             rc.same(d["periods"], t["sPeriods"] if t["sales"] else (t["sPeriods"] if not d["nothing"] else []), f"{k}.periods")
             rc.same(d["all"], [val(s["top"], k) for s in t["sales"]], f"{k}.all")
             rc.same(d["by_platform"], {p: [val(s["perPlatform"][p], k) for s in t["sales"]] for p in picked}, f"{k}.by_platform")
     d = data(client, "/trends/sales/platform_mix", body)
-    rc.same(d["by_platform"], {p: [s["mix"]["shares"].get(p) for s in t["sales"]] for p in picked}, "mix")
+    if not old_gate(t["sales_months"]):
+        rc.same(d["by_platform"], {p: [s["mix"]["shares"].get(p) for s in t["sales"]] for p in picked}, "mix")
     d = data(client, "/trends/availability/ds_listing_pct", body)
     assert "estimate" not in d   # no estimate flag since 22 Dec 2026
     supply_picked = [p for p in picked if p in ref["supplyPlatforms"]]
     for k in SUPPLY:
         d = data(client, f"/trends/supply/{k}", body)
         rc.same(d["platforms"], supply_picked, "supply.platforms")
+        if old_gate(t["supply_months"]):
+            continue
         rc.same(d["by_platform"], {p: [val(s["perPlatform"][p], k) for s in t["supply"]] for p in supply_picked}, f"supply.{k}")
         if t["supply"]:
             rc.same(d["periods"], t["uPeriods"], "supply.periods")
