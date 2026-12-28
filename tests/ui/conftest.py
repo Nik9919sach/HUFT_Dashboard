@@ -101,6 +101,9 @@ def open_trends(browser, site, width=1280, height=1000, **ctx):
     wait(pg, "() => document.querySelectorAll('#cards .card').length > 0")
     last = pg.evaluate("() => window.HUFT_STATE.salesDates[window.HUFT_STATE.salesDates.length - 1]")
     assert pg.evaluate("() => [window.HUFT_STATE.picked.from, window.HUFT_STATE.picked.to]") == [last, last]  # Home opens on the latest day
+    if width <= 760:                    # on phones the sidebar opens from the menu button
+        pg.click(".side-menu")
+        pg.wait_for_timeout(500)        # it slides in
     pg.click('nav a[data-page="trends"]')
     settle(pg, 0)
     # The Trends checks read 14 days of charts: pick them in the shared date picker.
