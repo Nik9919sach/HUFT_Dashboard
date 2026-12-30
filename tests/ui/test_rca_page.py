@@ -268,6 +268,7 @@ def test_an_admin_marks_an_event_and_switches_alerts_on(browser, rca_site):
     wait(pg, "() => document.querySelector('[data-el=\"rca-alerts\"]')")
     card = pg.locator('[data-el="rca-alerts"]')
     assert "Automatic alerts are off" in card.inner_text()
+    card.locator("summary").click()        # the settings are folded into one line (layout A)
     pg.fill("#rca-ev-name", "Diwali")
     pg.fill("#rca-ev-from", "2026-11-08")
     pg.fill("#rca-ev-to", "2026-11-06")
@@ -360,4 +361,37 @@ def test_the_list_says_what_was_found_and_shows_cards_on_a_phone(browser, rca_si
     assert "Pune" in row.locator('td[data-label="What we found"]').inner_text()
     assert row.evaluate("tr => getComputedStyle(tr).display") == "block"
     assert pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 1
+    pg.context.close()
+
+
+# ---------------------------------------------------------------- layout A (30 Dec 2026)
+def test_every_case_reads_in_one_order_under_a_step_bar(case):
+    order = case.evaluate("() => [...document.querySelectorAll('#rca-root > *')].map(e => e.dataset.el || e.className)")
+    assert order == ["rca-head", "rca-stepbar", "rca-tree", "rca-place", "rca-why", "rca-follow", "rca-how"]
+    assert case.evaluate("() => getComputedStyle(document.querySelector('.rca-stepbar')).position") == "sticky"
+    parts = case.evaluate("() => [...document.querySelectorAll('[data-el=\"rca-place\"] .rca-part')].map(e => e.dataset.el)")
+    assert parts == ["rca-top", "rca-short", "rca-where", "rca-movers"]
+
+
+def test_the_summary_has_a_day_chart_and_what_moved_a_bridge(case):
+    assert case.locator('[data-el="rca-days"] svg text').count() == 14
+    bridge = case.inner_text('[data-el="rca-bridge"]')
+    assert "Selling price" in bridge and "₹" in bridge
+
+
+def test_tree_rows_open_and_close(case):
+    rows = case.locator('[data-el="rca-tree"] tbody tr')
+    case.locator('[data-el="rca-tree"] .rca-fold-btn').first.click()
+    assert rows.nth(0).is_visible() and not rows.nth(1).is_visible()
+    case.locator('[data-el="rca-tree"] button', has_text="Open all").click()
+    assert rows.nth(1).is_visible()
+
+
+def test_the_list_has_a_monitor_line_tiles_and_a_new_case_button(browser, rca_site, case):
+    pg = signed_in(browser, rca_site, address="#rca")
+    wait(pg, "() => document.querySelector('[data-el=\"rca-tiles\"]')")
+    assert "Automatic alerts" in pg.inner_text('[data-el="rca-monitor"]')
+    assert pg.get_attribute('[data-el="rca-new"]', "href") == "#home"
+    assert "Open cases" in pg.inner_text('[data-el="rca-tiles"]')
+    assert not pg.evaluate("() => document.querySelector('[data-el=\"rca-alerts\"]').open")
     pg.context.close()

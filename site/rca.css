@@ -103,3 +103,52 @@ a.rca-btn { display: inline-flex; align-items: center; text-decoration: none; }
   .rca-cards td:first-child { font-size: 15px; }
   .rca-cards td:first-child::before { display: none; }
 }
+/* layout A, 30 Dec 2026: one column in a fixed order, with a step bar that stays on top */
+.rca-stepbar { position: sticky; top: 8px; z-index: 15; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 14px 8px; }
+.rca-stepbar .rca-steps { margin: 0; }
+.rca-step-btn small { font-size: 12px; color: var(--text-2); }
+.rca-step-name { font-weight: 500; }
+.rca-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px 28px; align-items: start; margin-top: 6px; }
+.rca-sum .rca-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rca-days, .rca-bridge { margin: 0; min-width: 0; }
+.rca-days figcaption { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; font-size: 12px; margin-bottom: 4px; }
+.rca-key::before { content: ""; display: inline-block; width: 18px; margin-right: 6px; vertical-align: middle; }
+.rca-key.act::before { border-top: 3px solid #d8692e; }
+.rca-key.exp::before { border-top: 2px dashed #9a958e; }
+.rca-chart { display: block; width: 100%; height: auto; font-family: var(--font); }
+.rca-line-act { fill: none; stroke: #d8692e; stroke-width: 3; }
+.rca-line-exp { fill: none; stroke: #9a958e; stroke-width: 2; stroke-dasharray: 5 4; }
+.rca-area-up { fill: #3d8a6a; fill-opacity: 0.12; }
+.rca-area-down { fill: #b5534a; fill-opacity: 0.12; }
+.rca-dot { fill: #d8692e; }
+.rca-axis { font-size: 12px; fill: var(--text-2); text-anchor: middle; }
+.rca-axis.up { fill: #0b6b4a; } .rca-axis.down { fill: #b3261e; } .rca-axis.big { font-weight: 500; }
+.rca-axis.name { text-anchor: start; fill: var(--ink); font-size: 13px; }
+.rca-axis.val { text-anchor: end; font-size: 13px; font-weight: 500; fill: var(--ink); }
+.rca-bridge .rca-axis:not(.name):not(.val) { text-anchor: start; }
+.rca-bar-exp { fill: #9a958e; fill-opacity: 0.45; } .rca-bar-act { fill: #d8692e; }
+.rca-bar-up { fill: #3d8a6a; } .rca-bar-down { fill: #b5534a; } .rca-bar-flat { fill: var(--line-strong); }
+.rca-moved { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 18px 28px; align-items: start; margin-top: 10px; }
+.rca-fold-btn { font: inherit; font-size: 12px; width: 26px; height: 26px; margin: -4px 4px -4px -6px; border: 0; background: none; color: var(--text-2); cursor: pointer; border-radius: 6px; }
+.rca-fold-btn:hover { background: var(--page-bg); color: var(--ink); }
+.rca-part { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.rca-part > h3 { font-size: 15px; margin: 0 0 4px; }
+.rca-part h4 { font-size: 14px; font-weight: 500; margin: 10px 0 4px; }
+.rca-monitor { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; justify-content: space-between; padding: 12px 18px; }
+.rca-monitor-facts { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.rca-monitor-facts .rca-note { margin: 0; }
+.rca-monitor-new { display: grid; justify-items: end; gap: 4px; max-width: 360px; }
+.rca-monitor-new small { font-size: 12px; color: var(--text-2); text-align: right; }
+a.rca-btn.rca-dark { background: var(--ink); border-color: var(--ink); color: var(--white); }
+.rca-mark.good { border-color: #0b6b4a; color: #0b6b4a; background: #eaf4ef; }
+.rca-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.rca-tile { display: grid; gap: 2px; padding: 14px 16px; }
+.rca-tile-label { font-size: 12px; color: var(--text-2); }
+.rca-tile b { font-size: 24px; font-weight: 500; }
+.rca-tile small { font-size: 12px; color: var(--text-2); }
+.rca-fold > summary { list-style: none; cursor: pointer; display: grid; gap: 4px; }
+.rca-fold > summary::-webkit-details-marker { display: none; }
+.rca-fold > summary h2::after { content: " ▾"; color: var(--text-2); font-weight: 400; }
+.rca-fold[open] > summary h2::after { content: " ▴"; }
+.rca-fold > summary .rca-note { margin: 0; }
+@media (max-width: 760px) { .rca-monitor-new { justify-items: start; } .rca-monitor-new small { text-align: left; } .rca-stepbar { top: 56px; padding: 8px; } .rca-step-btn small { display: none; } .rca-sum .rca-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .rca-sum, .rca-moved { grid-template-columns: minmax(0, 1fr); } }

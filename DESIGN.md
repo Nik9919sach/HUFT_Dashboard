@@ -113,3 +113,13 @@ Nikhil's picks: skeleton boxes on every page, Home look A (picked over C on 28 D
 - RCA C: a case shows its steps (Scope, What moved, Where, Why, Act) on a timeline that joins them and ticks each done step one by one. The cards come in 60 ms apart.
 - Settings: the run bar moves smoothly between updates, and a check mark draws when a run you watched ends without a problem.
 - Every animation runs once per load and ends within about a second. With reduced motion, everything shows in its final state and the skeleton stays still.
+
+
+## RCA layout A (30 Dec 2026)
+
+Nikhil picked layout A, the guided report, from three mockups (canvas "RCA page layouts A, B and C"). His picks: 1a 2a 3a 4a 5a 6a.
+
+- Case page, one order for every case: Summary (headline, baseline dates, four figures, day chart of actual against expected), a step bar that stays on top (Summary, What moved, Where, Why, Follow up, each with how far it has got), What moved (bridge chart from expected to actual in three steps beside the driver table, rows open and close), Where it happened (one card: Biggest contributors, Act on, Every level, Moved unusually), Why it happened, Follow up, How this was worked out.
+- The bridge has one Selling price step for MRP, discount and mix together, because discount is never shown in rupees.
+- Case list: a monitor line (alerts on or off, last check, next marked event, New investigation), four count tiles, the cases (cards below 900 px), and the alert rules and marked events folded into one line.
+- Chart colours are the Trends ones: actual #d8692e, expected #9a958e dashed, gains #3d8a6a, falls #b5534a.
