@@ -152,3 +152,33 @@ a.rca-btn.rca-dark { background: var(--ink); border-color: var(--ink); color: va
 .rca-fold[open] > summary h2::after { content: " ▴"; }
 .rca-fold > summary .rca-note { margin: 0; }
 @media (max-width: 760px) { .rca-monitor-new { justify-items: start; } .rca-monitor-new small { text-align: left; } .rca-stepbar { top: 56px; padding: 8px; } .rca-step-btn small { display: none; } .rca-sum .rca-facts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .rca-sum, .rca-moved { grid-template-columns: minmax(0, 1fr); } }
+/* rest of the client review, 30 Dec 2026 */
+.rca-info { font: inherit; font-size: 11px; font-weight: 600; width: 18px; height: 18px; padding: 0; margin: 0 2px; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--white); color: var(--text-2); cursor: help; vertical-align: 1px; line-height: 16px; }
+.rca-info:hover, .rca-info:focus-visible { border-color: var(--ink); color: var(--ink); }
+.rca-glossary { display: grid; grid-template-columns: minmax(140px, max-content) minmax(0, 1fr); gap: 8px 18px; margin: 12px 0 0; font-size: 13px; }
+.rca-glossary dt { font-weight: 500; scroll-margin-top: 80px; }
+.rca-glossary dd { margin: 0; color: var(--text-2); }
+.rca-glossary dt.rca-g-on { background: var(--orange-tint); border-radius: 4px; }
+.rca-help .rca-how { margin: 10px 0 0; }
+.rca-finding { margin-top: 4px; max-width: 80ch; }
+.rca-spread { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: baseline; margin-top: 10px; font-size: 14px; }
+.rca-sure { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rca-btn.rca-danger { border-color: #a1231b; color: #a1231b; }
+.rca-wh { margin-top: 10px; }
+.rca-wh > summary { cursor: pointer; font-weight: 500; font-size: 13px; }
+/* section 7: one look with Home. Red as on Home, table headers as on Home, 18 px section headings,
+   12 px secondary text, orange only for warnings, blue for workflow, green for a supported reason. */
+.rca-down { color: #a1231b; }
+.rca-main .rca-card h2 { font-size: 18px; }
+.rca-card h3, .rca-part > h3 { font-size: 15px; }
+.rca-card { padding: 16px 18px; }
+.rca-table th { font-size: 13px; color: var(--ink); background: #faf9f7; padding: 10px 12px; }
+.rca-table td { padding: 8px 12px; }
+.rca-main small, .rca-table small, .rca-item summary small { font-size: 12px; font-weight: 400; }
+.rca-item summary { font-size: 13px; }
+.rca-link, .band-head .rca-start { font-size: 13px; }
+.rca-table .rca-link { padding: 0; }
+.rca-mark.info { border-color: #3e5d79; color: #3e5d79; background: #eef2f6; }
+.rca-mark.ok { border-color: #0b6b4a; color: #0b6b4a; background: #eaf4ef; }
+.rca-mark.dashed { border-style: dashed; }
+@media (max-width: 760px) { .rca-glossary { grid-template-columns: minmax(0, 1fr); } .rca-card { padding: 14px; } }

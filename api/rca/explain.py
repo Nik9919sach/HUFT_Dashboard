@@ -187,8 +187,9 @@ def explain(f):
     pos = [po for w in f["warehouses"] for po in w["pos"]]
     if likely == "received" and pos:
         now = f"Chase the short POs ({', '.join(pos[:5])}) or raise a new one."
-    if likely and up:
-        now, later = "No action needed. Check that stock can keep up.", None
+    if likely and up:       # a rise from a bigger offer can still cost margin (client review C5)
+        now, later = ("Review whether the bigger offer paid off, and check that stock can keep up." if likely == "offer"
+                      else "No action needed. Check that stock can keep up."), None
     return {"likely": {"key": likely, "label": label(likely), "side": CAUSES[likely][0]} if likely else None,
             "sentence": f"Likely reason: {label(likely)}. {found[likely][1]}" if likely else
             f"Nothing we can check explains it. {ASK}",

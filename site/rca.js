@@ -21,6 +21,69 @@
     asp: ["ASP", "Average selling price: net sales ÷ units sold"], mrp: ["MRP", "Full price per unit"],
     discount: ["Discount", "% off MRP"], mix: ["Product mix", "Which products sold"],
   };
+  /* One glossary for the list and every case (client review 5.2 and section 8). An i button beside a term opens it. */
+  const GLOSSARY = [
+    ["case", "Case", "One saved look at net sales for the dates and filters you picked. It keeps its numbers until you press Run again."],
+    ["expected", "Expected", "Net sales the trend of the four earlier periods with the same length and weekdays points to."],
+    ["gap", "Gap vs expected", "Actual net sales minus expected net sales. Above zero means sales were higher than expected."],
+    ["change", "Change vs expected", "The gap as a % of expected net sales, for the whole case or one item."],
+    ["range", "Normal range", "Twice the usual swing on each side of expected, and at least 5% each side. A case outside it is unusual."],
+    ["result", "Result", "Normal, Outside normal range, or Total normal with some cities or variants unusual."],
+    ["status", "Status", "Where the work is: Open, In review or Closed. A case closes once its real cause is saved."],
+    ["cities", "Cities with sales", "Cities where at least one unit sold in the period."],
+    ["percity", "Sales per city", "Net sales divided by cities with sales."],
+    ["units", "Units per city", "Units sold divided by cities with sales."],
+    ["asp", "ASP", "Average selling price: net sales divided by units sold."],
+    ["discount", "Discount", "How far below MRP the selling price was, as a % of MRP. Shown only as a %."],
+    ["mix", "Product mix", "The part of the price change that comes from which products sold."],
+    ["share", "Share of total gap", "An item's gap divided by the case's whole gap. Items that moved the other way get a negative share."],
+    ["stands", "Stands out", "A place or product with at least 20% of the gap, 1.5 times its fair share, its own change of 5% or more and at least 30 units."],
+    ["unusual", "Moved unusually", "A city or variant outside its own normal range, even when the total looks fine."],
+    ["low", "Low volume", "Fewer than 30 expected units. Big % changes on so few units are less reliable."],
+    ["events", "Marked events", "Sale or festival dates you enter. They are left out when working out expected sales."],
+    ["recheck", "Recheck", "A look at the first full week after an action's due date, to see what sales did."],
+    ["cause", "Real cause", "What really happened, saved by the team. A case needs one before it closes."],
+  ];
+  const TERM = Object.fromEntries(GLOSSARY.map((g) => [g[0], g]));
+  function info(key) {
+    const g = TERM[key];
+    return node("button", { type: "button", class: "rca-info", title: g[2], "aria-label": "What " + g[1] + " means", onclick: (e) => {
+      e.preventDefault(); e.stopPropagation();
+      const box = root.querySelector('[data-el="rca-glossary"]'), dt = root.querySelector("#rca-g-" + key);
+      if (!box || !dt) return;
+      box.open = true;
+      root.querySelectorAll(".rca-g-on").forEach((x) => x.classList.remove("rca-g-on"));
+      dt.classList.add("rca-g-on");
+      dt.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" });
+    } }, "i");
+  }
+  const drawGlossary = () => node("details", { class: "rca-card rca-fold", "data-el": "rca-glossary" },
+    node("summary", {}, node("h2", {}, "Words on this page")),
+    node("dl", { class: "rca-glossary" }, GLOSSARY.map(([key, term, text]) => [node("dt", { id: "rca-g-" + key }, term), node("dd", {}, text)])));
+
+  /* How to read the page: open on the first visit, folded after that (client review 5.1). */
+  const HELP = {
+    list: ["Each row is one look at net sales for the dates and platforms picked.",
+      "Result says if sales were outside the normal range. Status says if work is still open.",
+      "Gap vs expected is actual minus expected net sales. Expected follows the trend of the four earlier periods.",
+      "Click a case name to see what moved, where it happened and the likely reasons.",
+      "To start a case, pick up to 14 days on Home or Trends, set filters and press Investigate net sales."],
+    case: ["The figures at the top compare actual net sales with expected for these dates.",
+      "What moved shows how cities with sales, units per city and price changed net sales.",
+      "Where it happened shows the biggest places, the pairs to act on and every level. Click a name to look inside it.",
+      "Why it happened gives likely reasons with the evidence for and against. Please confirm them.",
+      "Follow up holds the action, owner and due date. Save the real cause before closing the case."],
+  };
+  function drawHelp(kind) {
+    let seen = false;
+    try { seen = localStorage.getItem("rca-help-" + kind) === "seen"; } catch (e) { seen = true; }
+    const box = node("details", { class: "rca-card rca-fold rca-help", "data-el": "rca-help", open: seen ? null : "" },
+      node("summary", {}, node("h2", {}, "How to read this page")),
+      node("ol", { class: "rca-how" }, HELP[kind].map((t) => node("li", {}, t))));
+    box.addEventListener("toggle", () => { if (!box.open) try { localStorage.setItem("rca-help-" + kind, "seen"); } catch (e) { /* private mode */ } });
+    return box;
+  }
+
   /* The rule behind each cause, shown when you point at its result (client review C4). */
   const RULE = {
     offer: "Supported when the discount moved by at least 2 points and units moved the matching way.",
@@ -44,8 +107,16 @@
   const signed = (v, f) => (v == null ? "–" : (v > 0 ? "+" : "") + f(v));
   const pct = (v) => (v == null ? "–" : (v < 0 ? "−" : "") + dec.format(Math.abs(v)) + "%");
   const date = (iso, year) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", Object.assign({ day: "numeric", month: "short" }, year ? { year: "numeric" } : {}));
-  const range = (a, b) => (a === b ? date(a, true) : date(a) + " to " + date(b, true));
-  const when = (s) => new Date(s * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  /* One date style everywhere (client review, section 7): 10 to 16 May 2027, 28 May to 3 Jun 2027,
+     30 Dec 2026 to 3 Jan 2027. Times carry the year: 28 Dec 2026, 8:10 pm. */
+  const range = (a, b) => {
+    if (a === b) return date(a, true);
+    const x = new Date(a + "T00:00:00"), y = new Date(b + "T00:00:00");
+    if (x.getFullYear() !== y.getFullYear()) return date(a, true) + " to " + date(b, true);
+    return (x.getMonth() === y.getMonth() ? String(x.getDate()) : date(a)) + " to " + date(b, true);
+  };
+  const when = (s) => new Date(s * 1000).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+  const minus = (t) => (t == null ? t : String(t).replace(/(^|[\s(])-(?=\d)/g, "$1−"));      // one minus sign in text too
   const plain = (err) => String(err.message || err).replace(/ \(r_[0-9a-f]+\)$/, "");
   const side = (v) => (v < 0 ? "rca-down" : v > 0 ? "rca-up" : "");
 
@@ -60,7 +131,7 @@
   }
   const card = (el, title, ...kids) => node("section", { class: "rca-card", "data-el": el, "aria-label": title }, node("h2", {}, title), ...kids);
   /* One part inside a card (layout A, 30 Dec 2026): Where it happened holds four of them. */
-  const block = (el, title, ...kids) => node("section", { class: "rca-part", "data-el": el, "aria-label": title }, node("h3", {}, title), ...kids);
+  const block = (el, title, ...kids) => node("section", { class: "rca-part", "data-el": el, "aria-label": [].concat(title)[0].trim() }, node("h3", {}, title), ...kids);
   const SVG = "http://www.w3.org/2000/svg";
   function svg(tag, attrs, ...kids) {
     const e = document.createElementNS(SVG, tag);
@@ -88,7 +159,7 @@
 
   // ---------- the list ----------
   function drawList(cases, alerts) {
-    return [drawMonitor(alerts), drawTiles(cases)].concat(drawCases(cases), drawAlerts(alerts)).filter(Boolean);
+    return [drawHelp("list"), drawMonitor(alerts), drawTiles(cases)].concat(drawCases(cases), drawAlerts(alerts), drawGlossary()).filter(Boolean);
   }
 
   const lastCheck = (a) => {
@@ -130,6 +201,18 @@
   }
 
   /* Automatic alerts: on or off, the last week checked and the marked events. Only admins can change them. */
+  /* A step that is hard to take back asks once more, on the page itself (client review L8). */
+  function sure(button, yes, run) {
+    const wrap = node("span", { class: "rca-sure" }, button);
+    button.addEventListener("click", () => {
+      const ok = node("button", { type: "button", class: "rca-btn rca-danger", onclick: run }, yes);
+      const no = node("button", { type: "button", class: "rca-link", onclick: () => { wrap.replaceChildren(button); button.focus(); } }, "Cancel");
+      wrap.replaceChildren(ok, " ", no);
+      ok.focus();
+    });
+    return wrap;
+  }
+
   function drawAlerts(a, open) {
     const admin = (api.me() || {}).role === "admin";
     const msg = node("p", { class: "rca-warn", role: "alert", "data-el": "rca-alerts-msg", hidden: "" });
@@ -145,7 +228,7 @@
     const value = (id) => $(id).value;
     const events = a.events.length ? table(a.events, [
       ["Event", false, (e) => e.name], ["Dates", false, (e) => range(e.from, e.to)], ["Added by", false, (e) => e.added_by],
-      ...(admin ? [["", false, (e) => node("button", { type: "button", class: "rca-link", "aria-label": "Remove " + e.name, onclick: change(() => api.del("/rca/events/" + e.id)) }, "Remove")]] : []),
+      ...(admin ? [["Actions", false, (e) => sure(node("button", { type: "button", class: "rca-link", "aria-label": "Remove " + e.name }, "Remove"), "Yes, remove", change(() => api.del("/rca/events/" + e.id)))]] : []),
     ], "Marked events") : node("p", { class: "rca-note" }, "No events marked yet.");
     if (a.events.length) events.classList.add("rca-cards");
     /* Folded into one line until you open it (client review L8). The line says if alerts are on and when they ran. */
@@ -154,15 +237,20 @@
         node("span", { class: "rca-note" }, "Automatic alerts are " + (a.on ? "on. " : "off. ") + lastCheck(a) + " "
           + (a.events.length ? a.events.length + " marked event" + (a.events.length === 1 ? "." : "s.") : "No marked events."))),
       node("p", { class: "rca-note" }, node("b", {}, "Automatic alerts are " + (a.on ? "on. " : "off. ")),
-        "When on, each data run checks the newest full week, in total and for each platform. A case starts by itself when sales or cities with sales are more than "
-        + a.floor_pct + "% away from the trend, or when price or discount moves more than usual. A platform whose sales swing a lot gets a wider range."),
+        "When on, each data run checks the newest full week, in total and for each platform. A case starts by itself when one of these moves out of its range:"),
+      node("ul", { class: "rca-how", "data-el": "rca-rules" },
+        node("li", {}, "Net sales or cities with sales: more than " + a.floor_pct + "% from the trend, or a wider range for a platform whose sales swing a lot."),
+        node("li", {}, "ASP or MRP: more than " + (a.price_pct != null ? a.price_pct : 3) + "% from the trend, or more than they usually swing."),
+        node("li", {}, "Discount: more than " + (a.discount_pts != null ? a.discount_pts : 2) + " points from the trend, or more than it usually swings.")),
+      node("p", { class: "rca-note" }, "Inside a case the normal range is worked out again for those dates, so it can be wider or narrower than the alert limit."),
       a.last ? node("p", { class: "rca-note" }, "Last week checked: " + week(a.last.week) + ". ",
         a.last.case_id ? node("a", { class: "rca-link", href: "#rca/" + a.last.case_id }, "It started a case.") : "Everything was normal.") : null,
       a.problem_at ? node("p", { class: "rca-warn" }, "The check could not run on " + when(a.problem_at) + ". The next data run tries again.") : null,
       msg,
-      admin ? node("button", { type: "button", class: "rca-btn rca-gap", "data-el": "rca-alerts-switch", onclick: change(() => api.post("/rca/alerts", { on: !a.on })) }, a.on ? "Turn alerts off" : "Turn alerts on") : null,
-      node("h3", {}, "Marked events"),
-      node("p", { class: "rca-note" }, "Sales and festivals such as Diwali. No case compares with a period that has one, and a week with one only gets a quiet case."),
+      admin ? (a.on ? sure(node("button", { type: "button", class: "rca-btn rca-gap", "data-el": "rca-alerts-switch" }, "Turn alerts off"), "Yes, turn alerts off", change(() => api.post("/rca/alerts", { on: false })))
+        : node("button", { type: "button", class: "rca-btn rca-gap", "data-el": "rca-alerts-switch", onclick: change(() => api.post("/rca/alerts", { on: true })) }, "Turn alerts on")) : null,
+      node("h3", {}, "Sales and festival dates (marked events) ", info("events")),
+      node("p", { class: "rca-note" }, "Mark dates for sales, festivals or other unusual days, such as Diwali. RCA leaves these dates out when it works out expected sales. A case for a week with a marked event is labelled Marked event, because sales may differ from a normal week."),
       events,
       admin ? node("div", { class: "rca-form" }, input("rca-ev-name", "Event name", "text"), input("rca-ev-from", "First day", "date"), input("rca-ev-to", "Last day", "date"),
         node("button", { type: "button", class: "rca-btn", onclick: change(() => api.post("/rca/events", { name: value("rca-ev-name"), from: value("rca-ev-from"), to: value("rca-ev-to") })) }, "Add event")) : null);
@@ -184,8 +272,14 @@
       : c.outside ? node("span", { class: "rca-mark" }, "Outside normal range")
       : unusual(c) ? node("span", { class: "rca-mark" }, "Total normal, " + unusual(c) + " unusual")
       : c.origin === "auto" ? node("span", { class: "rca-mark" }, "Total normal, a part is not") : node("span", { class: "rca-mark quiet" }, "Normal"));
-    let show = "all";
+    let show = "all", order = "new";
     const rows = node("div", {});
+    const RANK = (c) => (c.state === "failed" ? 3 : c.outside ? 0 : unusual(c) ? 1 : 2);
+    const SORT = { new: (a, b) => b.created_at - a.created_at, gap: (a, b) => Math.abs(b.gap || 0) - Math.abs(a.gap || 0), result: (a, b) => RANK(a) - RANK(b) || Math.abs(b.gap || 0) - Math.abs(a.gap || 0) };
+    const sorts = [["new", "Newest first"], ["gap", "Biggest gap"], ["result", "Result"]].map(([key, name]) =>
+      node("button", { type: "button", class: "chip", "data-sort": key, onclick: () => { order = key; pick(show); } }, name));
+    const todo = (c) => (c.owner ? c.owner + ", due " + date(c.due, true) : c.status === "closed" ? "Done" : c.outside ? "No action yet"
+      : unusual(c) ? "Review " + unusual(c) + " unusual" : "Nothing needed, close as normal");
     const chips = [["all", "All"], ...Object.entries(STATUS)].map(([key, name]) => node("button", { type: "button", class: "chip", "data-show": key, onclick: () => pick(key) },
       name + " " + (key === "all" ? cases.length : cases.filter((c) => c.status === key).length)));
     const cols = [
@@ -194,21 +288,22 @@
       ["Change vs expected", true, gapCell("change_pct", pct)],
       ["Result", false, (c) => [result(c), c.muted ? node("span", { class: "rca-mark quiet" }, "Marked event") : null]],
       ["What we found", false, (c) => node("td", { class: "rca-wrap rca-found" }, c.finding || "–")],
-      ["Status", false, (c) => [node("span", { class: "rca-mark" + (c.status === "open" ? "" : " quiet") }, STATUS[c.status]),
-        node("small", {}, c.owner ? c.owner + ", due " + date(c.due) : "No action yet")]],
+      ["Status", false, (c) => [node("span", { class: "rca-mark " + (c.status === "closed" ? "quiet" : "info") }, STATUS[c.status]), node("small", {}, todo(c))]],
       ["Started by", false, (c) => [c.started_by, node("small", {}, when(c.created_at))]],
     ];
     function pick(key) {
       show = key;
       chips.forEach((b) => { const on = b.dataset.show === show; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
-      const picked = show === "all" ? cases : cases.filter((c) => c.status === show);
+      sorts.forEach((b) => { const on = b.dataset.sort === order; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+      const picked = (show === "all" ? cases : cases.filter((c) => c.status === show)).slice().sort(SORT[order]);
       const list = picked.length ? table(picked, cols, "RCA cases") : node("p", { class: "rca-note" }, "No cases here.");
       if (picked.length) list.classList.add("rca-cards");
       rows.replaceChildren(list);
     }
     pick("all");
     return [card("rca-list", "Cases", node("div", { class: "rca-tabs", role: "group", "aria-label": "Status" }, chips),
-      node("p", { class: "rca-note" }, "Gap vs expected is actual net sales minus expected net sales. Expected follows the trend of the four earlier periods of the same length and weekdays."),
+      node("div", { class: "rca-tabs", role: "group", "aria-label": "Sort" }, sorts),
+      node("p", { class: "rca-note" }, "Gap vs expected ", info("gap"), " is actual net sales minus expected net sales. Expected ", info("expected"), " follows the trend of the four earlier periods of the same length and weekdays."),
       rows)];
   }
 
@@ -249,7 +344,7 @@
     return node("section", { class: "rca-card", "data-el": "rca-head", "aria-label": "Case" },
       node("a", { class: "rca-link", href: "#rca" }, "← All cases"),
       node("div", { class: "rca-head" },
-        node("div", {}, node("h2", {}, c.title, " ", node("span", { class: "rca-mark" + (c.status === "open" ? "" : " quiet"), "data-el": "rca-status" }, STATUS[c.status])),
+        node("div", {}, node("h2", {}, c.title, " ", node("span", { class: "rca-mark " + (c.status === "closed" ? "quiet" : "info"), "data-el": "rca-status" }, STATUS[c.status])),
           node("p", { class: "rca-note" }, "Net sales, " + range(c.from, c.to) + ". Started by " + c.started_by + ", last run " + when(c.ran_at) + "."),
           c.result && c.result.test_data ? node("span", { class: "rca-mark", "data-el": "rca-test-data" }, c.result.test_data) : null),
         node("div", { class: "rca-tools" },
@@ -260,12 +355,14 @@
       c.data_changed && c.result ? node("p", { class: "rca-warn", "data-el": "rca-changed" }, "New data has loaded since this case ran. These are the saved numbers. Press Run again to use the new data.") : null,
       drawAlert(c),
       c.result ? node("p", { class: "rca-headline", "data-el": "rca-headline" }, c.result.headline) : null,
+      c.finding ? node("p", { class: "rca-finding", "data-el": "rca-finding" }, c.finding) : null,
       c.result ? baseline(c.result) : null,
       e ? node("div", { class: "rca-sum" }, node("dl", { class: "rca-facts" }, [
         ["Expected", money(e.expected)], ["Actual", money(e.actual)],
         ["Gap vs expected", node("span", { class: side(e.gap) }, signed(e.gap, money)), signed(e.change_pct, pct) + " vs expected"],
         ["Normal range", money(e.low) + " to " + money(e.high), null, "small"],
-      ].map((f) => node("div", {}, node("dt", {}, f[0]), node("dd", { class: f[3] }, f[1], f[2] ? node("small", {}, f[2]) : null)))),
+      ].map((f) => node("div", {}, node("dt", {}, f[0], { Expected: info("expected"), "Gap vs expected": info("gap"), "Normal range": info("range") }[f[0]] || null),
+        node("dd", { class: f[3] }, f[1], f[2] ? node("small", {}, f[2]) : null)))),
       dayChart(c.result.days || [], e.gap)) : null);
   }
 
@@ -368,8 +465,8 @@
         ["Expected", true, (b) => val(b, b.expected)],
         ["Actual", true, (b) => val(b, b.actual)],
         ["Effect on net sales", true, (b) => ("effect" in b ? node("td", { class: "n " + side(b.effect) }, signed(b.effect, money)) : "–")],
-        ["As % of expected sales", true, gapCell("effect_pct", pct)],
-        ["", false, (b) => (b.outside ? node("span", { class: "rca-mark" }, "Outside normal range") : "")],
+        ["Effect (% of expected sales)", true, gapCell("effect_pct", pct)],
+        ["Flag", false, (b) => (b.outside ? node("span", { class: "rca-mark" }, "Outside normal range") : "")],
       ], "What moved");
     rows = [...grid.querySelectorAll("tbody tr")];
     sync();
@@ -384,6 +481,10 @@
   /* The share of the case's whole gap, with its sign: a part moving the other way has a negative share. */
   const shareOf = (v, gap) => (gap ? pct(100 * v / gap) : "–");
 
+  const MIN_UNITS = 30;
+  const lowVolume = (r) => (r.units_expected != null && r.units_expected < MIN_UNITS
+    ? node("span", { class: "rca-mark quiet", title: TERM.low[2] }, "Low volume") : null);
+
   function drawShort(short, gap) {
     if (!short.rows.length) return null;
     const fresh = short.rows.some((x) => "stands_out" in x);      // run from 30 Dec 2026, across every region
@@ -392,19 +493,35 @@
     const say = !fresh ? "The biggest city and variant pairs in the places and products that stand out."
       : short.why === "found" ? "The " + short.rows.length + " biggest city and variant pairs across all regions. Stands out marks the pairs in the places and products that stand out."
       : "Nothing stands out, so these are only the biggest gaps. They are not the reason.";
-    return block("rca-short", "Act on",
+    return block("rca-short", gap > 0 ? "Where the growth came from" : "Act on",
       node("p", { class: "rca-note" }, say, " Together they are " + money(short.gap) + ", or " + shareOf(short.gap, gap) + " of the " + money(gap) + " gap."),
       !fresh ? node("p", { class: "rca-warn", "data-el": "rca-old-rule" }, "This case was saved with the earlier rule, which only looked inside the places that stand out. Press Run again for the biggest pairs across all regions.") : null,
       table(rows, [
         ["City", false, (r) => (r.rest ? node("b", {}, r.city) : r.city)], ["Variant", false, (r) => (r.rest ? r.label : variantName(r))],
-        ["Expected", true, (r) => (r.rest ? "" : money(r.expected))], ["Actual", true, (r) => (r.rest ? "" : money(r.actual))], ["Gap vs expected", true, gapCell("gap", money)],
+        ["Expected", true, (r) => (r.rest ? "" : money(r.expected))], ["Actual", true, (r) => (r.rest ? "" : money(r.actual))],
+        ["Units expected to actual", true, (r) => (r.rest || r.units_expected == null ? "" : dec.format(r.units_expected) + " to " + inr.format(Math.round(r.units_actual)))],
+        ["Gap vs expected", true, gapCell("gap", money)],
         ["Share of total gap", true, (r) => shareOf(r.gap, gap)],
-        ...(fresh ? [["Flag", false, (r) => (r.stands_out ? node("span", { class: "rca-mark" }, "Stands out") : "")]] : []),
+        ["Flag", false, (r) => (r.rest ? "" : [fresh && r.stands_out ? node("span", { class: "rca-mark" }, "Stands out") : null, lowVolume(r)])],
       ], "City and variant pairs to act on"));
   }
 
   /* Biggest contributors: the cities or categories that moved the same way as the total, from every region,
      with the rest in one line so the rows add up to the gap (client review C2). From the saved levels. */
+  /* Gains, falls and net across cities, so a net figure does not hide what moved each way (client review C7). */
+  function drawSpread(r) {
+    const cities = ((r.levels.find((l) => l.by === "city") || {}).rows || []).filter((x) => x.gap);
+    if (!cities.length) return null;
+    const up = cities.filter((x) => x.gap > 0), down = cities.filter((x) => x.gap < 0);
+    const sum = (xs) => xs.reduce((t, x) => t + x.gap, 0);
+    const gap = r.expected.gap, same = gap >= 0 ? up.length : down.length;
+    return node("div", { class: "rca-spread", "data-el": "rca-spread" },
+      node("span", {}, "Cities that rose ", node("b", { class: "rca-up" }, signed(sum(up), money)), " (" + up.length + ")"),
+      node("span", {}, "Cities that fell ", node("b", { class: "rca-down" }, signed(sum(down), money)), " (" + down.length + ")"),
+      node("span", {}, "Net ", node("b", { class: side(gap) }, signed(gap, money))),
+      same >= 0.6 * cities.length && cities.length >= 5 ? node("span", { class: "rca-note" }, "The " + (gap >= 0 ? "rise" : "fall") + " is broad: " + same + " of " + cities.length + " cities moved the same way.") : null);
+  }
+
   function drawTop(r) {
     const gap = r.expected.gap;
     const saved = Object.fromEntries(r.levels.map((l) => [l.by, l.rows]));
@@ -421,7 +538,7 @@
         [NAME[by], false, (x) => (x.rest ? node("b", {}, x.label) : [x.label, by === "city" && x.region ? node("small", {}, x.region) : null])],
         ["Gap vs expected", true, gapCell("gap", money)],
         ["Share of total gap", true, (x) => shareOf(x.gap, gap)],
-        ["Flag", false, (x) => (x.rest ? "" : x.follow && r.expected.outside ? node("span", { class: "rca-mark" }, "Stands out")
+        ["Flag", false, (x) => (x.rest ? "" : x.follow && r.expected.outside ? node("span", { class: "rca-mark", title: TERM.stands[2] }, "Stands out")
           : x.outside ? node("span", { class: "rca-mark quiet" }, "Outside its range") : "")],
       ], "Biggest contributors by " + NAME[by].toLowerCase()),
       node("p", { class: "rca-note" }, "Total " + signed(gap, money) + ". Everything else is the other places that moved either way."));
@@ -436,26 +553,25 @@
   const STATE = { supported: "Supported", "ruled out": "Ruled out", "cannot check": "Cannot check" };
   function drawItem(i, first) {
     const kids = [
-      node("p", { class: "rca-reason" }, i.sentence),
+      node("p", { class: "rca-reason" }, minus(i.sentence)),
       node("dl", { class: "rca-do" }, node("dt", {}, "Do now"), node("dd", {}, i.action.now),
         i.action.next ? [node("dt", {}, "Stop it next time"), node("dd", {}, i.action.next)] : null),
-      i.ladder.length ? [node("h3", {}, "Why, and why again"), node("ol", { class: "rca-ladder" }, i.ladder.map((s) => node("li", {}, node("b", {}, s.question), " " + s.answer)))] : null,
+      i.ladder.length ? [node("h3", {}, "Why, and why again"), node("ol", { class: "rca-ladder" }, i.ladder.map((s) => node("li", {}, node("b", {}, s.question), " " + minus(s.answer))))] : null,
       node("h3", {}, "What was checked"),
       node("div", { class: "rca-checks" }, table(i.causes, [
         ["Cause", false, (c) => [c.label, node("small", {}, c.side + " side")]],
-        ["Result", false, (c) => node("span", { class: "rca-mark" + (c.state === "supported" ? "" : " quiet"), title: RULE[c.key] || null, tabindex: RULE[c.key] ? "0" : null }, STATE[c.state])],
-        ["Evidence", false, (c) => c.text],
+        ["Result", false, (c) => node("span", { class: "rca-mark " + (c.state === "supported" ? "ok" : c.state === "cannot check" ? "quiet dashed" : "quiet"), title: RULE[c.key] || null, tabindex: RULE[c.key] ? "0" : null }, STATE[c.state])],
+        ["Evidence", false, (c) => minus(c.text)],
       ], "Causes checked for " + i.label + " in " + i.city)),
-      node("h3", {}, "Warehouses of " + i.city),
-      i.warehouses.length ? [table(i.warehouses, [
+      i.warehouses.length ? node("details", { class: "rca-wh" }, node("summary", {}, "Warehouses of " + i.city), table(i.warehouses, [
         ["Warehouse", false, (w) => w.warehouse], ["Received", true, (w) => inr.format(w.received)], ["Usual", true, (w) => inr.format(Math.round(w.usual))],
-        ["Ordered", true, (w) => inr.format(w.ordered)], ["Latest short POs", false, (w) => w.pos.join(", ") || "–"],
+        ["Ordered", true, (w) => inr.format(w.ordered)], ["Latest short purchase orders (POs)", false, (w) => w.pos.join(", ") || "–"],
       ], "Warehouses of " + i.city), node("p", { class: "rca-note" }, "Units in the 14 days up to " + date(i.supply_until, true) + ". Usual is the 4 weeks before."
-        + (i.warehouses.length > 1 ? " We cannot say which warehouse served the city." : ""))] : null,
+        + (i.warehouses.length > 1 ? " We cannot say which warehouse served the city." : ""))) : null,
       i.warehouse_note ? node("p", { class: "rca-note" }, i.warehouse_note) : null,
     ];
     return node("details", { class: "rca-item", open: first ? "" : null },
-      node("summary", {}, node("span", { class: "rca-item-name" }, i.city + ", " + i.label, node("small", {}, [i.size, i.platform].filter(Boolean).join(" · "))),
+      node("summary", {}, node("span", { class: "rca-item-name" }, i.city + ", " + i.label, " ", lowVolume(i), node("small", {}, [i.size, i.platform].filter(Boolean).join(" · "))),
         node("span", { class: "rca-item-why" }, supported(i).map((x) => x.label).join(", ") || "Needs your input"),
         node("span", { class: "rca-item-gap " + side(i.gap) }, signed(i.gap, money))), ...kids.flat(2).filter(Boolean));
   }
@@ -475,7 +591,7 @@
     return node("div", { class: "rca-groups", "data-el": "rca-groups" }, list.map((g) => {
       const sum = g.items.reduce((t, i) => t + i.gap, 0);
       return node("div", { class: "rca-group" },
-        node("h3", {}, g.label, " ", node("span", { class: "rca-mark", title: RULE[g.key] || null, tabindex: RULE[g.key] ? "0" : null }, "Seen in " + g.items.length + " of " + why.length + " items checked")),
+        node("h3", {}, g.label, " ", node("span", { class: "rca-mark info", title: RULE[g.key] || null, tabindex: RULE[g.key] ? "0" : null }, "Seen in " + g.items.length + " of " + why.length + " items checked")),
         node("p", {}, "These items add up to " + signed(sum, money) + " of the gap. That is their own gap, not the effect of this cause." + across(g.key)),
         node("p", { class: "rca-note" }, g.items.map((i) => i.city + ", " + i.label).join(" · ")));
     }));
@@ -483,11 +599,16 @@
 
   function drawWhy(why, r) {
     if (!why || !why.length) return null;
+    const normal = r.verdict === "normal";
+    const bare = why.filter((i) => !i.warehouses.length).length;
     return card("rca-why", "Why it happened, and what to do",
+      normal ? node("p", { "data-el": "rca-why-normal" }, "The total is within the normal range. These items moved on their own and are small next to the total.") : null,
       node("p", { class: "rca-note" }, "The likely reasons from the numbers we have. They are not proof, so please confirm them. Point at a result to see its rule."),
       drawGroups(why, r),
+      bare ? node("p", { class: "rca-note" }, bare + " of " + why.length + " items have no confirmed warehouse, so their supply cannot be checked.") : null,
+      node("p", { class: "rca-note" }, "Competitor offers, ads and search rank cannot be checked for any item, because that data is not loaded."),
       node("h3", {}, "Each item checked"),
-      why.map((i, n) => drawItem(i, n === 0)));
+      why.map((i, n) => drawItem(i, n === 0 && !normal)));
   }
 
   // ---------- following the case up ----------
@@ -509,7 +630,7 @@
         box.querySelectorAll("input[id], textarea[id]").forEach((i) => { if (!(used || []).includes(i.id)) typed[i.id] = i.value; });
         c.status = fresh.status;
         const mark = root.querySelector('[data-el="rca-status"]');
-        mark.textContent = STATUS[fresh.status]; mark.classList.toggle("quiet", fresh.status !== "open");
+        mark.textContent = STATUS[fresh.status]; mark.classList.toggle("quiet", fresh.status === "closed"); mark.classList.toggle("info", fresh.status !== "closed");
         const next = drawFollow(c, fresh, typed);
         box.replaceWith(next); next.querySelector("h2").focus({ preventScroll: true });
         badge();
@@ -528,7 +649,8 @@
     const status = Object.entries(STATUS).map(([key, name]) => node("button", { type: "button", class: "chip" + (f.status === key ? " on" : ""), "data-status": key,
       "aria-pressed": String(f.status === key), onclick: change(() => api.post(base + "/status", { to: key, was: f.status })) }, name));
 
-    const verdict = [["useful", "Yes, it helped"], ["wrong", "No, it was wrong"]].map(([v, text]) =>
+    const rise = !!(c.result && c.result.expected.gap > 0);
+    const verdict = [["useful", "Yes, it helped"], ["wrong", "No, it was wrong"], ["none", "There was no likely reason"]].map(([v, text]) =>
       node("label", { class: "rca-pick" }, node("input", { type: "radio", name: "rca-verdict", value: v }), text));
     const saveCause = change(() => {
       const picked = box.querySelector('input[name="rca-verdict"]:checked');
@@ -540,7 +662,8 @@
       const r = a.recheck;
       const again = node("button", { type: "button", class: "rca-link", "aria-label": (r ? "Recheck again: " : "Recheck: ") + a.action, onclick: change(() => api.post(base + "/actions/" + a.id + "/recheck", {})) }, r ? "Recheck again" : "Recheck");
       if (!r) return again;
-      return [node("span", { class: "rca-mark" + (r.result === "back in range" ? " quiet" : "") }, r.result[0].toUpperCase() + r.result.slice(1)),
+      const said = rise ? { "back in range": "Rise did not hold", "still out": "Rise held", "out the other way": "Now below expected" }[r.result] : null;
+      return [node("span", { class: "rca-mark" + (r.result === "back in range" ? " quiet" : "") }, said || r.result[0].toUpperCase() + r.result.slice(1)),
         node("small", {}, range(r.from, r.to) + ": " + signed(r.change_pct, pct) + " against expected" + ((r.still || []).length ? ". Still out: " + r.still.join(", ") : "")), again];
     };
     const actions = f.actions.length ? node("div", { "data-el": "rca-actions" }, table(f.actions, [
@@ -551,22 +674,38 @@
         return node("label", { class: "rca-pick" }, tick);
       }],
       ["Did it work?", false, recheck],
-      ["", false, (a) => node("button", { type: "button", class: "rca-link", "aria-label": "Remove: " + a.action, onclick: change(() => api.del(base + "/actions/" + a.id)) }, "Remove")],
+      ["Actions", false, (a) => node("button", { type: "button", class: "rca-link", "aria-label": "Remove: " + a.action, onclick: change(() => api.del(base + "/actions/" + a.id)) }, "Remove")],
     ], "Actions")) : node("p", { class: "rca-note" }, "No action yet.");
     const first = !f.actions.length && c.result && (c.result.why || []).find((w) => w.likely);     // suggest the first real action
+    /* A rise that came with a bigger offer: ask if the discount paid off (client review C5). */
+    const disc = c.result && (c.result.tree || []).find((b) => b.key === "discount");
+    const offerLed = rise && (c.result.why || []).some((i) => supported(i).some((x) => x.key === "offer"));
+    const suggest = offerLed ? "Review whether the higher discount paid off" + (disc && disc.expected != null ? ": it went from " + pct(disc.expected) + " to " + pct(disc.actual) : "")
+      + ". Check stock cover in the cities with the biggest unit increases." : first ? first.action.now : null;
+    /* A normal case with nothing unusual closes in one step, with a short note (client review L3). */
+    const quiet = c.result && c.result.verdict === "normal" && !(c.result.movers.city || []).length && !(c.result.movers.variant || []).length && f.status !== "closed";
+    const closeNormal = change(async () => {
+      await api.post(base + "/notes", { kind: "cause", text: "Normal. " + (value("rca-normal-note") || "Nothing unusual found."), verdict: "none" });
+      return api.post(base + "/status", { to: "closed", was: f.status });
+    }, ["rca-normal-note"]);
 
     const history = f.notes.length ? node("ul", { class: "rca-notes" }, f.notes.map((n) => node("li", {},
       node("span", {}, KIND[n.kind] ? node("b", {}, KIND[n.kind] + ". ") : null, n.text),
-      node("small", {}, n.who + ", " + when(n.at) + (n.verdict ? ". The likely reason was " + n.verdict + "." : ""))))) : node("p", { class: "rca-note" }, "Nothing written yet.");
+      node("small", {}, n.who + ", " + when(n.at) + (n.verdict === "none" ? ". There was no likely reason." : n.verdict ? ". The likely reason was " + n.verdict + "." : ""))))) : node("p", { class: "rca-note" }, "Nothing written yet.");
 
     box = card("rca-follow", "Follow up",
       node("div", { class: "rca-tabs", role: "group", "aria-label": "Status of this case" }, status), msg,
+      quiet ? node("div", { class: "rca-alert", "data-el": "rca-close-normal" }, node("h3", {}, "Nothing unusual here"),
+        node("p", { class: "rca-note" }, "The total is within the normal range and no city or variant moved on its own."),
+        node("div", { class: "rca-form" }, field("rca-normal-note", "Closing note (optional)", "input", { type: "text", maxlength: "300", class: "wide" }),
+          node("button", { type: "button", class: "rca-btn", onclick: closeNormal }, "Close as normal"))) : null,
       node("h3", {}, "Actions"), actions,
-      node("div", { class: "rca-form" }, field("rca-action", "Action", "input", { type: "text", maxlength: "300", class: "wide", value: first ? first.action.now : null }),
-        field("rca-owner", "Owner", "input", { type: "text", maxlength: "60" }), field("rca-due", "Due date", "input", { type: "date", min: c.to }),
+      node("div", { class: "rca-form" }, field("rca-action", "Action", "input", { type: "text", maxlength: "300", class: "wide", value: suggest }),
+        field("rca-owner", "Owner", "input", { type: "text", maxlength: "60", placeholder: "For example, Category team" }), field("rca-due", "Due date", "input", { type: "date", min: c.to }),
         node("button", { type: "button", class: "rca-btn", onclick: change(() => api.post(base + "/actions", { action: value("rca-action"), owner: value("rca-owner"), due: value("rca-due") }), ["rca-action", "rca-owner", "rca-due"]) }, "Add action")),
-      node("p", { class: "rca-note" }, "Recheck looks at the first full week after the due date and says if sales are back in the normal range."),
-      node("h3", {}, "Real cause"),
+      node("p", { class: "rca-note" }, rise ? "Recheck looks at the first full week after the due date and says whether the rise held, and what discount and availability did."
+        : "Recheck looks at the first full week after the due date and says if sales are back in the normal range."),
+      node("h3", {}, "Real cause ", info("cause")),
       f.cause ? node("p", { "data-el": "rca-cause-saved" }, f.cause.text) : node("p", { class: "rca-note" }, "Not saved yet. A case needs one before it can be closed."),
       node("div", { class: "rca-form" }, field("rca-cause", f.cause ? "Change it to" : "What really happened", "textarea", { rows: "2", maxlength: "1000", class: "wide" }),
         node("fieldset", { class: "rca-picks" }, node("legend", {}, "Was the likely reason right?"), verdict),
@@ -583,9 +722,9 @@
     const list = (by) => node("div", {}, node("h4", {}, by === "city" ? "Cities" : "Variants"),
       movers[by].length ? table(movers[by], [
         [NAME[by], false, by === "variant" ? variantName : (r) => r.label],
-        ["Gap", true, gapCell("gap", money)], ["Own change", true, (r) => signed(r.change_pct, pct)],
+        ["Gap vs expected", true, gapCell("gap", money)], ["Change vs expected", true, (r) => signed(r.change_pct, pct)],
       ], by === "city" ? "Cities that moved unusually" : "Variants that moved unusually") : node("p", { class: "rca-note" }, "None."));
-    return block("rca-movers", "Moved unusually",
+    return block("rca-movers", ["Moved unusually ", info("unusual")],
       node("p", { class: "rca-note" }, "Cities and variants outside their own normal range. They can hide behind a total that looks fine."),
       node("div", { class: "rca-two" }, list("city"), list("variant")));
   }
@@ -596,7 +735,12 @@
     const inside = node("div", { "aria-live": "polite" });
     const tabs = LEVELS.map(([by, title]) => node("button", { type: "button", class: "chip", "data-by": by, onclick: () => pick(by) }, title));
     const first = c.result.levels.find((l) => l.found);
-    let asked = 0;
+    const total = c.result.expected.gap;
+    let asked = 0, flipped = false;
+    /* Biggest moves the way the case went come first: gains for a rise, falls for a fall (client review C8). */
+    const ordered = (by, rows) => (by === "day" ? rows : rows.slice().sort((a, b) => (flipped ? -1 : 1) * ((total >= 0 ? b.gap - a.gap : a.gap - b.gap))));
+    const flip = node("button", { type: "button", class: "chip", "aria-pressed": "false", onclick: () => { flipped = !flipped; flip.setAttribute("aria-pressed", String(flipped)); flip.classList.toggle("on", flipped); redraw(); } }, "Reverse order");
+    let redraw = () => {};
 
     function pick(by) {
       asked++;
@@ -618,7 +762,9 @@
       }
     }
 
-    function show(by, rows, trail) {
+    function show(by, given, trail) {
+      redraw = () => show(by, given, trail);
+      const rows = ordered(by, given);
       const used = new Set(trail.flatMap((p) => Object.keys(p.step)));
       const more = by !== "day" && !used.has(NEXT[by] === "variant" ? "product" : NEXT[by]);
       const name = (r) => (by === "day" ? date(r.day, true) : [more
@@ -626,9 +772,9 @@
         by === "variant" ? variantName(r)[1] : null]);
       const cols = [[NAME[by], false, name],
         ["Expected", true, (r) => money(r.expected)], ["Actual", true, (r) => money(r.actual)],
-        ["Gap", true, gapCell("gap", money)], ["Own change", true, (r) => signed(r.change_pct, pct)]];
-      if (by !== "day") cols.push(["Share of the gap", true, (r) => pct(r.share_pct)]);
-      cols.push(["", false, (r) => (r.follow && c.result.expected.outside && r.gap * c.result.expected.gap > 0 && !trail.length ? node("span", { class: "rca-mark" }, "Stands out")
+        ["Gap vs expected", true, gapCell("gap", money)], ["Change vs expected", true, (r) => signed(r.change_pct, pct)]];
+      if (by !== "day") cols.push(["Share of total gap", true, (r) => shareOf(r.gap, total)]);
+      cols.push(["Flag", false, (r) => (r.follow && c.result.expected.outside && r.gap * c.result.expected.gap > 0 && !trail.length ? node("span", { class: "rca-mark" }, "Stands out")
         : r.outside ? node("span", { class: "rca-mark quiet" }, "Outside its range") : "")]);
       const draw = (all) => {
         const part = all || by === "day" ? rows : rows.slice(0, SHOWN);
@@ -641,8 +787,9 @@
     }
     pick(first ? first.by : "day");
     return block("rca-where", "Every level",
-      node("p", { class: "rca-note" }, "Days are in order, everything else has the biggest falls first. Click a name to look inside it. Share is out of everything that moved the same way."),
-      node("div", { class: "rca-tabs", role: "group", "aria-label": "Level" }, tabs), inside);
+      node("p", { class: "rca-note" }, "Days are in date order. Other levels start with the biggest " + (total >= 0 ? "gains, as sales rose" : "falls, as sales fell")
+        + ". Click a name to look inside it. Share is the item's gap over the case's whole gap ", info("share"), "."),
+      node("div", { class: "rca-tabs", role: "group", "aria-label": "Level" }, tabs, flip), inside);
   }
 
   function drawHow(r) {
@@ -692,8 +839,9 @@
     const r = c.result;
     const place = card("rca-place", "Where it happened",
       node("p", { class: "rca-note" }, "The biggest places first, then the pairs to act on, every level, and what moved on its own."),
+      drawSpread(r),
       [drawTop(r), drawShort(r.short_list, r.expected.gap), drawWhere(c), drawMovers(r.movers)].filter(Boolean));
-    return [head, steps, drawTree(r.tree), place, drawWhy(r.why, r), follow, drawHow(r)].filter(Boolean);
+    return [head, drawHelp("case"), steps, drawTree(r.tree), place, drawWhy(r.why, r), follow, drawHow(r), drawGlossary()].filter(Boolean);
   }
 
   // ---------- what the address asks for ----------

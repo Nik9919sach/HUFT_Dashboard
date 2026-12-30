@@ -250,7 +250,7 @@ def send(c, method, path, body=None, status=200):
 
 
 def test_an_admin_can_switch_alerts_and_everyone_sees_it(asha, nina):  # noqa: F811
-    assert data(nina.get("/api/v1/rca/alerts")) == {"on": False, "last": None, "problem_at": None, "events": [], "floor_pct": 6}
+    assert data(nina.get("/api/v1/rca/alerts")) == {"on": False, "last": None, "problem_at": None, "events": [], "floor_pct": 6, "price_pct": 3, "discount_pts": 2}
     assert send(asha, "post", "alerts", {"on": True})["on"] is True
     assert data(nina.get("/api/v1/rca/alerts"))["on"] is True
 

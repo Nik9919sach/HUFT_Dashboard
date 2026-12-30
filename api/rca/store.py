@@ -114,7 +114,8 @@ def get_case(conn, cid):
         return None
     return _head(r) | {"scope": json.loads(r["scope"]), "data_version": r["data_version"],
                        "alert": json.loads(r["alert"]) if r["alert"] else None,
-                       "result": json.loads(r["result"]) if r["result"] else None, "follow": follow(conn, cid)}
+                       "result": json.loads(r["result"]) if r["result"] else None, "follow": follow(conn, cid)} \
+        | (findings(json.loads(r["result"])) or {} if r["result"] else {})
 
 
 # ---- following a case up -------------------------------------------------------------------

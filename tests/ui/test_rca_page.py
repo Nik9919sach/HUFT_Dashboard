@@ -278,7 +278,7 @@ def test_an_admin_marks_an_event_and_switches_alerts_on(browser, rca_site):
     pg.fill("#rca-ev-to", "2026-11-10")
     card.locator("button", has_text="Add event").click()
     wait(pg, "() => document.querySelector('[data-el=\"rca-alerts\"] table')")
-    assert "Diwali" in card.inner_text() and "8 Nov to 10 Nov 2026" in card.inner_text()
+    assert "Diwali" in card.inner_text() and "8 to 10 Nov 2026" in card.inner_text()
     card.locator('[data-el="rca-alerts-switch"]').click()
     wait(pg, "() => document.querySelector('[data-el=\"rca-alerts\"]').innerText.includes('Automatic alerts are on')")
     pg.set_viewport_size({"width": 320, "height": 900})
@@ -286,6 +286,7 @@ def test_an_admin_marks_an_event_and_switches_alerts_on(browser, rca_site):
     assert pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 1
     pg.set_viewport_size({"width": 1280, "height": 900})
     card.locator("button", has_text="Remove").click()
+    card.locator("button", has_text="Yes, remove").click()      # removing asks once more (client review L8)
     wait(pg, "() => !document.querySelector('[data-el=\"rca-alerts\"] table')")
     assert pg.errors == []
     pg.context.close()
@@ -367,7 +368,7 @@ def test_the_list_says_what_was_found_and_shows_cards_on_a_phone(browser, rca_si
 # ---------------------------------------------------------------- layout A (30 Dec 2026)
 def test_every_case_reads_in_one_order_under_a_step_bar(case):
     order = case.evaluate("() => [...document.querySelectorAll('#rca-root > *')].map(e => e.dataset.el || e.className)")
-    assert order == ["rca-head", "rca-stepbar", "rca-tree", "rca-place", "rca-why", "rca-follow", "rca-how"]
+    assert order == ["rca-head", "rca-help", "rca-stepbar", "rca-tree", "rca-place", "rca-why", "rca-follow", "rca-how", "rca-glossary"]
     assert case.evaluate("() => getComputedStyle(document.querySelector('.rca-stepbar')).position") == "sticky"
     parts = case.evaluate("() => [...document.querySelectorAll('[data-el=\"rca-place\"] .rca-part')].map(e => e.dataset.el)")
     assert parts == ["rca-top", "rca-short", "rca-where", "rca-movers"]
@@ -395,3 +396,23 @@ def test_the_list_has_a_monitor_line_tiles_and_a_new_case_button(browser, rca_si
     assert "Open cases" in pg.inner_text('[data-el="rca-tiles"]')
     assert not pg.evaluate("() => document.querySelector('[data-el=\"rca-alerts\"]').open")
     pg.context.close()
+
+
+# ---------------------------------------------------------------- the rest of the review (30 Dec 2026)
+def test_an_i_button_opens_the_glossary_at_its_word(case):
+    case.locator('[data-el="rca-head"] .rca-info').first.click()
+    assert case.evaluate("() => document.querySelector('[data-el=\"rca-glossary\"]').open")
+    assert case.locator("#rca-g-expected.rca-g-on").count() == 1
+
+
+def test_every_level_puts_the_biggest_fall_first_and_can_reverse(case):
+    case.click('[data-el="rca-where"] [data-by="city"]')
+    first = case.locator('[data-el="rca-where"] tbody tr').first
+    assert "Pune" in first.inner_text()
+    case.click('[data-el="rca-where"] button:has-text("Reverse order")')
+    assert "Pune" not in case.locator('[data-el="rca-where"] tbody tr').first.inner_text()
+    case.click('[data-el="rca-where"] button:has-text("Reverse order")')
+
+
+def test_gains_and_falls_are_shown_above_the_levels(case):
+    assert "Cities that fell" in case.inner_text('[data-el="rca-spread"]')

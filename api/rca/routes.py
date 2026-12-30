@@ -7,7 +7,7 @@
   POST /api/v1/rca/cases/<id>/drill  {by, within}: one level inside a picked item
   GET  /api/v1/rca/cases/<id>/excel  the latest run as an Excel file
   POST /api/v1/rca/cases/<id>/status    {to, was}: open, review or closed. Closing needs a real cause
-  POST /api/v1/rca/cases/<id>/notes     {kind: note|cause, text, verdict: useful|wrong}
+  POST /api/v1/rca/cases/<id>/notes     {kind: note|cause, text, verdict: useful|wrong|none}
   POST /api/v1/rca/cases/<id>/actions   {action, owner, due}
   POST /api/v1/rca/cases/<id>/actions/<aid>          {done: true|false}
   DELETE /api/v1/rca/cases/<id>/actions/<aid>        remove it, with a line in the history
@@ -131,7 +131,8 @@ def _alerts():
     conn = _cases()
     problem = store.get_setting(conn, "check_problem")
     return {"on": store.alerts_on(conn), "last": store.last_check(conn), "problem_at": float(problem) if problem else None,
-            "events": store.list_events(conn), "floor_pct": round(100 * detect.LIMITS.sales_floor)}
+            "events": store.list_events(conn), "floor_pct": round(100 * detect.LIMITS.sales_floor),
+            "price_pct": round(100 * detect.LIMITS.price_floor), "discount_pts": round(detect.LIMITS.discount_floor)}
 
 
 def _event(body):
@@ -291,8 +292,8 @@ def register(app):
         if kind not in ("note", "cause"):
             raise ApiError(422, "BAD_BODY", "Send a note or a real cause.")
         text = _text(body, "text", 1000, "The real cause" if kind == "cause" else "The note")
-        if kind == "cause" and verdict not in ("useful", "wrong"):
-            raise ApiError(422, "BAD_BODY", "Say if the likely reason was useful or wrong.")
+        if kind == "cause" and verdict not in ("useful", "wrong", "none"):      # none: there was no likely reason
+            raise ApiError(422, "BAD_BODY", "Say if the likely reason was useful or wrong, or that there was none.")
         store.add_note(_cases(), cid, g.user["username"], _cfg().clock(), kind, text, verdict if kind == "cause" else None)
         _audit("rca_note", cid)
         return store.follow(_cases(), cid)

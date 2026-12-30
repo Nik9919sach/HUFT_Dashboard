@@ -123,13 +123,20 @@ def test_nothing_is_ever_called_the_cause_and_discount_is_never_in_inr():
             assert not ("discount" in c["text"].lower() and "₹" in c["text"])
 
 
-@pytest.mark.parametrize("key, changes", [("offer", dict(off1=32.0)), ("osa", dict(osa0=60.0)), ("listing", dict(listing0=40.0)),
+@pytest.mark.parametrize("key, changes", [("osa", dict(osa0=60.0)), ("listing", dict(listing0=40.0)),
                                           ("category", dict(category1=1700.0)), ("mrp", dict(mrp1=180.0))])
 def test_a_rise_uses_the_same_checks_the_other_way_and_pushes_no_action(key, changes):
     item = why(u1=180.0, **{"n1": 28800.0} | changes)
     assert item["likely"]["key"] == key
     assert item["action"]["now"].startswith("No action needed")
     assert not {"received", "dispatch", "stuck"} & {c["key"] for c in item["causes"]}
+
+
+def test_a_rise_from_a_bigger_offer_asks_if_the_discount_paid_off():
+    """Client review C5: growth bought with a deeper discount can still cost margin."""
+    item = why(u1=180.0, n1=28800.0, off1=32.0)
+    assert item["likely"]["key"] == "offer"
+    assert item["action"]["now"] == "Review whether the bigger offer paid off, and check that stock can keep up."
 
 
 # ---------------------------------------------------------------- read from the database

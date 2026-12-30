@@ -117,7 +117,7 @@ def _follow(ws, f):
     _put(ws, at, 1, "Notes and history", font=TITLE)
     _table(ws, [("Text", None, _field("text")), ("Kind", None, lambda n: {"cause": "Real cause", "note": "Note", "log": "History"}[n["kind"]]),
                 ("At", TIME, lambda n: _time(n["at"])), ("By", None, _field("who")),
-                ("Likely reason was", None, lambda n: (n["verdict"] or "").capitalize() or None)], f["notes"], at + 2)
+                ("Likely reason was", None, lambda n: "No likely reason" if n["verdict"] == "none" else (n["verdict"] or "").capitalize() or None)], f["notes"], at + 2)
     _widths(ws, [60, 20, 22, 14, 20, 16])
 
 
