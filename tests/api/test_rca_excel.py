@@ -94,7 +94,7 @@ def test_act_on_has_the_short_list_and_its_total(wb, case):
 
 
 def test_discount_effect_is_only_a_percent(wb, case):
-    row = next(r for r in table(wb["What moved"]) if r["Part"].strip() == "Discount")
+    row = next(r for r in table(wb["What moved"]) if r["Driver"].strip() == "Discount")
     box = next(b for b in case["result"]["tree"] if b["key"] == "discount")
     assert row["Effect on net sales (INR)"] is None
     assert row["Effect, % of expected sales"] == pytest.approx(box["effect_pct"] / 100)

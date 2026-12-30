@@ -141,11 +141,24 @@ def test_a_new_variant_that_makes_the_rise_is_followed():
 
 
 # ---------------------------------------------------------------- the short list
-def test_short_list_crosses_the_places_with_the_variants():
+def test_short_list_marks_the_crossed_places_and_variants_as_standing_out():
     t, path, _ = drilled(grid(lambda c, p: 0.0 if REGION[c] == "South" and p in ("4", "5") else 0.99))
     s = dr.short_list(t, path)
-    assert s.why == "found"
-    assert {(r.city, r.product) for r in s.rows.itertuples()} == {(c, p) for c in ("Hyderabad", "Bengaluru", "Kochi") for p in "45"}
+    crossed = {(c, p) for c in ("Hyderabad", "Bengaluru", "Kochi") for p in "45"}
+    assert s.why == "found" and len(s.rows) == 10
+    assert {(r.city, r.product) for r in s.rows.head(6).itertuples()} == crossed
+    assert {(r.city, r.product) for r in s.rows.itertuples() if r.stands_out} == crossed
+
+
+def test_short_list_keeps_a_big_pair_outside_the_places_that_stand_out():
+    """Client review C2: Bengaluru was 30% of the Zepto gap but sat just under the cutoff, so it was left out.
+    The short list now takes the biggest pairs across every place and product."""
+    t, path, _ = drilled(grid(lambda c, p: 0.0 if REGION[c] == "South" and p in ("4", "5") else 0.2 if (c, p) == ("Mumbai", "7") else 1.0))
+    assert "Mumbai" not in followed(path, "city")
+    s = dr.short_list(t, path)
+    row = s.rows[(s.rows.city == "Mumbai") & (s.rows["product"] == "7")]
+    assert len(row) == 1 and not row.stands_out.iloc[0]
+    assert list(s.rows.gap.abs()) == sorted(s.rows.gap.abs(), reverse=True)
 
 
 def test_short_list_drops_a_cross_that_misses_most_of_the_gap():
@@ -160,7 +173,7 @@ def test_short_list_drops_a_cross_that_misses_most_of_the_gap():
 def test_short_list_is_only_the_biggest_when_spread_evenly():
     t, path, _ = drilled(grid(lambda c, p: 0.8))
     s = dr.short_list(t, path)
-    assert s.why == "biggest" and len(s.rows) == 10
+    assert s.why == "biggest" and len(s.rows) == 10 and not s.rows.stands_out.any()
 
 
 def test_short_list_is_empty_in_a_normal_week():

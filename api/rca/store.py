@@ -6,6 +6,8 @@ from pathlib import Path
 
 from api import pg
 
+from .findings import findings
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS cases(
   id INTEGER PRIMARY KEY, created_at REAL NOT NULL, started_by TEXT NOT NULL, origin TEXT NOT NULL,
@@ -75,7 +77,7 @@ def add_run(conn, cid, now, outcome):
 
 def _add_run(conn, cid, now, version, result, error):
     conn.execute("UPDATE cases SET status=status WHERE id=?", (cid,))      # one new run at a time per case
-    summary = {k: result["expected"][k] for k in SUMMARY} | {"verdict": result["verdict"]} if result else None
+    summary = {k: result["expected"][k] for k in SUMMARY} | {"verdict": result["verdict"]} | findings(result) if result else None
     conn.execute("INSERT INTO case_runs SELECT ?, COALESCE(MAX(run_no), 0) + 1, ?, ?, ?, ?, ? FROM case_runs WHERE case_id=?",
                  (cid, now, version, error, json.dumps(summary) if summary else None,
                   json.dumps(result) if result else None, cid))
@@ -97,7 +99,12 @@ def list_cases(conn):
     todo = {}           # the first action still to do, by due date
     for r in conn.execute("SELECT case_id, owner, due FROM case_actions WHERE done=0 ORDER BY due DESC, id DESC"):
         todo[r["case_id"]] = {"owner": r["owner"], "due": r["due"]}
-    return [_head(r) | todo.get(r["id"], {"owner": None, "due": None}) | (json.loads(r["summary"]) if r["summary"] else {}) for r in rows]
+    out = [_head(r) | todo.get(r["id"], {"owner": None, "due": None}) | (json.loads(r["summary"]) if r["summary"] else {}) for r in rows]
+    for case in out:       # saved before 30 Dec 2026: work the finding out from the saved result
+        if "finding" not in case and case["state"] == "done":
+            r = conn.execute(f"SELECT r.result {LATEST} WHERE c.id=?", (case["id"],)).fetchone()
+            case.update(findings(json.loads(r["result"])) if r and r["result"] else {})
+    return out
 
 
 def get_case(conn, cid):

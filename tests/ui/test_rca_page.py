@@ -337,3 +337,27 @@ def test_the_sign_in_screen_shows_one_form(browser, rca_site):
     pg.wait_for_selector("#login-form", state="visible")
     assert not pg.is_visible("#password-form")
     pg.close()
+
+
+# ---------------------------------------------------------------- client review fixes (30 Dec 2026)
+def test_the_case_names_its_baseline_and_its_measures(case):
+    assert "earlier periods with the same weekdays" in case.inner_text('[data-el="rca-baseline"]')
+    head = case.inner_text('[data-el="rca-head"]')
+    assert "Gap vs expected" in head and "vs expected" in head
+    tree = case.inner_text('[data-el="rca-tree"]')
+    assert "Cities with sales" in tree and "Units per city" in tree and "Order" not in tree
+
+
+def test_biggest_contributors_add_up_to_the_gap(case):
+    top = case.inner_text('[data-el="rca-top"]')
+    assert "Pune" in top and "Everything else" in top
+
+
+def test_the_list_says_what_was_found_and_shows_cards_on_a_phone(browser, rca_site, case):
+    pg = signed_in(browser, rca_site, address="#rca", width=390)
+    wait(pg, "() => document.querySelector('[data-el=\"rca-list\"] table')")
+    row = pg.locator('[data-el="rca-list"] tbody tr').first
+    assert "Pune" in row.locator('td[data-label="What we found"]').inner_text()
+    assert row.evaluate("tr => getComputedStyle(tr).display") == "block"
+    assert pg.evaluate("() => document.documentElement.scrollWidth - window.innerWidth") <= 1
+    pg.context.close()

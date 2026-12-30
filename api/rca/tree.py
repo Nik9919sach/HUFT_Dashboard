@@ -1,8 +1,9 @@
 """What moved: the net sales tree (plan section 4.3).
 
-Net sales = Orders x Average order value, average order value = Average order quantity x ASP,
-and ASP moves with MRP, discount and mix. Same names and formulas as the Trends page. The effects
-of the ends of the tree (orders, atq, mrp, discount, mix) add up to the gap in net sales."""
+Net sales = Cities with sales x Sales per city, sales per city = Units per city x ASP, and ASP moves
+with MRP, discount and mix. Same formulas as the Trends page. The keys keep their old names (orders,
+aov, atq), the labels say what they count (client review C1, 30 Dec 2026). The effects of the ends of
+the tree (orders, atq, mrp, discount, mix) add up to the gap in net sales."""
 from dataclasses import dataclass
 
 from ..metrics import metrics_from_totals, ratio
@@ -10,11 +11,11 @@ from .expected import MIN_POINTS, SUMS, Limits, trend
 
 BOXES = {   # key: (parent, label, unit, can start an alert)
     "net": (None, "Net sales", "INR", True),
-    "orders": ("net", "Orders", "Cities where sold", True),
-    "aov": ("net", "Average order value", "INR per city", False),
-    "atq": ("aov", "Average order quantity", "Units per city", False),
-    "asp": ("aov", "ASP", "INR per unit", True),
-    "mrp": ("asp", "MRP", "INR per unit", True),
+    "orders": ("net", "Cities with sales", "Cities", True),
+    "aov": ("net", "Sales per city", "₹ per city", False),
+    "atq": ("aov", "Units per city", "Units per city", False),
+    "asp": ("aov", "ASP", "₹ per unit", True),
+    "mrp": ("asp", "MRP", "₹ per unit", True),
     "discount": ("asp", "Discount", "%", True),
     "mix": ("asp", "Product mix", None, False),
 }

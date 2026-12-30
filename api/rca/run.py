@@ -11,7 +11,8 @@ LIMITS = {"windows": scope_mod.WINDOWS, "min_share": drill.MIN_SHARE,
           "mover_spreads": drill.MOVER_SPREADS}
 RENAME = {"n0": "expected", "n1": "actual", "u0": "units_expected", "u1": "units_actual"}
 KEEP = ("platform", "region", "city", "brand", "category", "product", "size", "day", "expected", "actual", "gap",
-        "change_pct", "share_pct", "weight", "units_expected", "units_actual", "low", "high", "outside", "follow")
+        "change_pct", "share_pct", "weight", "units_expected", "units_actual", "low", "high", "outside", "follow",
+        "stands_out")
 
 
 def _plain(v):

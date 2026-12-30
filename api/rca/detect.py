@@ -73,7 +73,7 @@ def week_alerts(conn, week, events):
 def still_out(conn, alerts, week, events):
     """The parts that started an automatic case and are still outside their range in a later week, on the same side."""
     now = {(a["scope"], a["box"]): a["actual"] < a["low"] for a in week_alerts(conn, week, events)}
-    return [f"{a['scope']} {a['label'].lower()}" for a in alerts if now.get((a["scope"], a["box"])) == (a["actual"] < a["low"])]
+    return [f"{a['scope']} {tree.BOXES[a['box']][1].lower()}" for a in alerts if now.get((a["scope"], a["box"])) == (a["actual"] < a["low"])]
 
 
 def _where(alerts):

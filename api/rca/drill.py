@@ -172,10 +172,12 @@ def _inside(rows, lv):
 
 
 def short_list(t, p):
-    """The city and variant pairs to act on: the places found crossed with the products found."""
+    """The city and variant pairs to act on: the biggest pairs that moved the same way as the total, across
+    every place and product (client review C2, 30 Dec 2026). A big pair just under the cutoff is no longer
+    left out. Pairs in the places found crossed with the products found are marked stands_out."""
     rows = t.assign(gap=t["n1"] - t["n0"])
     if p.verdict == "normal":
-        return ShortList("normal", rows.iloc[:0])
+        return ShortList("normal", rows.iloc[:0].assign(stands_out=False))
     total = rows["gap"].sum()
     place, product = (_inside(rows, _narrowest(p, branch)) for branch in (PLACE, PRODUCT))
     # Crossing a place with a product can leave only a sliver of the gap. Then the side that explains
@@ -185,7 +187,8 @@ def short_list(t, p):
               if not m.all()}
     if covers and covers.get("both", 0) < MIN_COVER:
         both = {"both": both, "place": place, "product": product}[max(covers, key=covers.get)]
-    rows = _same_way(rows[both], total)
+    rows = rows.assign(stands_out=both & (p.verdict == "found"))
+    rows = _same_way(rows, total)
     rows = rows.reindex(rows["gap"].abs().sort_values(ascending=False, kind="stable").index)
     return ShortList("found" if p.verdict == "found" else "biggest", rows.head(TOP).reset_index(drop=True))
 

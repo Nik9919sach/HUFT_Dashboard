@@ -79,6 +79,7 @@ def test_a_case_says_what_moved_and_where(nina):
     city = next(lv for lv in r["levels"] if lv["by"] == "city")
     assert [x["label"] for x in city["rows"] if x["follow"]] == ["Pune"]
     assert {(x["city"], x["label"]) for x in r["short_list"]["rows"]} == {("Pune", "Var 0"), ("Pune", "Var 1")}
+    assert all(x["stands_out"] for x in r["short_list"]["rows"])
     assert len(r["days"]) == 7 and len(r["windows"]) == 4
 
 

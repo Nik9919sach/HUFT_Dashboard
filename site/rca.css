@@ -84,3 +84,22 @@ a.rca-btn { display: inline-flex; align-items: center; text-decoration: none; }
 .rca-badge { position: absolute; left: 26px; top: 4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: #ffb48a; color: #151515; font-size: 11px; line-height: 17px; text-align: center; box-shadow: 0 0 0 2px #0f0f0f; }
 .rca-badge[hidden] { display: none; }
 @media (max-width: 760px) { .rca-pick { min-height: 44px; } }
+/* client review fixes, 30 Dec 2026 */
+.rca-main .rca-table td.rca-found { min-width: 240px; max-width: 46ch; }
+.rca-rest td { background: var(--page-bg); }
+.rca-groups { display: grid; gap: 10px; margin-top: 12px; }
+.rca-group { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.rca-group h3 { margin: 0 0 6px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.rca-group p { margin: 4px 0 0; max-width: 80ch; }
+.rca-mark[title] { cursor: help; }
+/* A table of cases or events turns into one card per row on phones and tablets (client review L9). */
+@media (max-width: 900px) {
+  .rca-cards { overflow-x: visible; }
+  .rca-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rca-cards table, .rca-cards tbody, .rca-cards tr, .rca-cards td { display: block; width: 100%; }
+  .rca-cards tr { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; background: var(--white); }
+  .rca-main .rca-cards td { border: 0; padding: 4px 0; text-align: left; white-space: normal; max-width: none; min-width: 0; }
+  .rca-cards td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; color: var(--text-2); }
+  .rca-cards td:first-child { font-size: 15px; }
+  .rca-cards td:first-child::before { display: none; }
+}

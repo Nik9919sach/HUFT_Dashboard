@@ -9,6 +9,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from .. import fmt as text_fmt
+from . import tree
 from .store import STATUS
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -98,7 +99,7 @@ def _alert(case):
     lines = []
     for a in case["alert"]:
         f = text_fmt.pct if a["unit"] == "%" else text_fmt.whole if a["box"] == "orders" else text_fmt.money
-        label = a["label"] if a["unit"] == "INR per unit" else a["label"].lower()
+        label = tree.BOXES[a["box"]][1] if a["box"] in ("asp", "mrp") else tree.BOXES[a["box"]][1].lower()
         lines.append(f"{a['scope']} {label} {f(a['actual'])}, normal range {f(a['low'])} to {f(a['high'])}")
     if case["muted"]:
         lines.append("This week has a marked event, so a change is expected.")
@@ -148,10 +149,14 @@ def _summary(ws, case):
 
 def _act_on(ws, r):
     short = r["short_list"]
-    _put(ws, 1, 1, "The biggest city and variant pairs in the places and products that stand out." if short["why"] == "found"
+    new_rule = any("stands_out" in x for x in short["rows"])       # cases run from 30 Dec 2026
+    _put(ws, 1, 1, ("The biggest city and variant pairs across all places and products. Stands out marks the pairs in the places and products that stand out."
+                    if new_rule else "The biggest city and variant pairs in the places and products that stand out.") if short["why"] == "found"
          else "Nothing stands out, so these are only the biggest gaps. They are not the reason.", font=NOTE)
     cols = [("City", None, _field("city")), ("Region", None, _field("region")), ("Variant", None, _field("label"))] + [
         (h, None, _field(k)) for h, k in PRODUCT] + SALES
+    if new_rule:
+        cols += [("Stands out", None, lambda x: "Yes" if x.get("stands_out") else None)]
     why = {(i["platform"], i["city"], i["product"]): i for i in r.get("why") or []}
     if why:
         def of(row):
@@ -227,7 +232,7 @@ def _warehouse(ws, r):
 
 
 def _moved(ws, r):
-    _put(ws, 1, 1, "Orders and average order quantity can offset each other, so read them together. "
+    _put(ws, 1, 1, "Units per city and ASP can pull net sales in opposite ways, so read them together. "
                    "The effect of discount is shown only as a %.", font=NOTE)
 
     def fmt(b):
@@ -235,8 +240,9 @@ def _moved(ws, r):
 
     def value(b, key):
         return _share(b[key]) if b["unit"] == "%" else b[key]
-    cols = [("Part", None, lambda b: "    " * DEPTH[b["key"]] + b["label"]),
-            ("Unit", None, lambda b: "INR" if b["key"] == "net" else "% of MRP" if b["key"] == "discount" else b["unit"]),
+    # Names come from the tree, not the saved case, so a case saved before 30 Dec 2026 gets the new ones.
+    cols = [("Driver", None, lambda b: "    " * DEPTH[b["key"]] + tree.BOXES[b["key"]][1]),
+            ("Unit", None, lambda b: "INR" if b["key"] == "net" else "% of MRP" if b["key"] == "discount" else tree.BOXES[b["key"]][2]),
             ("Expected", COUNT, lambda b: value(b, "expected")), ("Actual", COUNT, lambda b: value(b, "actual")),
             ("Effect on net sales (INR)", "inr", _field("effect")),
             ("Effect, % of expected sales", PCT, _percent("effect_pct")),

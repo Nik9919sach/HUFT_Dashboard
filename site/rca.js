@@ -13,6 +13,27 @@
   const NEXT = { platform: "region", region: "city", city: "variant", brand: "category", category: "variant", variant: "city" };
   const DEPTH = { net: 0, orders: 1, aov: 1, atq: 2, asp: 2, mrp: 3, discount: 3, mix: 3 };
   const SHOWN = 10;
+  /* Names for the tree's parts by key, with the formula under each (client review C1, 30 Dec 2026).
+     A case saved earlier still says Orders in its saved labels, so the page never reads them. */
+  const BOX = {
+    net: ["Net sales", "Cities with sales × Sales per city"], orders: ["Cities with sales", "Cities with at least one sale"],
+    aov: ["Sales per city", "Units per city × ASP"], atq: ["Units per city", "Units sold ÷ Cities with sales"],
+    asp: ["ASP", "Average selling price: net sales ÷ units sold"], mrp: ["MRP", "Full price per unit"],
+    discount: ["Discount", "% off MRP"], mix: ["Product mix", "Which products sold"],
+  };
+  /* The rule behind each cause, shown when you point at its result (client review C4). */
+  const RULE = {
+    offer: "Supported when the discount moved by at least 2 points and units moved the matching way.",
+    discount: "Supported when the discount got at least 2 points deeper and that was the biggest drag on sales.",
+    mrp: "Supported when MRP moved by at least 2% the matching way, or its effect was the biggest.",
+    osa: "Supported when availability in dark stores moved by at least 10 points the way sales moved.",
+    listing: "Supported when listing in dark stores moved by at least 10 points the way sales moved.",
+    category: "Supported when the category in this city moved at least 5% the same way, and by at least half the item's own change.",
+    dispatch: "Supported when HUFT delivered under 70% of what was asked and the dark stores ran short.",
+    received: "Supported when the city's warehouses got under 70% of their usual units and the dark stores ran short.",
+    stuck: "Supported when the warehouses got their stock but the dark stores still ran short.",
+    competitor: "There is no data on this, so it cannot be checked.",
+  };
   const STATUS = { open: "Open", review: "In review", closed: "Closed" };
   let token = 0;
 
@@ -45,9 +66,11 @@
       node("table", { class: "rca-table" },
         node("caption", { class: "sr-only" }, caption),
         node("thead", {}, node("tr", {}, cols.map((c) => node("th", { scope: "col", class: c[1] ? "n" : null }, c[0])))),
-        node("tbody", {}, rows.map((r) => node("tr", {}, cols.map((c) => {
+        node("tbody", {}, rows.map((r) => node("tr", { class: r.rest ? "rca-rest" : null }, cols.map((c) => {
           const v = c[2](r);
-          return v instanceof HTMLTableCellElement ? v : node("td", { class: c[1] ? "n" : null }, v);
+          const td = v instanceof HTMLTableCellElement ? v : node("td", { class: c[1] ? "n" : null }, v);
+          if (c[0]) td.setAttribute("data-label", c[0]);
+          return td;
         }))))));
   }
   const gapCell = (key, f) => (r) => node("td", { class: "n " + side(r[key]) }, signed(r[key], f));
@@ -76,9 +99,10 @@
       ["Event", false, (e) => e.name], ["Dates", false, (e) => range(e.from, e.to)], ["Added by", false, (e) => e.added_by],
       ...(admin ? [["", false, (e) => node("button", { type: "button", class: "rca-link", "aria-label": "Remove " + e.name, onclick: change(() => api.del("/rca/events/" + e.id)) }, "Remove")]] : []),
     ], "Marked events") : node("p", { class: "rca-note" }, "No events marked yet.");
+    if (a.events.length) events.classList.add("rca-cards");
     box = card("rca-alerts", "Automatic alerts",
       node("p", { class: "rca-note" }, node("b", {}, "Automatic alerts are " + (a.on ? "on. " : "off. ")),
-        "When on, each data run checks the newest full week, in total and for each platform. A case starts by itself when sales or orders are more than "
+        "When on, each data run checks the newest full week, in total and for each platform. A case starts by itself when sales or cities with sales are more than "
         + a.floor_pct + "% away from the trend, or when price or discount moves more than usual. A platform whose sales swing a lot gets a wider range."),
       a.last ? node("p", { class: "rca-note" }, "Last week checked: " + week(a.last.week) + ". ",
         a.last.case_id ? node("a", { class: "rca-link", href: "#rca/" + a.last.case_id }, "It started a case.") : "Everything was normal.") : null,
@@ -99,31 +123,41 @@
       return [card("rca-list", "Cases", node("p", { class: "rca-note" },
         "No cases yet. On Home, pick the dates and filters you want to look into (14 days at most), then press Investigate net sales."))];
     }
+    /* The same label for a case started by hand and one started by an alert (client review L4). */
+    const unusual = (c) => {
+      const part = (n, one, many) => (n ? n + " " + (n === 1 ? one : many) : null);
+      return [part(c.unusual_cities || 0, "city", "cities"), part(c.unusual_variants || 0, "variant", "variants")].filter(Boolean).join(" and ");
+    };
     const result = (c) => (c.state === "failed" ? node("span", { class: "rca-mark quiet" }, "Could not run")
       : c.outside ? node("span", { class: "rca-mark" }, "Outside normal range")
+      : unusual(c) ? node("span", { class: "rca-mark" }, "Total normal, " + unusual(c) + " unusual")
       : c.origin === "auto" ? node("span", { class: "rca-mark" }, "Total normal, a part is not") : node("span", { class: "rca-mark quiet" }, "Normal"));
     let show = "all";
     const rows = node("div", {});
     const chips = [["all", "All"], ...Object.entries(STATUS)].map(([key, name]) => node("button", { type: "button", class: "chip", "data-show": key, onclick: () => pick(key) },
       name + " " + (key === "all" ? cases.length : cases.filter((c) => c.status === key).length)));
     const cols = [
-      ["Case", false, (c) => node("a", { class: "rca-link", href: "#rca/" + c.id }, c.title)],
-      ["Dates", false, (c) => range(c.from, c.to)],
-      ["Gap", true, gapCell("gap", money)],
-      ["Change", true, gapCell("change_pct", pct)],
+      ["Case", false, (c) => [node("a", { class: "rca-link", href: "#rca/" + c.id }, c.title), node("small", {}, range(c.from, c.to))]],
+      ["Gap vs expected", true, gapCell("gap", money)],
+      ["Change vs expected", true, gapCell("change_pct", pct)],
       ["Result", false, (c) => [result(c), c.muted ? node("span", { class: "rca-mark quiet" }, "Marked event") : null]],
-      ["Status", false, (c) => node("span", { class: "rca-mark" + (c.status === "open" ? "" : " quiet") }, STATUS[c.status])],
-      ["Next action", false, (c) => (c.owner ? [c.owner, node("small", {}, "due " + date(c.due))] : "–")],
+      ["What we found", false, (c) => node("td", { class: "rca-wrap rca-found" }, c.finding || "–")],
+      ["Status", false, (c) => [node("span", { class: "rca-mark" + (c.status === "open" ? "" : " quiet") }, STATUS[c.status]),
+        node("small", {}, c.owner ? c.owner + ", due " + date(c.due) : "No action yet")]],
       ["Started by", false, (c) => [c.started_by, node("small", {}, when(c.created_at))]],
     ];
     function pick(key) {
       show = key;
       chips.forEach((b) => { const on = b.dataset.show === show; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
       const picked = show === "all" ? cases : cases.filter((c) => c.status === show);
-      rows.replaceChildren(picked.length ? table(picked, cols, "RCA cases") : node("p", { class: "rca-note" }, "No cases here."));
+      const list = picked.length ? table(picked, cols, "RCA cases") : node("p", { class: "rca-note" }, "No cases here.");
+      if (picked.length) list.classList.add("rca-cards");
+      rows.replaceChildren(list);
     }
     pick("all");
-    return [card("rca-list", "Cases", node("div", { class: "rca-tabs", role: "group", "aria-label": "Status" }, chips), rows)];
+    return [card("rca-list", "Cases", node("div", { class: "rca-tabs", role: "group", "aria-label": "Status" }, chips),
+      node("p", { class: "rca-note" }, "Gap vs expected is actual net sales minus expected net sales. Expected follows the trend of the four earlier periods of the same length and weekdays."),
+      rows)];
   }
 
   // ---------- one case ----------
@@ -131,11 +165,21 @@
   function drawAlert(c) {
     if (!c.alert) return null;
     const show = (a, v) => (a.unit === "%" ? pct(v) : a.box === "orders" ? inr.format(Math.round(v)) : money(v));
-    const name = (a) => a.scope + " " + (a.unit === "INR per unit" ? a.label : a.label.toLowerCase());
+    const name = (a) => a.scope + " " + (a.box === "asp" || a.box === "mrp" ? BOX[a.box][0] : (BOX[a.box] ? BOX[a.box][0] : a.label).toLowerCase());
     const events = c.muted && c.result ? c.result.events.filter((e) => e.from <= c.to && e.to >= c.from).map((e) => e.name) : [];
     return node("div", { class: "rca-alert", "data-el": "rca-alert" }, node("h3", {}, "What started this case"),
       node("ul", { class: "rca-how" }, c.alert.map((a) => node("li", {}, name(a) + " " + show(a, a.actual) + ", normal range " + show(a, a.low) + " to " + show(a, a.high)))),
       c.muted ? node("p", { class: "rca-note" }, "This week has a marked event" + (events.length ? " (" + events.join(", ") + ")" : "") + ", so a change is expected.") : null);
+  }
+
+  /* What expected means for this case, with the dates it comes from (client review L2). */
+  function baseline(r) {
+    const w = r.windows || [];
+    if (!w.length) return null;
+    const first = w.map((x) => x.from).sort()[0], last = w.map((x) => x.to).sort()[w.length - 1];
+    return node("p", { class: "rca-note", "data-el": "rca-baseline" },
+      "Expected follows the trend of the " + w.length + " earlier periods with the same weekdays, " + range(first, last) + ". "
+      + "Gap vs expected is actual net sales minus expected net sales.");
   }
 
   function drawHead(c) {
@@ -164,9 +208,10 @@
       c.data_changed && c.result ? node("p", { class: "rca-warn", "data-el": "rca-changed" }, "New data has loaded since this case ran. These are the saved numbers. Press Run again to use the new data.") : null,
       drawAlert(c),
       c.result ? node("p", { class: "rca-headline", "data-el": "rca-headline" }, c.result.headline) : null,
+      c.result ? baseline(c.result) : null,
       e ? node("dl", { class: "rca-facts" }, [
         ["Expected", money(e.expected)], ["Actual", money(e.actual)],
-        ["Gap", node("span", { class: side(e.gap) }, signed(e.gap, money)), pct(e.change_pct) + " of expected"],
+        ["Gap vs expected", node("span", { class: side(e.gap) }, signed(e.gap, money)), signed(e.change_pct, pct) + " vs expected"],
         ["Normal range", money(e.low) + " to " + money(e.high), null, "small"],
       ].map((f) => node("div", {}, node("dt", {}, f[0]), node("dd", { class: f[3] }, f[1], f[2] ? node("small", {}, f[2]) : null)))) : null);
   }
@@ -175,9 +220,9 @@
     const val = (b, v) => (v == null ? "–" : b.unit === "%" ? pct(v) : b.key === "orders" ? inr.format(Math.round(v))
       : b.key === "atq" ? dec.format(v) : money(v));
     return card("rca-tree", "What moved",
-      node("p", { class: "rca-note" }, "How each part changed net sales. Orders and average order quantity can offset each other, so read them together."),
+      node("p", { class: "rca-note" }, "How each driver changed net sales. Units per city and ASP can pull in opposite ways, so read them together."),
       table(tree, [
-        ["Part", false, (b) => node("td", { class: "rca-in" + DEPTH[b.key] }, b.label, b.unit && b.key !== "net" ? node("small", {}, b.key === "discount" ? "% of MRP" : b.unit) : null)],
+        ["Driver", false, (b) => node("td", { class: "rca-in" + DEPTH[b.key] }, (BOX[b.key] || [b.label])[0], BOX[b.key] ? node("small", {}, BOX[b.key][1]) : null)],
         ["Expected", true, (b) => val(b, b.expected)],
         ["Actual", true, (b) => val(b, b.actual)],
         ["Effect on net sales", true, (b) => ("effect" in b ? node("td", { class: "n " + side(b.effect) }, signed(b.effect, money)) : "–")],
@@ -187,16 +232,55 @@
       node("p", { class: "rca-note" }, "The effect of discount is shown only as a %."));
   }
 
+  /* The share of the case's whole gap, with its sign: a part moving the other way has a negative share. */
+  const shareOf = (v, gap) => (gap ? pct(100 * v / gap) : "–");
+
   function drawShort(short, gap) {
     if (!short.rows.length) return null;
+    const fresh = short.rows.some((x) => "stands_out" in x);      // run from 30 Dec 2026, across every region
+    const rest = gap - short.gap;
+    const rows = fresh ? short.rows.concat([{ rest: true, city: "Everything else", label: "Smaller pairs", gap: rest }]) : short.rows;
+    const say = !fresh ? "The biggest city and variant pairs in the places and products that stand out."
+      : short.why === "found" ? "The " + short.rows.length + " biggest city and variant pairs across all regions. Stands out marks the pairs in the places and products that stand out."
+      : "Nothing stands out, so these are only the biggest gaps. They are not the reason.";
     return card("rca-short", "Act on",
-      node("p", { class: "rca-note" }, short.why === "found" ? "The biggest city and variant pairs in the places and products that stand out."
-        : "Nothing stands out, so these are only the biggest gaps. They are not the reason.",
-        " Together they are " + money(short.gap) + " of the " + money(gap) + " gap."),
-      table(short.rows, [
-        ["City", false, (r) => r.city], ["Variant", false, variantName],
-        ["Expected", true, (r) => money(r.expected)], ["Actual", true, (r) => money(r.actual)], ["Gap", true, gapCell("gap", money)],
+      node("p", { class: "rca-note" }, say, " Together they are " + money(short.gap) + ", or " + shareOf(short.gap, gap) + " of the " + money(gap) + " gap."),
+      !fresh ? node("p", { class: "rca-warn", "data-el": "rca-old-rule" }, "This case was saved with the earlier rule, which only looked inside the places that stand out. Press Run again for the biggest pairs across all regions.") : null,
+      table(rows, [
+        ["City", false, (r) => (r.rest ? node("b", {}, r.city) : r.city)], ["Variant", false, (r) => (r.rest ? r.label : variantName(r))],
+        ["Expected", true, (r) => (r.rest ? "" : money(r.expected))], ["Actual", true, (r) => (r.rest ? "" : money(r.actual))], ["Gap vs expected", true, gapCell("gap", money)],
+        ["Share of total gap", true, (r) => shareOf(r.gap, gap)],
+        ...(fresh ? [["Flag", false, (r) => (r.stands_out ? node("span", { class: "rca-mark" }, "Stands out") : "")]] : []),
       ], "City and variant pairs to act on"));
+  }
+
+  /* Biggest contributors: the cities or categories that moved the same way as the total, from every region,
+     with the rest in one line so the rows add up to the gap (client review C2). From the saved levels. */
+  function drawTop(r) {
+    const gap = r.expected.gap;
+    const saved = Object.fromEntries(r.levels.map((l) => [l.by, l.rows]));
+    if (!gap || !saved.city) return null;
+    const inside = node("div", {});
+    const views = [["city", "City"], ["category", "Category"]].filter(([by]) => saved[by]);
+    const tabs = views.map(([by, title]) => node("button", { type: "button", class: "chip", "data-top": by, onclick: () => pick(by) }, title));
+    function pick(by) {
+      tabs.forEach((t) => { const on = t.dataset.top === by; t.classList.toggle("on", on); t.setAttribute("aria-pressed", String(on)); });
+      const same = saved[by].filter((x) => x.gap * gap > 0).sort((a, b) => Math.abs(b.gap) - Math.abs(a.gap)).slice(0, SHOWN);
+      const shown = same.reduce((t, x) => t + x.gap, 0);
+      const rows = same.concat([{ rest: true, label: "Everything else", gap: gap - shown }]);
+      inside.replaceChildren(table(rows, [
+        [NAME[by], false, (x) => (x.rest ? node("b", {}, x.label) : [x.label, by === "city" && x.region ? node("small", {}, x.region) : null])],
+        ["Gap vs expected", true, gapCell("gap", money)],
+        ["Share of total gap", true, (x) => shareOf(x.gap, gap)],
+        ["Flag", false, (x) => (x.rest ? "" : x.follow && r.expected.outside ? node("span", { class: "rca-mark" }, "Stands out")
+          : x.outside ? node("span", { class: "rca-mark quiet" }, "Outside its range") : "")],
+      ], "Biggest contributors by " + NAME[by].toLowerCase()),
+      node("p", { class: "rca-note" }, "Total " + signed(gap, money) + ". Everything else is the other places that moved either way."));
+    }
+    pick("city");
+    return card("rca-top", "Biggest contributors",
+      node("p", { class: "rca-note" }, "The " + SHOWN + " that moved most the same way as the total, from every region. Each rupee is counted once."),
+      node("div", { class: "rca-tabs", role: "group", "aria-label": "Contributors by" }, tabs), inside);
   }
 
   /* The likely reason for each city and variant: what to do, then every cause that was checked. */
@@ -210,7 +294,7 @@
       node("h3", {}, "What was checked"),
       node("div", { class: "rca-checks" }, table(i.causes, [
         ["Cause", false, (c) => [c.label, node("small", {}, c.side + " side")]],
-        ["Result", false, (c) => node("span", { class: "rca-mark" + (c.state === "supported" ? "" : " quiet") }, STATE[c.state])],
+        ["Result", false, (c) => node("span", { class: "rca-mark" + (c.state === "supported" ? "" : " quiet"), title: RULE[c.key] || null, tabindex: RULE[c.key] ? "0" : null }, STATE[c.state])],
         ["Evidence", false, (c) => c.text],
       ], "Causes checked for " + i.label + " in " + i.city)),
       node("h3", {}, "Warehouses of " + i.city),
@@ -223,13 +307,38 @@
     ];
     return node("details", { class: "rca-item", open: first ? "" : null },
       node("summary", {}, node("span", { class: "rca-item-name" }, i.city + ", " + i.label, node("small", {}, [i.size, i.platform].filter(Boolean).join(" · "))),
-        node("span", { class: "rca-item-why" }, i.likely ? i.likely.label : "Needs your input"),
+        node("span", { class: "rca-item-why" }, supported(i).map((x) => x.label).join(", ") || "Needs your input"),
         node("span", { class: "rca-item-gap " + side(i.gap) }, signed(i.gap, money))), ...kids.flat(2).filter(Boolean));
   }
-  function drawWhy(why) {
+  const supported = (i) => i.causes.filter((x) => x.state === "supported");
+  const pts = (d) => (d > 0 ? "+" : d < 0 ? "−" : "") + dec.format(Math.abs(d)) + " pts";
+
+  /* One finding for each cause seen in more than one item, with the items under it (client review C4).
+     The items' gaps are their own, not the effect of the cause: nothing here says it caused the gap. */
+  function drawGroups(why, r) {
+    const groups = {};
+    why.forEach((i) => supported(i).forEach((x) => { (groups[x.key] = groups[x.key] || { key: x.key, label: x.label, items: [] }).items.push(i); }));
+    const list = Object.values(groups).sort((a, b) => b.items.length - a.items.length);
+    const disc = (r.tree || []).find((b) => b.key === "discount");
+    const across = (key) => (disc && disc.expected != null && disc.actual != null && (key === "offer" || key === "discount")
+      ? " Across the case, discount went from " + pct(disc.expected) + " to " + pct(disc.actual) + " (" + pts(disc.actual - disc.expected) + ")." : "");
+    if (!list.length) return node("p", { class: "rca-alert", "data-el": "rca-groups" }, "None of the causes we can check fits these items. They need your input.");
+    return node("div", { class: "rca-groups", "data-el": "rca-groups" }, list.map((g) => {
+      const sum = g.items.reduce((t, i) => t + i.gap, 0);
+      return node("div", { class: "rca-group" },
+        node("h3", {}, g.label, " ", node("span", { class: "rca-mark", title: RULE[g.key] || null, tabindex: RULE[g.key] ? "0" : null }, "Seen in " + g.items.length + " of " + why.length + " items checked")),
+        node("p", {}, "These items add up to " + signed(sum, money) + " of the gap. That is their own gap, not the effect of this cause." + across(g.key)),
+        node("p", { class: "rca-note" }, g.items.map((i) => i.city + ", " + i.label).join(" · ")));
+    }));
+  }
+
+  function drawWhy(why, r) {
     if (!why || !why.length) return null;
     return card("rca-why", "Why it happened, and what to do",
-      node("p", { class: "rca-note" }, "The likely reason from the numbers we have. It is not proof, so please confirm it."), why.map((i, n) => drawItem(i, n === 0)));
+      node("p", { class: "rca-note" }, "The likely reasons from the numbers we have. They are not proof, so please confirm them. Point at a result to see its rule."),
+      drawGroups(why, r),
+      node("h3", {}, "Each item checked"),
+      why.map((i, n) => drawItem(i, n === 0)));
   }
 
   // ---------- following the case up ----------
@@ -424,8 +533,8 @@
     const head = drawHead(c);
     head.append(drawSteps(c));
     if (!c.result) return [head, follow];
-    const r = c.result, moved = drawTree(r.tree), movers = drawMovers(r.movers), why = drawWhy(r.why);
-    return [head].concat(r.verdict === "normal" ? [why, follow, movers, moved] : [moved, drawShort(r.short_list, r.expected.gap), why, follow, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
+    const r = c.result, moved = drawTree(r.tree), movers = drawMovers(r.movers), why = drawWhy(r.why, r), top = drawTop(r);
+    return [head].concat(r.verdict === "normal" ? [why, follow, movers, moved, top] : [moved, top, drawShort(r.short_list, r.expected.gap), why, follow, movers], [drawWhere(c), drawHow(r)]).filter(Boolean);
   }
 
   // ---------- what the address asks for ----------
